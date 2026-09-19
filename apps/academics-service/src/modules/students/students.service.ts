@@ -312,9 +312,13 @@ export async function generateClassRegistrationNumbers(
   const numbers = contexts.length > 0 ? await issueBatch(contexts) : [];
   if (numbers.length !== targets.length)
     throw new Error("numbering batch returned an invalid result");
-  for (let index = 0; index < targets.length; index += 1) {
-    await repository.setRegistrationNumber(tid, targets[index]!.student.id, numbers[index]!);
-  }
+  await repository.setRegistrationNumbers(
+    tid,
+    targets.map((row, index) => ({
+      studentId: row.student.id,
+      registrationNumber: numbers[index]!,
+    })),
+  );
   const students = await repository.list(tid, {
     campusId: payload.campusId,
     academicYearId: payload.academicYearId,
@@ -388,9 +392,13 @@ export async function generateSectionRollNumbers(
   const numbers = contexts.length > 0 ? await issueBatch(contexts) : [];
   if (numbers.length !== targets.length)
     throw new Error("numbering batch returned an invalid result");
-  for (let index = 0; index < targets.length; index += 1) {
-    await repository.setEnrollmentRollNumber(tid, targets[index]!.enrollment.id, numbers[index]!);
-  }
+  await repository.setEnrollmentRollNumbers(
+    tid,
+    targets.map((row, index) => ({
+      enrollmentId: row.enrollment.id,
+      rollNumber: numbers[index]!,
+    })),
+  );
   const students = await repository.list(tid, {
     campusId: payload.campusId,
     academicYearId: payload.academicYearId,

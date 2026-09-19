@@ -84,10 +84,18 @@ export interface StudentRepository {
     studentId: string,
     registrationNumber: string,
   ): Promise<void>;
+  setRegistrationNumbers(
+    tenantId: string,
+    values: Array<{ studentId: string; registrationNumber: string }>,
+  ): Promise<void>;
   setEnrollmentRollNumber(
     tenantId: string,
     enrollmentId: string,
     rollNumber: string,
+  ): Promise<void>;
+  setEnrollmentRollNumbers(
+    tenantId: string,
+    values: Array<{ enrollmentId: string; rollNumber: string }>,
   ): Promise<void>;
 }
 const tenant = (value: string) => {
@@ -427,6 +435,13 @@ export class InMemoryStudentRepository implements StudentRepository {
     student.updatedAt = new Date();
     this.students.set(student.id, cloneStudent(student));
   }
+  async setRegistrationNumbers(
+    tenantId: string,
+    values: Array<{ studentId: string; registrationNumber: string }>,
+  ) {
+    for (const value of values)
+      await this.setRegistrationNumber(tenantId, value.studentId, value.registrationNumber);
+  }
   async setEnrollmentRollNumber(tenantId: string, enrollmentId: string, rollNumber: string) {
     const tid = tenant(tenantId);
     const enrollment = this.enrollments.get(enrollmentId);
@@ -447,6 +462,13 @@ export class InMemoryStudentRepository implements StudentRepository {
     enrollment.rollNumber = rollNumber;
     enrollment.updatedAt = new Date();
     this.enrollments.set(enrollment.id, cloneEnrollment(enrollment));
+  }
+  async setEnrollmentRollNumbers(
+    tenantId: string,
+    values: Array<{ enrollmentId: string; rollNumber: string }>,
+  ) {
+    for (const value of values)
+      await this.setEnrollmentRollNumber(tenantId, value.enrollmentId, value.rollNumber);
   }
 }
 class MongoStudentRepository implements StudentRepository {
@@ -829,6 +851,23 @@ class MongoStudentRepository implements StudentRepository {
     );
     if (!result.matchedCount) throw new NotFoundError("student was not found");
   }
+  async setRegistrationNumbers(
+    tenantId: string,
+    values: Array<{ studentId: string; registrationNumber: string }>,
+  ) {
+    if (!values.length) return;
+    const tid = tenant(tenantId);
+    const result = await this.students.bulkWrite(
+      values.map((value) => ({
+        updateOne: {
+          filter: { tenantId: tid, _id: value.studentId },
+          update: { $set: { registrationNumber: value.registrationNumber, updatedAt: new Date() } },
+        },
+      })),
+    );
+    if (result.matchedCount !== values.length)
+      throw new NotFoundError("one or more students were not found");
+  }
   async setEnrollmentRollNumber(tenantId: string, enrollmentId: string, rollNumber: string) {
     const tid = tenant(tenantId);
     const result = await this.enrollments.updateOne(
@@ -836,6 +875,23 @@ class MongoStudentRepository implements StudentRepository {
       { $set: { rollNumber, updatedAt: new Date() } },
     );
     if (!result.matchedCount) throw new NotFoundError("active enrollment was not found");
+  }
+  async setEnrollmentRollNumbers(
+    tenantId: string,
+    values: Array<{ enrollmentId: string; rollNumber: string }>,
+  ) {
+    if (!values.length) return;
+    const tid = tenant(tenantId);
+    const result = await this.enrollments.bulkWrite(
+      values.map((value) => ({
+        updateOne: {
+          filter: { tenantId: tid, _id: value.enrollmentId, status: "ACTIVE" },
+          update: { $set: { rollNumber: value.rollNumber, updatedAt: new Date() } },
+        },
+      })),
+    );
+    if (result.matchedCount !== values.length)
+      throw new NotFoundError("one or more active enrollments were not found");
   }
 }
 function runtimeEnv(): MongoEnvLike {
