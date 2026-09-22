@@ -13,6 +13,7 @@ import {
   getTeacherWorkloadWorkspace,
   type TeacherWorkloadDependencies,
 } from "../teacher-workload/teacher-workload.service";
+import type { TeacherWorkloadWorkspace } from "../teacher-workload/teacher-workload.model";
 import {
   teacherMentoringRepository,
   type TeacherMentoringRepository,
@@ -81,21 +82,122 @@ function subjectName(
   );
 }
 
-async function getTeacherAcademicScopeWorkspace(
+type TeacherScopeBootstrap = Pick<
+  TeacherWorkloadWorkspace,
+  "teacher" | "academicYear" | "responsibilities" | "campusBreakdown"
+>;
+
+const workspaceCache = new Map<
+  string,
+  { expiresAt: number; value: Promise<TeacherDepartmentWorkspace> }
+>();
+const WORKSPACE_CACHE_MS = 15_000;
+
+function productionWorkspaceCacheKey(
+  value: unknown,
+  context: RequestContext,
+  responsibilityType: string,
+) {
+  const tenantId = context.tenantContext?.tenantId?.trim();
+  const principalId = context.authContext?.user?.id?.trim();
+  if (!tenantId || !principalId) return null;
+  return `${tenantId}:${principalId}:${responsibilityType}:${JSON.stringify(value ?? {})}`;
+}
+
+/**
+ * Department pages only need identity, academic year and responsibility scope.
+ * Do not build the full teacher workload workspace here: that workspace loads
+ * timetable, policy and availability data which this feature recalculates anyway.
+ */
+async function getTeacherScopeBootstrap(
+  input: ReturnType<typeof validateTeacherDepartmentInput>,
+  context: RequestContext,
+  deps: TeacherDepartmentDependencies,
+): Promise<TeacherScopeBootstrap> {
+  if (deps.workspaceReader) {
+    const workspace = await deps.workspaceReader(
+      {
+        ...(input.academicYearId ? { academicYearId: input.academicYearId } : {}),
+        viewMode: "PUBLISHED",
+      },
+      context,
+      deps,
+    );
+    return {
+      teacher: workspace.teacher,
+      academicYear: workspace.academicYear,
+      responsibilities: workspace.responsibilities,
+      campusBreakdown: workspace.campusBreakdown,
+    };
+  }
+
+  const tenantId = tenant(context);
+  const repository = storeFor(deps);
+  const references =
+    deps.referenceReader ??
+    deps.references ??
+    (!deps.planning && !deps.store ? refsFor(deps) : undefined);
+  const principalId = context.authContext?.user?.id?.trim();
+  const teacherPromise = references
+    ? principalId
+      ? references.getEmployeeByPrincipal(tenantId, principalId)
+      : Promise.resolve(null)
+    : principalId
+      ? repository
+          .list("identity_employees", tenantId, { userId: principalId })
+          .then((records) => records[0] ?? null)
+      : Promise.resolve(null);
+  const academicYearPromise = input.academicYearId
+    ? references
+      ? references.getAcademicYear(tenantId, input.academicYearId)
+      : repository.get("settings_academic_years", tenantId, input.academicYearId)
+    : references
+      ? references
+          .listAcademicYears(tenantId)
+          .then(
+            (records) =>
+              records.find((record) => record.status === "ACTIVE") ??
+              [...records].sort((left, right) =>
+                text(right.startDate).localeCompare(text(left.startDate)),
+              )[0] ??
+              null,
+          )
+      : repository
+          .list("settings_academic_years", tenantId)
+          .then(
+            (records) =>
+              records.find((record) => record.status === "ACTIVE") ??
+              [...records].sort((left, right) =>
+                text(right.startDate).localeCompare(text(left.startDate)),
+              )[0] ??
+              null,
+          );
+  const [teacher, academicYear] = await Promise.all([teacherPromise, academicYearPromise]);
+  if (!teacher || teacher.status !== "ACTIVE")
+    throw new NotFoundError("active teacher was not found");
+  if (!academicYear) throw new NotFoundError("academic year was not found");
+
+  const responsibilities = await repository.list("academic_responsibilities", tenantId, {
+    employeeId: teacher.id,
+    academicYearId: academicYear.id,
+    status: "ACTIVE",
+  });
+  return {
+    teacher: teacher as unknown as TeacherScopeBootstrap["teacher"],
+    academicYear: academicYear as unknown as TeacherScopeBootstrap["academicYear"],
+    responsibilities: responsibilities as unknown as TeacherScopeBootstrap["responsibilities"],
+    campusBreakdown: [],
+  };
+}
+
+async function buildTeacherAcademicScopeWorkspace(
   value: unknown,
   context: RequestContext,
   deps: TeacherDepartmentDependencies,
   responsibilityType: "HOD" | "PROGRAM_COORDINATOR" | "LEADERSHIP",
 ): Promise<TeacherDepartmentWorkspace> {
   const input = validateTeacherDepartmentInput(value);
-  const workspace = await (deps.workspaceReader ?? getTeacherWorkloadWorkspace)(
-    {
-      ...(input.academicYearId ? { academicYearId: input.academicYearId } : {}),
-      viewMode: "PUBLISHED",
-    },
-    context,
-    deps,
-  );
+  const workspace = await getTeacherScopeBootstrap(input, context, deps);
   const tenantId = tenant(context);
   const planning = storeFor(deps);
   let scopes: AcademicScope[];
@@ -709,6 +811,38 @@ async function getTeacherAcademicScopeWorkspace(
     completion,
     issues,
   };
+}
+
+async function getTeacherAcademicScopeWorkspace(
+  value: unknown,
+  context: RequestContext,
+  deps: TeacherDepartmentDependencies,
+  responsibilityType: "HOD" | "PROGRAM_COORDINATOR" | "LEADERSHIP",
+) {
+  // Test/in-memory dependencies must always see fresh data. Production reads
+  // are cached briefly because every leadership tab uses the same snapshot.
+  const cacheable =
+    !deps.store &&
+    !deps.planning &&
+    !deps.workspaceReader &&
+    !deps.referenceReader &&
+    !deps.references &&
+    !deps.mentoringRepository &&
+    !deps.now;
+  const key = cacheable ? productionWorkspaceCacheKey(value, context, responsibilityType) : null;
+  if (!key) return buildTeacherAcademicScopeWorkspace(value, context, deps, responsibilityType);
+
+  const now = Date.now();
+  const current = workspaceCache.get(key);
+  if (current && current.expiresAt > now) return current.value;
+  const valuePromise = buildTeacherAcademicScopeWorkspace(value, context, deps, responsibilityType);
+  workspaceCache.set(key, { expiresAt: now + WORKSPACE_CACHE_MS, value: valuePromise });
+  try {
+    return await valuePromise;
+  } catch (error) {
+    workspaceCache.delete(key);
+    throw error;
+  }
 }
 
 export function getTeacherDepartmentWorkspace(
