@@ -7,7 +7,9 @@ import { InMemoryStudentRepository } from "../../students/students.repository";
 import type { TeacherWorkloadWorkspace } from "../../teacher-workload/teacher-workload.model";
 import { PlanningAssessmentRepository } from "../assessments.repository";
 import {
+  getMarksModerationQueue,
   getTeacherMarksWorkspace,
+  moderateMarksSheet,
   saveAssessmentDefinition,
   saveTeacherMarks,
   setAssessmentDefinitionStatus,
@@ -16,7 +18,7 @@ import {
 const tenantId = "tenant-assessments";
 const academicYearId = "year-2026";
 
-function context(role: "TENANT_ADMIN" | "TEACHER"): RequestContext {
+function context(role: "TENANT_ADMIN" | "TEACHER" | "PRINCIPAL" | "HOD"): RequestContext {
   return {
     requestId: `request-${role}`,
     path: "graphql:assessment",
@@ -30,7 +32,12 @@ function context(role: "TENANT_ADMIN" | "TEACHER"): RequestContext {
       source: "jwt-claims",
       authenticatedAt: new Date(),
       user: {
-        id: role === "TEACHER" ? "cognito-teacher" : "tenant-admin",
+        id:
+          role === "TEACHER"
+            ? "cognito-teacher"
+            : role === "PRINCIPAL" || role === "HOD"
+              ? `cognito-${role.toLowerCase()}`
+              : "tenant-admin",
         email: `${role.toLowerCase()}@example.com`,
         role,
         source: "jwt-claims",
@@ -242,7 +249,7 @@ test("marks enforce configured maximum and submitted sheets are immutable", asyn
     saveTeacherMarks({ ...base, submit: false, students: invalid }, context("TEACHER"), deps),
     (error: unknown) =>
       error instanceof ValidationError &&
-      error.details.fields.some((field) => field.message.includes("cannot exceed 25")),
+      error.details.fields.some((field) => field.message.includes("between 0 and 25")),
   );
 
   const valid = workspace.students.map((student, index) => ({
@@ -275,4 +282,133 @@ test("marks enforce configured maximum and submitted sheets are immutable", asyn
 test("assessment repository does not return definitions from another tenant", async () => {
   const deps = await dependencies();
   assert.equal((await deps.repository.listDefinitions("another-tenant", academicYearId)).length, 0);
+});
+
+test("rubric gradebooks calculate results and require moderation before locking", async () => {
+  const deps = await dependencies();
+  const rubricDraft = await saveAssessmentDefinition(
+    {
+      campusId: "campus-main",
+      academicYearId,
+      classId: "class-eight",
+      name: "Project Assessment",
+      assessmentDate: "2026-08-25",
+      attendanceWindowStart: "2026-08-01",
+      attendanceWindowEnd: "2026-08-24",
+      maximumMarks: 25,
+      passMarks: 10,
+      weightage: 20,
+      decimalPlaces: 1,
+      scoringMode: "RUBRIC",
+      commentsEnabled: true,
+      moderationRequired: true,
+      gradeScale: [
+        {
+          code: "A",
+          label: "Excellent",
+          minimumPercentage: 75,
+          maximumPercentage: 100,
+          gradePoint: 9,
+        },
+        {
+          code: "B",
+          label: "Developing",
+          minimumPercentage: 0,
+          maximumPercentage: 74.99,
+          gradePoint: 5,
+        },
+      ],
+      rubricCriteria: [
+        { id: "knowledge", name: "Knowledge", maximumMarks: 10 },
+        { id: "application", name: "Application", maximumMarks: 15 },
+      ],
+      sequence: 3,
+    },
+    context("TENANT_ADMIN"),
+    deps,
+  );
+  const rubric = await setAssessmentDefinitionStatus(
+    { id: rubricDraft.id, status: "OPEN", expectedVersion: rubricDraft.version },
+    context("TENANT_ADMIN"),
+    deps,
+  );
+  const workspace = await getTeacherMarksWorkspace(
+    { academicYearId, assessmentId: rubric.id },
+    context("TEACHER"),
+    deps,
+  );
+  const submitted = await saveTeacherMarks(
+    {
+      academicYearId,
+      subjectOfferingId: workspace.selectedOffering!.id,
+      assessmentId: rubric.id,
+      submit: true,
+      students: workspace.students.map((student, index) => ({
+        studentId: student.studentId,
+        status: index === 0 ? ("RECORDED" as const) : ("ABSENT" as const),
+        ...(index === 0
+          ? {
+              comment: "Clear reasoning",
+              rubricScores: [
+                { criterionId: "knowledge", score: 8 },
+                { criterionId: "application", score: 12 },
+              ],
+            }
+          : {}),
+      })),
+    },
+    context("TEACHER"),
+    deps,
+  );
+  assert.equal(submitted.status, "SUBMITTED");
+  assert.equal(submitted.students[0]?.marks, 20);
+  assert.equal(submitted.students[0]?.percentage, 80);
+  assert.equal(submitted.students[0]?.weightedScore, 16);
+  assert.equal(submitted.students[0]?.gradeCode, "A");
+  assert.equal(submitted.students[0]?.passed, true);
+
+  await deps.store.insert("academics_classes", tenantId, {
+    _id: "class-eight",
+    id: "class-eight",
+    tenantId,
+    campusId: "campus-main",
+    programId: "program-school",
+    name: "Class 8",
+    status: "ACTIVE",
+    version: 1,
+  });
+  deps.workspaceReader = async () => ({
+    ...structuredClone(workload),
+    responsibilities: [
+      {
+        id: "hod-school",
+        responsibilityType: "HOD",
+        campusId: "campus-main",
+        campusName: "Main Campus",
+        programId: "program-school",
+        programName: "School",
+        effectiveFrom: "2026-06-01",
+      },
+    ],
+  });
+
+  const queue = await getMarksModerationQueue(
+    { academicYearId, campusId: "campus-main", status: "SUBMITTED" },
+    context("HOD"),
+    deps,
+  );
+  assert.equal(queue.items.length, 1);
+  const approved = await moderateMarksSheet(
+    { sheetId: submitted.id, action: "APPROVE", expectedVersion: submitted.version },
+    context("HOD"),
+    deps,
+  );
+  assert.equal(approved.status, "APPROVED");
+  const locked = await moderateMarksSheet(
+    { sheetId: approved.id, action: "LOCK", expectedVersion: approved.version },
+    context("HOD"),
+    deps,
+  );
+  assert.equal(locked.status, "LOCKED");
+  assert.equal(locked.lockedBy, "cognito-hod");
 });

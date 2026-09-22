@@ -25,7 +25,6 @@ type ApiHealth {
   environment: String!
 }
 
-
 enum IdentityUserStatus {
   ACTIVE
   INACTIVE
@@ -317,7 +316,6 @@ input UpdateEmployeeInput {
   customFields: AWSJSON
 }
 
-
 enum EnquiryStatus {
   NEW
   CONTACTED
@@ -559,7 +557,6 @@ type ApplicationDuplicateCheck {
 input AdmissionConfirmationInput {
   duplicateReviewAcknowledged: Boolean!
 }
-
 
 enum CampusStatus {
   ACTIVE
@@ -951,7 +948,6 @@ input UpdateNotificationPolicyInput {
   timezone: String!
   events: [NotificationEventPolicyInput!]!
 }
-
 
 enum AcademicEntityStatus {
   ACTIVE
@@ -2577,6 +2573,18 @@ enum AssessmentDefinitionStatus {
 enum MarksSheetStatus {
   DRAFT
   SUBMITTED
+  CHANGES_REQUESTED
+  APPROVED
+  LOCKED
+}
+enum AssessmentScoringMode {
+  MARKS
+  RUBRIC
+}
+enum MarksModerationAction {
+  APPROVE
+  RETURN
+  LOCK
 }
 enum StudentMarkStatus {
   NOT_RECORDED
@@ -2598,8 +2606,29 @@ input SaveAssessmentDefinitionInput {
   attendanceWindowStart: AWSDate!
   attendanceWindowEnd: AWSDate!
   maximumMarks: Float!
+  passMarks: Float
+  weightage: Float
+  decimalPlaces: Int
+  scoringMode: AssessmentScoringMode
+  commentsEnabled: Boolean
+  moderationRequired: Boolean
+  gradeScale: [AssessmentGradeBandInput!]
+  rubricCriteria: [AssessmentRubricCriterionInput!]
   sequence: Int!
   expectedVersion: Int
+}
+input AssessmentGradeBandInput {
+  code: String!
+  label: String!
+  minimumPercentage: Float!
+  maximumPercentage: Float!
+  gradePoint: Float
+}
+input AssessmentRubricCriterionInput {
+  id: ID!
+  name: String!
+  description: String
+  maximumMarks: Float!
 }
 input SetAssessmentDefinitionStatusInput {
   id: ID!
@@ -2616,6 +2645,12 @@ input TeacherMarkStudentInput {
   studentId: ID!
   status: StudentMarkStatus!
   marks: Float
+  comment: String
+  rubricScores: [StudentRubricScoreInput!]
+}
+input StudentRubricScoreInput {
+  criterionId: ID!
+  score: Float!
 }
 input SaveTeacherMarksInput {
   academicYearId: ID!
@@ -2624,6 +2659,17 @@ input SaveTeacherMarksInput {
   expectedVersion: Int
   submit: Boolean!
   students: [TeacherMarkStudentInput!]!
+}
+input MarksModerationQueueInput {
+  academicYearId: ID
+  campusId: ID
+  status: MarksSheetStatus
+}
+input ModerateMarksSheetInput {
+  sheetId: ID!
+  action: MarksModerationAction!
+  note: String
+  expectedVersion: Int!
 }
 type AssessmentDefinition {
   id: ID!
@@ -2635,6 +2681,14 @@ type AssessmentDefinition {
   attendanceWindowStart: AWSDate!
   attendanceWindowEnd: AWSDate!
   maximumMarks: Float!
+  passMarks: Float!
+  weightage: Float!
+  decimalPlaces: Int!
+  scoringMode: AssessmentScoringMode!
+  commentsEnabled: Boolean!
+  moderationRequired: Boolean!
+  gradeScale: [AssessmentGradeBand!]!
+  rubricCriteria: [AssessmentRubricCriterion!]!
   sequence: Int!
   status: AssessmentDefinitionStatus!
   version: Int!
@@ -2642,6 +2696,23 @@ type AssessmentDefinition {
   createdAt: AWSDateTime!
   updatedBy: ID!
   updatedAt: AWSDateTime!
+}
+type AssessmentGradeBand {
+  code: String!
+  label: String!
+  minimumPercentage: Float!
+  maximumPercentage: Float!
+  gradePoint: Float
+}
+type AssessmentRubricCriterion {
+  id: ID!
+  name: String!
+  description: String
+  maximumMarks: Float!
+}
+type StudentRubricScore {
+  criterionId: ID!
+  score: Float!
 }
 type TeacherMarksOffering {
   id: ID!
@@ -2662,6 +2733,14 @@ type MarksSheetStudent {
   rollNumber: String
   status: StudentMarkStatus!
   marks: Float
+  percentage: Float
+  weightedScore: Float
+  gradeCode: String
+  gradeLabel: String
+  gradePoint: Float
+  passed: Boolean
+  comment: String
+  rubricScores: [StudentRubricScore!]
 }
 type TeacherMarksStudent {
   studentId: ID!
@@ -2671,6 +2750,14 @@ type TeacherMarksStudent {
   rollNumber: String
   status: StudentMarkStatus!
   marks: Float
+  percentage: Float
+  weightedScore: Float
+  gradeCode: String
+  gradeLabel: String
+  gradePoint: Float
+  passed: Boolean
+  comment: String
+  rubricScores: [StudentRubricScore!]
   attendanceAttended: Int!
   attendanceHeld: Int!
   attendancePercentage: Int
@@ -2682,7 +2769,9 @@ type MarksSheet {
   campusId: ID!
   assessmentId: ID!
   subjectOfferingId: ID!
+  teacherName: String
   subjectName: String!
+  classId: ID
   className: String
   sectionName: String
   sectionId: ID
@@ -2696,6 +2785,24 @@ type MarksSheet {
   updatedAt: AWSDateTime!
   submittedBy: ID
   submittedAt: AWSDateTime
+  moderatedBy: ID
+  moderatedAt: AWSDateTime
+  moderationNote: String
+  lockedBy: ID
+  lockedAt: AWSDateTime
+}
+type MarksModerationItem {
+  sheet: MarksSheet!
+  assessment: AssessmentDefinition!
+  recorded: Int!
+  absent: Int!
+  passed: Int!
+  failed: Int!
+  averagePercentage: Float
+}
+type MarksModerationQueue {
+  academicYear: TeacherWorkloadAcademicYear!
+  items: [MarksModerationItem!]!
 }
 type TeacherMarksWorkspace {
   teacher: TeacherMarksTeacher!
@@ -4078,7 +4185,6 @@ input StudentNoteInput {
   body: String!
 }
 
-
 enum FinanceRecordStatus {
   ACTIVE
   INACTIVE
@@ -4576,7 +4682,6 @@ input FeeOrderRecoveryFilter {
   search: String
 }
 
-
 enum TenantType {
   INSTITUTION
   SCHOOL
@@ -4893,6 +4998,7 @@ type Query {
   teacherAttendanceWorkspace(input: TeacherAttendanceWorkspaceInput!): TeacherAttendanceWorkspace!
   assessmentDefinitions(input: AssessmentDefinitionFilterInput!): [AssessmentDefinition!]!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
+  marksModerationQueue(input: MarksModerationQueueInput!): MarksModerationQueue!
   teacherDailyStudentUpdates(input: DailyStudentUpdatePageInput!): DailyStudentUpdatePage!
   teacherLessonPlans(input: TeacherContentPageInput!): LessonPlanPage!
   teacherDiaryEntries(input: TeacherContentPageInput!): TeachingDiaryPage!
@@ -5044,6 +5150,7 @@ type Mutation {
   saveAssessmentDefinition(input: SaveAssessmentDefinitionInput!): AssessmentDefinition!
   setAssessmentDefinitionStatus(input: SetAssessmentDefinitionStatusInput!): AssessmentDefinition!
   saveTeacherMarks(input: SaveTeacherMarksInput!): MarksSheet!
+  moderateMarksSheet(input: ModerateMarksSheetInput!): MarksSheet!
   saveTeacherDailyStudentUpdate(input: SaveDailyStudentUpdateInput!): DailyStudentUpdate!
   publishTeacherDailyStudentUpdate(input: DailyStudentUpdateTransitionInput!): DailyStudentUpdate!
   archiveTeacherDailyStudentUpdate(input: DailyStudentUpdateTransitionInput!): DailyStudentUpdate!

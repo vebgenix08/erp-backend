@@ -1,6 +1,27 @@
 export type AssessmentDefinitionStatus = "DRAFT" | "OPEN" | "CLOSED";
-export type MarksSheetStatus = "DRAFT" | "SUBMITTED";
+export type AssessmentScoringMode = "MARKS" | "RUBRIC";
+export type MarksSheetStatus = "DRAFT" | "SUBMITTED" | "CHANGES_REQUESTED" | "APPROVED" | "LOCKED";
 export type StudentMarkStatus = "NOT_RECORDED" | "RECORDED" | "ABSENT";
+
+export interface AssessmentGradeBand {
+  code: string;
+  label: string;
+  minimumPercentage: number;
+  maximumPercentage: number;
+  gradePoint?: number;
+}
+
+export interface AssessmentRubricCriterion {
+  id: string;
+  name: string;
+  description?: string;
+  maximumMarks: number;
+}
+
+export interface StudentRubricScore {
+  criterionId: string;
+  score: number;
+}
 
 export interface AssessmentDefinitionRecord {
   id: string;
@@ -13,6 +34,14 @@ export interface AssessmentDefinitionRecord {
   attendanceWindowStart: string;
   attendanceWindowEnd: string;
   maximumMarks: number;
+  passMarks: number;
+  weightage: number;
+  decimalPlaces: number;
+  scoringMode: AssessmentScoringMode;
+  commentsEnabled: boolean;
+  moderationRequired: boolean;
+  gradeScale: AssessmentGradeBand[];
+  rubricCriteria: AssessmentRubricCriterion[];
   sequence: number;
   status: AssessmentDefinitionStatus;
   version: number;
@@ -29,6 +58,14 @@ export interface MarksSheetStudentEntry {
   rollNumber?: string;
   status: StudentMarkStatus;
   marks?: number;
+  percentage?: number;
+  weightedScore?: number;
+  gradeCode?: string;
+  gradeLabel?: string;
+  gradePoint?: number;
+  passed?: boolean;
+  comment?: string;
+  rubricScores?: StudentRubricScore[];
 }
 
 export interface MarksSheetRecord {
@@ -39,7 +76,9 @@ export interface MarksSheetRecord {
   campusId: string;
   assessmentId: string;
   subjectOfferingId: string;
+  teacherName: string;
   subjectName: string;
+  classId?: string;
   className?: string;
   sectionName?: string;
   sectionId?: string;
@@ -53,6 +92,11 @@ export interface MarksSheetRecord {
   updatedAt: string;
   submittedBy?: string;
   submittedAt?: string;
+  moderatedBy?: string;
+  moderatedAt?: string;
+  moderationNote?: string;
+  lockedBy?: string;
+  lockedAt?: string;
 }
 
 export interface TeacherMarksOffering {
@@ -94,4 +138,19 @@ export interface TeacherMarksWorkspace {
     lowestMarks?: number;
   };
   canEdit: boolean;
+}
+
+export interface MarksModerationItem {
+  sheet: MarksSheetRecord;
+  assessment: AssessmentDefinitionRecord;
+  recorded: number;
+  absent: number;
+  passed: number;
+  failed: number;
+  averagePercentage?: number;
+}
+
+export interface MarksModerationQueue {
+  academicYear: { id: string; name: string };
+  items: MarksModerationItem[];
 }

@@ -32,12 +32,14 @@ export interface AssessmentRepository {
     assessmentId: string,
     subjectOfferingId: string,
   ): Promise<MarksSheetRecord | null>;
+  getSheet(tenantId: string, id: string): Promise<MarksSheetRecord | null>;
   saveSheet(record: MarksSheetRecord, expectedVersion?: number): Promise<MarksSheetRecord>;
   listSheets(
     tenantId: string,
     employeeId: string,
     academicYearId: string,
   ): Promise<MarksSheetRecord[]>;
+  listSheetsForAcademicYear(tenantId: string, academicYearId: string): Promise<MarksSheetRecord[]>;
 }
 
 export class PlanningAssessmentRepository implements AssessmentRepository {
@@ -80,11 +82,23 @@ export class PlanningAssessmentRepository implements AssessmentRepository {
     return this.save("marks_sheets", record, expectedVersion, "marks sheet");
   }
 
+  async getSheet(tenantId: string, id: string) {
+    const row = await this.store.get("marks_sheets", tenantId, id);
+    return row ? fromDocument<MarksSheetRecord>(row) : null;
+  }
+
   async listSheets(tenantId: string, employeeId: string, academicYearId: string) {
     const rows = await this.store.list("marks_sheets", tenantId, {
       employeeId,
       academicYearId,
     });
+    return rows
+      .map((row) => fromDocument<MarksSheetRecord>(row))
+      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  }
+
+  async listSheetsForAcademicYear(tenantId: string, academicYearId: string) {
+    const rows = await this.store.list("marks_sheets", tenantId, { academicYearId });
     return rows
       .map((row) => fromDocument<MarksSheetRecord>(row))
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));

@@ -17,6 +17,8 @@ import type { WorkloadAssignmentView } from "../teacher-workload/teacher-workloa
 import { assessmentRepository, type AssessmentRepository } from "./assessments.repository";
 import type {
   AssessmentDefinitionRecord,
+  MarksModerationQueue,
+  MarksSheetRecord,
   MarksSheetStudentEntry,
   TeacherMarksOffering,
   TeacherMarksStudent,
@@ -25,6 +27,8 @@ import type {
 import {
   validateAssessmentDefinitionInput,
   validateAssessmentStatus,
+  validateMarksModerationInput,
+  validateMarksModerationQueueInput,
   validateSaveTeacherMarksInput,
   validateTeacherMarksWorkspaceInput,
 } from "./assessments.validator";
@@ -53,6 +57,112 @@ function requireAssessmentManager(context: RequestContext) {
   if (user?.role === "TENANT_ADMIN" || user?.permissions.includes("academics.assessment.manage"))
     return;
   throw new ForbiddenError("permission academics.assessment.manage is required");
+}
+
+function requireMarksApprover(context: RequestContext) {
+  const user = context.authContext?.user;
+  if (
+    user?.role === "TENANT_ADMIN" ||
+    ["HOD", "PRINCIPAL", "VICE_PRINCIPAL", "DEAN", "ACADEMIC_COORDINATOR"].includes(
+      user?.role ?? "",
+    ) ||
+    user?.permissions.includes("academics.marks.approve")
+  )
+    return;
+  throw new ForbiddenError("permission academics.marks.approve is required");
+}
+
+function normalizedAssessment(record: AssessmentDefinitionRecord): AssessmentDefinitionRecord {
+  return {
+    ...record,
+    passMarks: Number.isFinite(record.passMarks) ? record.passMarks : 0,
+    weightage: Number.isFinite(record.weightage) ? record.weightage : 100,
+    decimalPlaces: Number.isInteger(record.decimalPlaces) ? record.decimalPlaces : 0,
+    scoringMode: record.scoringMode === "RUBRIC" ? "RUBRIC" : "MARKS",
+    commentsEnabled: record.commentsEnabled !== false,
+    moderationRequired: record.moderationRequired !== false,
+    gradeScale: Array.isArray(record.gradeScale) ? record.gradeScale : [],
+    rubricCriteria: Array.isArray(record.rubricCriteria) ? record.rubricCriteria : [],
+  };
+}
+
+const round = (value: number, decimalPlaces: number) => {
+  const factor = 10 ** decimalPlaces;
+  return Math.round((value + Number.EPSILON) * factor) / factor;
+};
+
+function evaluatedStudent(
+  entry: ReturnType<typeof validateSaveTeacherMarksInput>["students"][number],
+  assessmentValue: AssessmentDefinitionRecord,
+): Omit<MarksSheetStudentEntry, "enrollmentId" | "studentName" | "rollNumber"> {
+  const assessment = normalizedAssessment(assessmentValue);
+  if (entry.status !== "RECORDED") {
+    return {
+      studentId: entry.studentId,
+      status: entry.status,
+      ...(assessment.commentsEnabled && entry.comment ? { comment: entry.comment } : {}),
+    };
+  }
+  let marks = Number(entry.marks);
+  let rubricScores = entry.rubricScores;
+  if (assessment.scoringMode === "RUBRIC") {
+    const scores = new Map((rubricScores ?? []).map((score) => [score.criterionId, score.score]));
+    if (
+      scores.size !== assessment.rubricCriteria.length ||
+      assessment.rubricCriteria.some((criterion) => !scores.has(criterion.id))
+    ) {
+      throw new ValidationError([
+        { field: "students.rubricScores", message: "every rubric criterion must be scored" },
+      ]);
+    }
+    for (const criterion of assessment.rubricCriteria) {
+      const score = scores.get(criterion.id)!;
+      if (score > criterion.maximumMarks) {
+        throw new ValidationError([
+          {
+            field: "students.rubricScores",
+            message: `${criterion.name} cannot exceed ${criterion.maximumMarks}`,
+          },
+        ]);
+      }
+    }
+    rubricScores = assessment.rubricCriteria.map((criterion) => ({
+      criterionId: criterion.id,
+      score: round(scores.get(criterion.id)!, assessment.decimalPlaces),
+    }));
+    marks = rubricScores.reduce((sum, score) => sum + score.score, 0);
+  }
+  if (!Number.isFinite(marks) || marks < 0 || marks > assessment.maximumMarks) {
+    throw new ValidationError([
+      {
+        field: "students.marks",
+        message: `marks must be between 0 and ${assessment.maximumMarks}`,
+      },
+    ]);
+  }
+  marks = round(marks, assessment.decimalPlaces);
+  const percentage = round((marks * 100) / assessment.maximumMarks, 2);
+  const weightedScore = round((percentage * assessment.weightage) / 100, 2);
+  const grade = assessment.gradeScale.find(
+    (band) => percentage >= band.minimumPercentage && percentage <= band.maximumPercentage,
+  );
+  return {
+    studentId: entry.studentId,
+    status: entry.status,
+    marks,
+    percentage,
+    weightedScore,
+    passed: marks >= assessment.passMarks,
+    ...(grade
+      ? {
+          gradeCode: grade.code,
+          gradeLabel: grade.label,
+          ...(grade.gradePoint !== undefined ? { gradePoint: grade.gradePoint } : {}),
+        }
+      : {}),
+    ...(assessment.commentsEnabled && entry.comment ? { comment: entry.comment } : {}),
+    ...(rubricScores?.length ? { rubricScores } : {}),
+  };
 }
 
 const assignmentOffering = (assignment: WorkloadAssignmentView): TeacherMarksOffering => ({
@@ -166,11 +276,13 @@ export async function listAssessmentDefinitions(
     tenant(context),
     academicYearId,
   );
-  return rows.filter(
-    (row) =>
-      (!campusId || row.campusId === campusId) &&
-      (!classId || !row.classId || row.classId === classId),
-  );
+  return rows
+    .filter(
+      (row) =>
+        (!campusId || row.campusId === campusId) &&
+        (!classId || !row.classId || row.classId === classId),
+    )
+    .map(normalizedAssessment);
 }
 
 export async function saveAssessmentDefinition(
@@ -184,7 +296,8 @@ export async function saveAssessmentDefinition(
   const tenantId = tenant(context);
   const userId = actor(context);
   const timestamp = (deps.now ?? (() => new Date()))().toISOString();
-  const existing = input.id ? await repository.getDefinition(tenantId, input.id) : null;
+  const stored = input.id ? await repository.getDefinition(tenantId, input.id) : null;
+  const existing = stored ? normalizedAssessment(stored) : null;
   if (input.id && !existing) throw new NotFoundError("assessment definition was not found");
   if (existing && existing.status !== "DRAFT") {
     throw new ConflictError("only a draft assessment definition can be edited");
@@ -203,6 +316,14 @@ export async function saveAssessmentDefinition(
     attendanceWindowStart: input.attendanceWindowStart,
     attendanceWindowEnd: input.attendanceWindowEnd,
     maximumMarks: input.maximumMarks,
+    passMarks: input.passMarks,
+    weightage: input.weightage,
+    decimalPlaces: input.decimalPlaces,
+    scoringMode: input.scoringMode,
+    commentsEnabled: input.commentsEnabled,
+    moderationRequired: input.moderationRequired,
+    gradeScale: input.gradeScale,
+    rubricCriteria: input.rubricCriteria,
     sequence: input.sequence,
     status: "DRAFT",
     version: (existing?.version ?? 0) + 1,
@@ -223,8 +344,9 @@ export async function setAssessmentDefinitionStatus(
   const input = validateAssessmentStatus(value);
   const repository = deps.repository ?? assessmentRepository();
   const tenantId = tenant(context);
-  const existing = await repository.getDefinition(tenantId, input.id);
-  if (!existing) throw new NotFoundError("assessment definition was not found");
+  const stored = await repository.getDefinition(tenantId, input.id);
+  if (!stored) throw new NotFoundError("assessment definition was not found");
+  const existing = normalizedAssessment(stored);
   if (existing.version !== input.expectedVersion)
     throw new ConflictError("assessment definition version is stale");
   const allowed =
@@ -286,7 +408,9 @@ async function marksWorkspace(
     };
   }
   const repository = deps.repository ?? assessmentRepository();
-  const definitions = await repository.listDefinitions(tenant(context), workload.academicYear.id);
+  const definitions = (
+    await repository.listDefinitions(tenant(context), workload.academicYear.id)
+  ).map(normalizedAssessment);
   const assessments = definitions.filter(
     (definition) =>
       definition.status !== "DRAFT" &&
@@ -343,6 +467,14 @@ async function marksWorkspace(
         ...(enrollment.rollNumber ? { rollNumber: enrollment.rollNumber } : {}),
         status: existing?.status ?? "NOT_RECORDED",
         ...(existing?.marks !== undefined ? { marks: existing.marks } : {}),
+        ...(existing?.percentage !== undefined ? { percentage: existing.percentage } : {}),
+        ...(existing?.weightedScore !== undefined ? { weightedScore: existing.weightedScore } : {}),
+        ...(existing?.gradeCode ? { gradeCode: existing.gradeCode } : {}),
+        ...(existing?.gradeLabel ? { gradeLabel: existing.gradeLabel } : {}),
+        ...(existing?.gradePoint !== undefined ? { gradePoint: existing.gradePoint } : {}),
+        ...(existing?.passed !== undefined ? { passed: existing.passed } : {}),
+        ...(existing?.comment ? { comment: existing.comment } : {}),
+        ...(existing?.rubricScores?.length ? { rubricScores: existing.rubricScores } : {}),
         attendanceAttended: total.attended,
         attendanceHeld: total.held,
         ...(total.held
@@ -366,7 +498,9 @@ async function marksWorkspace(
     ...(sheet ? { sheet } : {}),
     students,
     summary: marksSummary(students),
-    canEdit: selectedAssessment.status === "OPEN" && sheet?.status !== "SUBMITTED",
+    canEdit:
+      selectedAssessment.status === "OPEN" &&
+      (!sheet || sheet.status === "DRAFT" || sheet.status === "CHANGES_REQUESTED"),
   };
 }
 
@@ -405,11 +539,7 @@ export async function saveTeacherMarks(
     ]);
   }
   for (const entry of input.students) {
-    if (entry.status === "RECORDED" && Number(entry.marks) > assessment.maximumMarks) {
-      throw new ValidationError([
-        { field: "students.marks", message: `marks cannot exceed ${assessment.maximumMarks}` },
-      ]);
-    }
+    evaluatedStudent(entry, assessment);
     if (input.submit && entry.status === "NOT_RECORDED") {
       throw new ValidationError([
         {
@@ -422,13 +552,12 @@ export async function saveTeacherMarks(
   const inputByStudent = new Map(input.students.map((entry) => [entry.studentId, entry]));
   const students: MarksSheetStudentEntry[] = workspace.students.map((student) => {
     const entry = inputByStudent.get(student.studentId)!;
+    const evaluated = evaluatedStudent(entry, assessment);
     return {
-      studentId: student.studentId,
+      ...evaluated,
       enrollmentId: student.enrollmentId,
       studentName: student.studentName,
       ...(student.rollNumber ? { rollNumber: student.rollNumber } : {}),
-      status: entry.status,
-      ...(entry.status === "RECORDED" ? { marks: Number(entry.marks) } : {}),
     };
   });
   const timestamp = (deps.now ?? (() => new Date()))().toISOString();
@@ -442,12 +571,20 @@ export async function saveTeacherMarks(
     campusId: offering.campusId,
     assessmentId: assessment.id,
     subjectOfferingId: offering.id,
+    teacherName: workspace.teacher.name,
     subjectName: offering.subjectName,
+    ...(offering.classId ? { classId: offering.classId } : {}),
     ...(offering.className ? { className: offering.className } : {}),
     ...(offering.sectionName ? { sectionName: offering.sectionName } : {}),
     ...(offering.sectionId ? { sectionId: offering.sectionId } : {}),
     ...(offering.subjectBatchId ? { subjectBatchId: offering.subjectBatchId } : {}),
-    status: input.submit ? ("SUBMITTED" as const) : ("DRAFT" as const),
+    status: input.submit
+      ? assessment.moderationRequired
+        ? ("SUBMITTED" as const)
+        : ("APPROVED" as const)
+      : existing?.status === "CHANGES_REQUESTED"
+        ? ("CHANGES_REQUESTED" as const)
+        : ("DRAFT" as const),
     students,
     version: (existing?.version ?? 0) + 1,
     createdBy: existing?.createdBy ?? userId,
@@ -455,6 +592,173 @@ export async function saveTeacherMarks(
     updatedBy: userId,
     updatedAt: timestamp,
     ...(input.submit ? { submittedBy: userId, submittedAt: timestamp } : {}),
+    ...(existing?.moderationNote && !input.submit
+      ? { moderationNote: existing.moderationNote }
+      : {}),
   };
   return (deps.repository ?? assessmentRepository()).saveSheet(record, existing?.version);
+}
+
+export async function getMarksModerationQueue(
+  value: unknown,
+  context: RequestContext,
+  deps: AssessmentServiceDependencies = {},
+): Promise<MarksModerationQueue> {
+  requireMarksApprover(context);
+  const input = validateMarksModerationQueueInput(value);
+  const store = deps.store ?? planningStore();
+  const references =
+    deps.references ?? (deps.workspaceReader ? undefined : planningReferenceReader());
+  const workload = await (deps.workspaceReader ?? getTeacherWorkloadWorkspace)(
+    {
+      ...(input.academicYearId ? { academicYearId: input.academicYearId } : {}),
+      viewMode: "PUBLISHED",
+    },
+    context,
+    { store, ...(references ? { references } : {}) },
+  );
+  const repository = deps.repository ?? assessmentRepository();
+  const tenantId = tenant(context);
+  const definitions = new Map(
+    (await repository.listDefinitions(tenantId, workload.academicYear.id))
+      .map(normalizedAssessment)
+      .map((definition) => [definition.id, definition]),
+  );
+  const role = context.authContext?.user?.role ?? "";
+  const leadership = ["TENANT_ADMIN", "PRINCIPAL", "VICE_PRINCIPAL", "DEAN"].includes(role);
+  const responsibilityScopes = workload.responsibilities.filter((item) =>
+    role === "HOD"
+      ? item.responsibilityType === "HOD"
+      : item.responsibilityType === "PROGRAM_COORDINATOR",
+  );
+  const sheets = await repository.listSheetsForAcademicYear(tenantId, workload.academicYear.id);
+  const scoped = [] as MarksSheetRecord[];
+  for (const sheet of sheets) {
+    if (input.campusId && sheet.campusId !== input.campusId) continue;
+    if (input.status && sheet.status !== input.status) continue;
+    if (leadership) {
+      if (!workload.teacher.campusIds.includes(sheet.campusId)) continue;
+      scoped.push(sheet);
+      continue;
+    }
+    const legacySection =
+      !sheet.classId && sheet.sectionId
+        ? await store.get("academics_sections", tenantId, sheet.sectionId)
+        : null;
+    const classId = sheet.classId ?? (String(legacySection?.classId ?? "") || undefined);
+    const academicClass = classId ? await store.get("academics_classes", tenantId, classId) : null;
+    const allowed = responsibilityScopes.some(
+      (scope) =>
+        scope.campusId === sheet.campusId &&
+        (!scope.classId || scope.classId === classId) &&
+        (!scope.programId || String(academicClass?.programId ?? "") === scope.programId),
+    );
+    if (allowed) scoped.push(classId && !sheet.classId ? { ...sheet, classId } : sheet);
+  }
+  return {
+    academicYear: workload.academicYear,
+    items: scoped
+      .filter((sheet) => definitions.has(sheet.assessmentId))
+      .map((sheet) => {
+        const assessment = definitions.get(sheet.assessmentId)!;
+        const students = sheet.students.map((student) => {
+          if (student.status !== "RECORDED" || !Number.isFinite(student.marks)) return student;
+          const percentage =
+            student.percentage ?? round((Number(student.marks) * 100) / assessment.maximumMarks, 2);
+          const weightedScore =
+            student.weightedScore ?? round((percentage * assessment.weightage) / 100, 2);
+          const grade = assessment.gradeScale.find(
+            (band) => percentage >= band.minimumPercentage && percentage <= band.maximumPercentage,
+          );
+          return {
+            ...student,
+            percentage,
+            weightedScore,
+            passed: student.passed ?? Number(student.marks) >= assessment.passMarks,
+            ...(student.gradeCode || !grade
+              ? {}
+              : {
+                  gradeCode: grade.code,
+                  gradeLabel: grade.label,
+                  ...(grade.gradePoint !== undefined ? { gradePoint: grade.gradePoint } : {}),
+                }),
+          };
+        });
+        const normalizedSheet = { ...sheet, students };
+        const recorded = students.filter((student) => student.status === "RECORDED");
+        const percentages = recorded
+          .map((student) => student.percentage)
+          .filter((percentage): percentage is number => percentage !== undefined);
+        return {
+          sheet: normalizedSheet,
+          assessment,
+          recorded: recorded.length,
+          absent: students.filter((student) => student.status === "ABSENT").length,
+          passed: recorded.filter((student) => student.passed === true).length,
+          failed: recorded.filter((student) => student.passed === false).length,
+          ...(percentages.length
+            ? {
+                averagePercentage: round(
+                  percentages.reduce((sum, percentage) => sum + percentage, 0) / percentages.length,
+                  2,
+                ),
+              }
+            : {}),
+        };
+      }),
+  };
+}
+
+export async function moderateMarksSheet(
+  value: unknown,
+  context: RequestContext,
+  deps: AssessmentServiceDependencies = {},
+) {
+  requireMarksApprover(context);
+  const input = validateMarksModerationInput(value);
+  const repository = deps.repository ?? assessmentRepository();
+  const tenantId = tenant(context);
+  const existing = await repository.getSheet(tenantId, input.sheetId);
+  if (!existing) throw new NotFoundError("marks sheet was not found");
+  if (existing.version !== input.expectedVersion)
+    throw new ConflictError("marks sheet version is stale");
+  const queue = await getMarksModerationQueue(
+    { academicYearId: existing.academicYearId, campusId: existing.campusId },
+    context,
+    deps,
+  );
+  if (!queue.items.some((item) => item.sheet.id === existing.id)) {
+    throw new ForbiddenError("marks sheet is outside the assigned academic scope");
+  }
+  if (input.action === "LOCK" && existing.status !== "APPROVED") {
+    throw new ConflictError("only approved marks can be locked");
+  }
+  if (input.action !== "LOCK" && existing.status !== "SUBMITTED") {
+    throw new ConflictError("only submitted marks can be moderated");
+  }
+  const timestamp = (deps.now ?? (() => new Date()))().toISOString();
+  const userId = actor(context);
+  const status =
+    input.action === "APPROVE"
+      ? ("APPROVED" as const)
+      : input.action === "RETURN"
+        ? ("CHANGES_REQUESTED" as const)
+        : ("LOCKED" as const);
+  return repository.saveSheet(
+    {
+      ...existing,
+      status,
+      version: existing.version + 1,
+      updatedBy: userId,
+      updatedAt: timestamp,
+      ...(input.action === "LOCK"
+        ? { lockedBy: userId, lockedAt: timestamp }
+        : {
+            moderatedBy: userId,
+            moderatedAt: timestamp,
+            ...(input.note ? { moderationNote: input.note } : {}),
+          }),
+    },
+    existing.version,
+  );
 }

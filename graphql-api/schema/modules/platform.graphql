@@ -314,6 +314,7 @@ type Query {
   teacherAttendanceWorkspace(input: TeacherAttendanceWorkspaceInput!): TeacherAttendanceWorkspace!
   assessmentDefinitions(input: AssessmentDefinitionFilterInput!): [AssessmentDefinition!]!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
+  marksModerationQueue(input: MarksModerationQueueInput!): MarksModerationQueue!
   teacherDailyStudentUpdates(input: DailyStudentUpdatePageInput!): DailyStudentUpdatePage!
   teacherLessonPlans(input: TeacherContentPageInput!): LessonPlanPage!
   teacherDiaryEntries(input: TeacherContentPageInput!): TeachingDiaryPage!
@@ -465,6 +466,7 @@ type Mutation {
   saveAssessmentDefinition(input: SaveAssessmentDefinitionInput!): AssessmentDefinition!
   setAssessmentDefinitionStatus(input: SetAssessmentDefinitionStatusInput!): AssessmentDefinition!
   saveTeacherMarks(input: SaveTeacherMarksInput!): MarksSheet!
+  moderateMarksSheet(input: ModerateMarksSheetInput!): MarksSheet!
   saveTeacherDailyStudentUpdate(input: SaveDailyStudentUpdateInput!): DailyStudentUpdate!
   publishTeacherDailyStudentUpdate(input: DailyStudentUpdateTransitionInput!): DailyStudentUpdate!
   archiveTeacherDailyStudentUpdate(input: DailyStudentUpdateTransitionInput!): DailyStudentUpdate!

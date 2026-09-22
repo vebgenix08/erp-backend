@@ -616,7 +616,7 @@ async function getTeacherAcademicScopeWorkspace(
     const submittedMarks = marksSheets.filter(
       (item) =>
         item.sectionId === section.id &&
-        item.status === "SUBMITTED" &&
+        ["SUBMITTED", "APPROVED", "LOCKED"].includes(String(item.status)) &&
         (!item.subjectOfferingId || sectionOfferingIds.has(text(item.subjectOfferingId))),
     );
     const submittedOfferingIds = new Set(

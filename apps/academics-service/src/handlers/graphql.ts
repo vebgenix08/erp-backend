@@ -166,9 +166,11 @@ import {
 } from "../modules/attendance/attendance.service";
 import {
   getTeacherMarksWorkspace,
+  getMarksModerationQueue,
   listAssessmentDefinitions,
   saveAssessmentDefinition,
   saveTeacherMarks,
+  moderateMarksSheet,
   setAssessmentDefinitionStatus,
 } from "../modules/assessments/assessments.service";
 import {
@@ -461,6 +463,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return listAssessmentDefinitions(input(args), ctx);
     case "teacherMarksWorkspace":
       return getTeacherMarksWorkspace(input(args), ctx);
+    case "marksModerationQueue":
+      return getMarksModerationQueue(input(args), ctx);
     case "teacherDailyStudentUpdates":
       return listTeacherDailyStudentUpdates(input(args), ctx);
     case "teacherLessonPlans":
@@ -679,6 +683,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return setAssessmentDefinitionStatus(input(args), ctx);
     case "saveTeacherMarks":
       return saveTeacherMarks(input(args), ctx);
+    case "moderateMarksSheet":
+      return moderateMarksSheet(input(args), ctx);
     case "saveTeacherDailyStudentUpdate":
       return saveTeacherDailyStudentUpdate(input(args), ctx);
     case "publishTeacherDailyStudentUpdate":
