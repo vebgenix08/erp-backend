@@ -304,6 +304,35 @@ test("HOD workspace includes only the assigned program", async () => {
   assert.equal(result.timetables[0]?.status, "PUBLISHED");
 });
 
+test("HOD scope always supplies a campus name for raw responsibility records", async () => {
+  const deps = await dependencies();
+  const responsibility = workspace.responsibilities[0]!;
+  const rawWorkspace: TeacherWorkloadWorkspace = {
+    ...workspace,
+    responsibilities: [
+      {
+        ...responsibility,
+        campusName: "",
+      },
+    ],
+    campusBreakdown: [
+      {
+        campusId: "campus-main",
+        campusName: "Greenfield Campus",
+        requiredPeriods: 0,
+        scheduledPeriods: 0,
+        actualPeriods: 0,
+      },
+    ],
+  };
+  const result = await getTeacherDepartmentWorkspace({}, context(), {
+    ...deps,
+    workspaceReader: async () => rawWorkspace,
+  });
+  assert.equal(result.scope.campusName, "Greenfield Campus");
+  assert.equal(result.availableScopes[0]?.campusName, "Greenfield Campus");
+});
+
 test("department timetable summary supports a class version containing section entries", async () => {
   const deps = await dependencies();
   await deps.planning.insert("timetable_versions", tenantId, {

@@ -172,7 +172,14 @@ async function getTeacherScopeBootstrap(
               )[0] ??
               null,
           );
-  const [teacher, academicYear] = await Promise.all([teacherPromise, academicYearPromise]);
+  const campusesPromise = references
+    ? references.listCampuses(tenantId)
+    : repository.list("settings_campuses", tenantId);
+  const [teacher, academicYear, campuses] = await Promise.all([
+    teacherPromise,
+    academicYearPromise,
+    campusesPromise,
+  ]);
   if (!teacher || teacher.status !== "ACTIVE")
     throw new NotFoundError("active teacher was not found");
   if (!academicYear) throw new NotFoundError("academic year was not found");
@@ -186,7 +193,13 @@ async function getTeacherScopeBootstrap(
     teacher: teacher as unknown as TeacherScopeBootstrap["teacher"],
     academicYear: academicYear as unknown as TeacherScopeBootstrap["academicYear"],
     responsibilities: responsibilities as unknown as TeacherScopeBootstrap["responsibilities"],
-    campusBreakdown: [],
+    campusBreakdown: campuses.map((campus) => ({
+      campusId: text(campus.id),
+      campusName: text(campus.name) || "Assigned campus",
+      requiredPeriods: 0,
+      scheduledPeriods: 0,
+      actualPeriods: 0,
+    })),
   };
 }
 
@@ -228,11 +241,25 @@ async function buildTeacherAcademicScopeWorkspace(
         "Assigned campus",
     }));
   } else {
-    scopes = workspace.responsibilities.filter(
-      (item) =>
-        item.responsibilityType === responsibilityType &&
-        Boolean(item.programId || item.academicUnitId),
-    );
+    scopes = workspace.responsibilities
+      .filter(
+        (item) =>
+          item.responsibilityType === responsibilityType &&
+          Boolean(item.programId || item.academicUnitId),
+      )
+      .map((item) => ({
+        id: item.id,
+        responsibilityType: item.responsibilityType,
+        campusId: item.campusId,
+        campusName:
+          item.campusName ||
+          workspace.campusBreakdown.find((campus) => campus.campusId === item.campusId)
+            ?.campusName ||
+          "Assigned campus",
+        ...(item.academicUnitId ? { academicUnitId: item.academicUnitId } : {}),
+        ...(item.programId ? { programId: item.programId } : {}),
+        ...(item.programName ? { programName: item.programName } : {}),
+      }));
   }
   const selected =
     responsibilityType === "LEADERSHIP"
