@@ -37,7 +37,7 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     },
     logRetentionDays: RetentionDays.ONE_MONTH,
     lambdaTimeout: Duration.seconds(25),
-    lambdaMemorySize: 256,
+    lambdaMemorySize: 1024,
     interactiveReservedConcurrency: 20,
     workerReservedConcurrency: 5,
     removalPolicy: RemovalPolicy.RETAIN,

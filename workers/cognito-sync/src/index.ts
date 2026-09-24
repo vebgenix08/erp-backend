@@ -1,5 +1,4 @@
 import type { RequestContext } from "@school-erp/api";
-import type { activateEmployeeLogin, EmployeeServiceDeps } from "@school-erp/identity-service";
 import type {
   completeFirstAdminBootstrap,
   FirstAdminBootstrapServiceDeps,
@@ -12,9 +11,7 @@ export interface CognitoPostAuthenticationEvent {
 
 export interface AuthLifecycleDeps {
   completeBootstrap?: typeof completeFirstAdminBootstrap;
-  activateEmployee?: typeof activateEmployeeLogin;
   bootstrapDeps?: FirstAdminBootstrapServiceDeps;
-  employeeDeps?: EmployeeServiceDeps;
 }
 
 function requestContext(event: CognitoPostAuthenticationEvent): RequestContext {
@@ -47,38 +44,28 @@ export async function handlePostAuthentication<T extends CognitoPostAuthenticati
 ): Promise<T> {
   const attributes = event.request.userAttributes ?? {};
   const tenantId = attributes["custom:tenantId"]?.trim();
-  const email = attributes.email?.trim().toLowerCase();
-  if (!tenantId) return event;
+  if (!tenantId || attributes["custom:role"] !== "TENANT_ADMIN") return event;
 
-  if (attributes["custom:role"] === "TENANT_ADMIN") {
-    const completeBootstrap =
-      deps.completeBootstrap ??
-      (await import("@school-erp/platform-service")).completeFirstAdminBootstrap;
-    await completeBootstrap(
-      tenantId,
-      { inviteId: event.userName },
-      requestContext(event),
-      deps.bootstrapDeps,
-    );
-  }
-  if (email) {
-    const activateEmployee =
-      deps.activateEmployee ?? (await import("@school-erp/identity-service")).activateEmployeeLogin;
-    await activateEmployee(tenantId, email, deps.employeeDeps);
-  }
+  const completeBootstrap =
+    deps.completeBootstrap ??
+    (await import("@school-erp/platform-service")).completeFirstAdminBootstrap;
+  await completeBootstrap(
+    tenantId,
+    { inviteId: event.userName },
+    requestContext(event),
+    deps.bootstrapDeps,
+  );
   return event;
 }
 
 export async function handler<T extends CognitoPostAuthenticationEvent>(event: T): Promise<T> {
   const attributes = event.request.userAttributes ?? {};
-  if (!attributes["custom:tenantId"]?.trim()) return event;
-  const [platform, identity] = await Promise.all([
-    import("@school-erp/platform-service"),
-    import("@school-erp/identity-service"),
-  ]);
-  await Promise.all([
-    platform.hydratePlatformRuntimeConfig(),
-    identity.hydrateIdentityRuntimeConfig(),
-  ]);
-  return handlePostAuthentication(event);
+  if (
+    !attributes["custom:tenantId"]?.trim() ||
+    attributes["custom:role"] !== "TENANT_ADMIN"
+  )
+    return event;
+  const platform = await import("@school-erp/platform-service");
+  await platform.hydratePlatformRuntimeConfig();
+  return handlePostAuthentication(event, { completeBootstrap: platform.completeFirstAdminBootstrap });
 }

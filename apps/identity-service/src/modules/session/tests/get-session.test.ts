@@ -36,3 +36,33 @@ test("get session bootstraps a tenant administrator before resolving authorizati
 
   assert.deepEqual(bootstrapped, ["user_test_1"]);
 });
+
+test("get session resolves independent session data concurrently", async () => {
+  let releaseActivation!: () => void;
+  const activationBlocker = new Promise<void>((resolve) => {
+    releaseActivation = resolve;
+  });
+  let activationStarted = false;
+  let employeeResolutionStarted = false;
+
+  const pendingSession = getSessionUseCase(createSessionContext(), {
+    repository: {
+      getSelectedTenant: async () => null,
+      saveSelectedTenant: async (_userId, tenant) => tenant,
+      deleteSelectedTenant: async () => undefined,
+    },
+    employeeLoginActivator: async () => {
+      activationStarted = true;
+      await activationBlocker;
+    },
+    employeeResolver: async () => {
+      employeeResolutionStarted = true;
+      return null;
+    },
+  });
+
+  assert.equal(activationStarted, true);
+  assert.equal(employeeResolutionStarted, true);
+  releaseActivation();
+  await pendingSession;
+});

@@ -37,7 +37,7 @@ export function buildDevConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     },
     logRetentionDays: RetentionDays.ONE_WEEK,
     lambdaTimeout: Duration.seconds(25),
-    lambdaMemorySize: 256,
+    lambdaMemorySize: 1024,
     interactiveReservedConcurrency: 8,
     workerReservedConcurrency: 2,
     removalPolicy: RemovalPolicy.DESTROY,

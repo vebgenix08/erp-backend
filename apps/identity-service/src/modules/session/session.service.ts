@@ -85,21 +85,30 @@ export async function getSession(context: RequestContext, deps?: SessionServiceD
   }
   const authContext = auth as SessionAuthContext;
   const tenantId = authContext.tenant?.tenantId;
-  if (tenantId && user.email) {
-    await (deps?.employeeLoginActivator ?? activateEmployeeLogin)(tenantId, user.email);
-  }
-  const persistedTenant = await resolveRepository(deps).getSelectedTenant(user.id);
+  const [persistedTenant, authorization, employee] = await Promise.all([
+    resolveRepository(deps).getSelectedTenant(user.id),
+    resolveAuthorization(authContext, deps),
+    tenantId
+      ? (deps?.employeeResolver ?? resolveEmployeeByPrincipal)(tenantId, user.id)
+      : Promise.resolve(null),
+    tenantId && user.email
+      ? (deps?.employeeLoginActivator ?? activateEmployeeLogin)(tenantId, user.email)
+      : Promise.resolve(null),
+  ]);
   const authenticatedTenant = toSessionTenantSnapshot(authContext.tenant);
   const selectedTenant =
     persistedTenant?.tenantId === authenticatedTenant?.tenantId
       ? persistedTenant
       : authenticatedTenant;
-  return attachEmployeeProfile(
-    toSessionPayload(authContext, selectedTenant, await resolveAuthorization(authContext, deps)),
-    tenantId,
-    user.id,
-    deps,
-  );
+  const payload = toSessionPayload(authContext, selectedTenant, authorization);
+  return {
+    ...payload,
+    user: {
+      ...payload.user,
+      ...(employee?.fullName ? { fullName: employee.fullName } : {}),
+      ...(employee?.profilePhotoFileId ? { profilePhotoFileId: employee.profilePhotoFileId } : {}),
+    },
+  };
 }
 
 export async function selectTenant(
