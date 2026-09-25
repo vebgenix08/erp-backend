@@ -470,6 +470,22 @@ test("workspace enforces permission and tenant isolation", async () => {
   );
 });
 
+test("academic leadership can inspect another teacher workload", async () => {
+  const { store } = await seedWorkspace();
+  const hod = adminContext();
+  hod.authContext!.user!.permissions = [];
+  hod.authContext!.user!.role = "HOD";
+
+  const result = await getTeacherWorkloadWorkspace(
+    { teacherId: "teacher-one", academicYearId: "year-2026", weekStartDate: "2026-08-03" },
+    hod,
+    { store },
+  );
+
+  assert.equal(result.teacher.id, "teacher-one");
+  assert.equal(result.summary.maximumWeeklyPeriods, 3);
+});
+
 test("workspace resolves the authenticated employee without accepting a browser-supplied teacher id", async () => {
   const { store } = await seedWorkspace();
   const ownContext = adminContext();

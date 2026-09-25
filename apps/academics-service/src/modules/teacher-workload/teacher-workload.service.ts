@@ -763,11 +763,21 @@ function requestTenant(ctx: RequestContext) {
 
 function canRead(ctx: RequestContext, teacher: PlanningDocument, resolvedAsSelf: boolean) {
   const permissions = ctx.authContext?.user?.permissions ?? [];
-  const admin =
+  const role = ctx.authContext?.user?.role;
+  const academicLeader = [
+    "TENANT_ADMIN",
+    "HOD",
+    "ACADEMIC_COORDINATOR",
+    "PRINCIPAL",
+    "VICE_PRINCIPAL",
+    "DEAN",
+  ].includes(role ?? "");
+  const authorized =
+    academicLeader ||
     permissions.includes("academics.faculty-planning.read" as Permission) ||
     permissions.includes("academics.teacher-workload.read" as Permission);
   const own = resolvedAsSelf || teacher.userId === ctx.authContext?.user?.id;
-  if (!admin && !own)
+  if (!authorized && !own)
     throw new ForbiddenError("permission academics.teacher-workload.read is required");
 }
 
