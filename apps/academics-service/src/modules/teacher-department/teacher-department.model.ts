@@ -3,6 +3,8 @@ export interface TeacherDepartmentWorkspaceInput {
   responsibilityId?: string;
   campusId?: string;
   date?: string;
+  dateFrom?: string;
+  dateTo?: string;
 }
 
 export interface DepartmentFacultyView {
@@ -106,6 +108,35 @@ export interface DepartmentIssueView {
   action: string;
 }
 
+export interface DepartmentAttendanceHistoryView {
+  date: string;
+  submittedSections: number;
+  submittedSessions: number;
+  presentStudents: number;
+  absentStudents: number;
+}
+
+export interface DepartmentAssessmentView {
+  id: string;
+  assessmentId: string;
+  assessmentName: string;
+  assessmentDate: string;
+  maximumMarks: number;
+  subjectOfferingId: string;
+  subjectName: string;
+  className: string;
+  sectionName?: string;
+  facultyNames: string[];
+  status: string;
+  studentCount: number;
+  recorded: number;
+  absent: number;
+  pending: number;
+  passed: number;
+  failed: number;
+  averagePercentage?: number;
+}
+
 export interface TeacherDepartmentWorkspace {
   scope: {
     responsibilityId: string;
@@ -141,4 +172,6 @@ export interface TeacherDepartmentWorkspace {
   timetables: DepartmentTimetableView[];
   completion: DepartmentCompletionView[];
   issues: DepartmentIssueView[];
+  attendanceHistory: DepartmentAttendanceHistoryView[];
+  assessments: DepartmentAssessmentView[];
 }

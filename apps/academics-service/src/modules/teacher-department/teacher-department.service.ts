@@ -292,6 +292,7 @@ async function buildTeacherAcademicScopeWorkspace(
     entries,
     attendance,
     marksSheets,
+    assessmentDefinitions,
     responsibilities,
     periodSets,
     periodSlots,
@@ -321,9 +322,18 @@ async function buildTeacherAcademicScopeWorkspace(
     planning.list("timetable_entries", tenantId, { status: "ACTIVE" }),
     planning.list("attendance_sessions", tenantId, {
       academicYearId: workspace.academicYear.id,
-      date,
+      date:
+        input.dateFrom || input.dateTo
+          ? {
+              ...(input.dateFrom ? { $gte: input.dateFrom } : {}),
+              ...(input.dateTo ? { $lte: input.dateTo } : {}),
+            }
+          : date,
     }),
     planning.list("marks_sheets", tenantId, { academicYearId: workspace.academicYear.id }),
+    planning.list("assessment_definitions", tenantId, {
+      academicYearId: workspace.academicYear.id,
+    }),
     planning.list("academic_responsibilities", tenantId, {
       academicYearId: workspace.academicYear.id,
       status: "ACTIVE",
@@ -735,9 +745,10 @@ async function buildTeacherAcademicScopeWorkspace(
         left.sectionName.localeCompare(right.sectionName),
     );
 
+  const currentAttendance = attendance.filter((item) => text(item.date) === date);
   const completion = sections.map((section) => {
     const academicClass = classById.get(text(section.classId));
-    const sectionAttendance = attendance.filter(
+    const sectionAttendance = currentAttendance.filter(
       (item) => item.sectionId === section.id && item.status === "SUBMITTED",
     );
     const sectionOfferings = scopedOfferings.filter((item) => item.sectionId === section.id);
@@ -761,6 +772,137 @@ async function buildTeacherAcademicScopeWorkspace(
       marksPending: Math.max(0, sectionOfferings.length - submittedOfferingIds.size),
     };
   });
+
+  const rangeAttendance = attendance.filter((item) => {
+    const attendanceDate = text(item.date);
+    return (
+      sectionIds.has(text(item.sectionId)) &&
+      (!input.dateFrom || attendanceDate >= input.dateFrom) &&
+      (!input.dateTo || attendanceDate <= input.dateTo)
+    );
+  });
+  const attendanceDates = [
+    ...new Set(rangeAttendance.map((item) => text(item.date)).filter(Boolean)),
+  ];
+  const attendanceHistory = attendanceDates
+    .map((attendanceDate) => {
+      const sessions = rangeAttendance.filter(
+        (item) => text(item.date) === attendanceDate && item.status === "SUBMITTED",
+      );
+      return {
+        date: attendanceDate,
+        submittedSections: new Set(sessions.map((item) => text(item.sectionId)).filter(Boolean))
+          .size,
+        submittedSessions: sessions.length,
+        presentStudents: sessions.reduce(
+          (sum, item) =>
+            sum +
+            (Array.isArray(item.students)
+              ? item.students.filter(
+                  (student) =>
+                    student &&
+                    typeof student === "object" &&
+                    (student as Record<string, unknown>).status === "PRESENT",
+                ).length
+              : 0),
+          0,
+        ),
+        absentStudents: sessions.reduce(
+          (sum, item) =>
+            sum +
+            (Array.isArray(item.students)
+              ? item.students.filter(
+                  (student) =>
+                    student &&
+                    typeof student === "object" &&
+                    (student as Record<string, unknown>).status === "ABSENT",
+                ).length
+              : 0),
+          0,
+        ),
+      };
+    })
+    .sort((left, right) => right.date.localeCompare(left.date));
+
+  const marksSheetByAssessmentOffering = new Map(
+    marksSheets.map((item) => [`${text(item.assessmentId)}:${text(item.subjectOfferingId)}`, item]),
+  );
+  const assessments = assessmentDefinitions
+    .flatMap((assessment) =>
+      scopedOfferings.flatMap((offering) => {
+        const section = sectionById.get(text(offering.sectionId));
+        const batch = batchById.get(text(offering.subjectBatchId));
+        const academicClass = classById.get(text(section?.classId || batch?.academicLevelId));
+        if (assessment.classId && text(assessment.classId) !== text(academicClass?.id)) return [];
+        if (assessment.campusId && text(assessment.campusId) !== selected.campusId) return [];
+        const sheet = marksSheetByAssessmentOffering.get(
+          `${text(assessment.id)}:${text(offering.id)}`,
+        );
+        const students = Array.isArray(sheet?.students)
+          ? (sheet.students as Array<Record<string, unknown>>)
+          : [];
+        const recorded = students.filter((student) => student.status === "RECORDED");
+        const percentages = recorded
+          .map((student) =>
+            Number.isFinite(Number(student.percentage))
+              ? Number(student.percentage)
+              : number(assessment.maximumMarks) > 0 && Number.isFinite(Number(student.marks))
+                ? (Number(student.marks) * 100) / number(assessment.maximumMarks)
+                : undefined,
+          )
+          .filter((value): value is number => value !== undefined);
+        const passed = recorded.filter((student) =>
+          typeof student.passed === "boolean"
+            ? student.passed
+            : number(student.marks) >= number(assessment.passMarks),
+        ).length;
+        const assigned = assignmentsByOffering.get(text(offering.id)) ?? [];
+        return [
+          {
+            id: `${text(assessment.id)}:${text(offering.id)}`,
+            assessmentId: text(assessment.id),
+            assessmentName: text(assessment.name) || "Assessment",
+            assessmentDate: text(assessment.assessmentDate),
+            maximumMarks: number(assessment.maximumMarks),
+            subjectOfferingId: text(offering.id),
+            subjectName: subjectName(offering, components, curricula, catalogue),
+            className: text(academicClass?.name) || "Class",
+            ...(section?.name
+              ? { sectionName: text(section.name) }
+              : batch?.name
+                ? { sectionName: text(batch.name) }
+                : {}),
+            facultyNames: assigned.map(
+              (item) =>
+                text(employeeById.get(text(item.employeeId))?.fullName) || "Unavailable employee",
+            ),
+            status: text(sheet?.status) || "NOT_STARTED",
+            studentCount: students.length,
+            recorded: recorded.length,
+            absent: students.filter((student) => student.status === "ABSENT").length,
+            pending: students.filter((student) => student.status === "NOT_RECORDED").length,
+            passed,
+            failed: recorded.length - passed,
+            ...(percentages.length
+              ? {
+                  averagePercentage:
+                    Math.round(
+                      (percentages.reduce((sum, value) => sum + value, 0) / percentages.length) *
+                        100,
+                    ) / 100,
+                }
+              : {}),
+          },
+        ];
+      }),
+    )
+    .sort(
+      (left, right) =>
+        right.assessmentDate.localeCompare(left.assessmentDate) ||
+        left.className.localeCompare(right.className) ||
+        (left.sectionName ?? "").localeCompare(right.sectionName ?? "") ||
+        left.subjectName.localeCompare(right.subjectName),
+    );
 
   const issues: DepartmentIssueView[] = [
     ...coverage
@@ -837,6 +979,8 @@ async function buildTeacherAcademicScopeWorkspace(
     timetables,
     completion,
     issues,
+    attendanceHistory,
+    assessments,
   };
 }
 

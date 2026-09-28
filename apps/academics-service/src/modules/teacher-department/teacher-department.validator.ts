@@ -20,8 +20,19 @@ export function validateTeacherDepartmentInput(value: unknown): TeacherDepartmen
   const responsibilityId = optional("responsibilityId");
   const campusId = optional("campusId");
   const date = optional("date");
-  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    errors.push({ field: "date", message: "date must use YYYY-MM-DD" });
+  const dateFrom = optional("dateFrom");
+  const dateTo = optional("dateTo");
+  for (const [field, candidate] of [
+    ["date", date],
+    ["dateFrom", dateFrom],
+    ["dateTo", dateTo],
+  ] as const) {
+    if (candidate && !/^\d{4}-\d{2}-\d{2}$/.test(candidate)) {
+      errors.push({ field, message: `${field} must use YYYY-MM-DD` });
+    }
+  }
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    errors.push({ field: "dateTo", message: "dateTo must be on or after dateFrom" });
   }
   if (errors.length) throw new ValidationError(errors);
   return {
@@ -29,5 +40,7 @@ export function validateTeacherDepartmentInput(value: unknown): TeacherDepartmen
     ...(responsibilityId ? { responsibilityId } : {}),
     ...(campusId ? { campusId } : {}),
     ...(date ? { date } : {}),
+    ...(dateFrom ? { dateFrom } : {}),
+    ...(dateTo ? { dateTo } : {}),
   };
 }

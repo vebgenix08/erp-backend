@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { RequestContext } from "@school-erp/api";
+import { ValidationError } from "@school-erp/errors";
 import { InMemoryPlanningStore } from "../../planning-store/planning-store.repository";
 import type { TeacherWorkloadWorkspace } from "../../teacher-workload/teacher-workload.model";
 import { InMemoryTeacherMentoringRepository } from "../../teacher-mentoring/teacher-mentoring.repository";
@@ -9,6 +10,7 @@ import {
   getTeacherDepartmentWorkspace,
   getTeacherLeadershipWorkspace,
 } from "../teacher-department.service";
+import { validateTeacherDepartmentInput } from "../teacher-department.validator";
 
 const tenantId = "tenant-greenfield";
 const context = (): RequestContext =>
@@ -212,6 +214,10 @@ async function dependencies() {
     sectionId: "section-eight-a",
     date: "2026-08-15",
     status: "SUBMITTED",
+    students: [
+      { studentId: "student-one", status: "PRESENT" },
+      { studentId: "student-two", status: "ABSENT" },
+    ],
   });
   await mentoringRepository.saveAssignment({
     id: "mentor-assignment-one",
@@ -302,6 +308,116 @@ test("HOD workspace includes only the assigned program", async () => {
   assert.equal(result.coverage[0]?.scheduledPeriods, 2);
   assert.equal(result.completion[0]?.attendanceStatus, "SUBMITTED");
   assert.equal(result.timetables[0]?.status, "PUBLISHED");
+  assert.deepEqual(result.attendanceHistory, [
+    {
+      date: "2026-08-15",
+      submittedSections: 1,
+      submittedSessions: 1,
+      presentStudents: 1,
+      absentStudents: 1,
+    },
+  ]);
+  assert.deepEqual(result.assessments, []);
+});
+
+test("department reports return date-range attendance and assessment-level results", async () => {
+  const deps = await dependencies();
+  await deps.planning.insert("attendance_sessions", tenantId, {
+    _id: "attendance-eight-a-prior",
+    id: "attendance-eight-a-prior",
+    tenantId,
+    academicYearId: "year-2026",
+    sectionId: "section-eight-a",
+    date: "2026-08-10",
+    status: "SUBMITTED",
+    students: [
+      { studentId: "student-one", status: "PRESENT" },
+      { studentId: "student-two", status: "PRESENT" },
+    ],
+  });
+  await deps.planning.insert("assessment_definitions", tenantId, {
+    _id: "assessment-unit-one",
+    id: "assessment-unit-one",
+    tenantId,
+    campusId: "campus-main",
+    academicYearId: "year-2026",
+    classId: "class-eight",
+    name: "Unit Test 1",
+    assessmentDate: "2026-08-12",
+    maximumMarks: 25,
+    passMarks: 10,
+    status: "CLOSED",
+  });
+  await deps.planning.insert("marks_sheets", tenantId, {
+    _id: "marks-unit-one-math",
+    id: "marks-unit-one-math",
+    tenantId,
+    academicYearId: "year-2026",
+    sectionId: "section-eight-a",
+    assessmentId: "assessment-unit-one",
+    subjectOfferingId: "offering-math",
+    status: "LOCKED",
+    students: [
+      { studentId: "student-one", status: "RECORDED", marks: 20, percentage: 80 },
+      { studentId: "student-two", status: "RECORDED", marks: 8, percentage: 32 },
+      { studentId: "student-three", status: "ABSENT" },
+      { studentId: "student-four", status: "NOT_RECORDED" },
+    ],
+  });
+
+  const result = await getTeacherDepartmentWorkspace(
+    { date: "2026-08-15", dateFrom: "2026-08-01", dateTo: "2026-08-31" },
+    context(),
+    deps,
+  );
+
+  assert.deepEqual(
+    result.attendanceHistory.map((item) => [
+      item.date,
+      item.submittedSessions,
+      item.presentStudents,
+      item.absentStudents,
+    ]),
+    [
+      ["2026-08-15", 1, 1, 1],
+      ["2026-08-10", 1, 2, 0],
+    ],
+  );
+  assert.deepEqual(result.assessments[0], {
+    id: "assessment-unit-one:offering-math",
+    assessmentId: "assessment-unit-one",
+    assessmentName: "Unit Test 1",
+    assessmentDate: "2026-08-12",
+    maximumMarks: 25,
+    subjectOfferingId: "offering-math",
+    subjectName: "Mathematics",
+    className: "Class 8",
+    sectionName: "Section A",
+    facultyNames: ["Ananya Rao"],
+    status: "LOCKED",
+    studentCount: 4,
+    recorded: 2,
+    absent: 1,
+    pending: 1,
+    passed: 1,
+    failed: 1,
+    averagePercentage: 56,
+  });
+});
+
+test("department report date ranges reject invalid input", () => {
+  assert.throws(
+    () => validateTeacherDepartmentInput({ dateFrom: "2026-09-01", dateTo: "2026-08-01" }),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some((field) => field.message === "dateTo must be on or after dateFrom"),
+  );
+  assert.throws(
+    () => validateTeacherDepartmentInput({ dateFrom: "01-08-2026" }),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some((field) => field.message === "dateFrom must use YYYY-MM-DD"),
+  );
 });
 
 test("HOD scope always supplies a campus name for raw responsibility records", async () => {

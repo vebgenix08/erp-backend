@@ -25,6 +25,7 @@ type ApiHealth {
   environment: String!
 }
 
+
 enum IdentityUserStatus {
   ACTIVE
   INACTIVE
@@ -316,6 +317,7 @@ input UpdateEmployeeInput {
   customFields: AWSJSON
 }
 
+
 enum EnquiryStatus {
   NEW
   CONTACTED
@@ -557,6 +559,7 @@ type ApplicationDuplicateCheck {
 input AdmissionConfirmationInput {
   duplicateReviewAcknowledged: Boolean!
 }
+
 
 enum CampusStatus {
   ACTIVE
@@ -948,6 +951,7 @@ input UpdateNotificationPolicyInput {
   timezone: String!
   events: [NotificationEventPolicyInput!]!
 }
+
 
 enum AcademicEntityStatus {
   ACTIVE
@@ -2326,6 +2330,8 @@ input TeacherDepartmentWorkspaceInput {
   responsibilityId: ID
   campusId: ID
   date: AWSDate
+  dateFrom: AWSDate
+  dateTo: AWSDate
 }
 enum DepartmentCoverageStatus {
   READY
@@ -2449,6 +2455,33 @@ type DepartmentIssue {
   scope: String!
   action: String!
 }
+type DepartmentAttendanceHistory {
+  date: AWSDate!
+  submittedSections: Int!
+  submittedSessions: Int!
+  presentStudents: Int!
+  absentStudents: Int!
+}
+type DepartmentAssessment {
+  id: ID!
+  assessmentId: ID!
+  assessmentName: String!
+  assessmentDate: AWSDate!
+  maximumMarks: Float!
+  subjectOfferingId: ID!
+  subjectName: String!
+  className: String!
+  sectionName: String
+  facultyNames: [String!]!
+  status: String!
+  studentCount: Int!
+  recorded: Int!
+  absent: Int!
+  pending: Int!
+  passed: Int!
+  failed: Int!
+  averagePercentage: Float
+}
 type TeacherDepartmentSummary {
   faculty: Int!
   classes: Int!
@@ -2471,6 +2504,8 @@ type TeacherDepartmentWorkspace {
   timetables: [DepartmentTimetable!]!
   completion: [DepartmentCompletion!]!
   issues: [DepartmentIssue!]!
+  attendanceHistory: [DepartmentAttendanceHistory!]!
+  assessments: [DepartmentAssessment!]!
 }
 
 enum StudentAttendanceValue {
@@ -4185,6 +4220,7 @@ input StudentNoteInput {
   body: String!
 }
 
+
 enum FinanceRecordStatus {
   ACTIVE
   INACTIVE
@@ -4681,6 +4717,7 @@ input FeeOrderRecoveryFilter {
   status: FeeOrderRecoveryStatus
   search: String
 }
+
 
 enum TenantType {
   INSTITUTION

@@ -80,6 +80,19 @@ export interface PlanningStore {
   ): Promise<PlanningDocument | null>;
 }
 
+function matchesInMemoryFilter(document: PlanningDocument, filter: Record<string, unknown>) {
+  return Object.entries(filter).every(([key, expected]) => {
+    const actual = document[key];
+    if (expected && typeof expected === "object" && !Array.isArray(expected)) {
+      const range = expected as { $gte?: unknown; $lte?: unknown };
+      if (range.$gte !== undefined && String(actual ?? "") < String(range.$gte)) return false;
+      if (range.$lte !== undefined && String(actual ?? "") > String(range.$lte)) return false;
+      return true;
+    }
+    return actual === expected;
+  });
+}
+
 export class InMemoryPlanningStore implements PlanningStore {
   private readonly collections = new Map<PlanningCollection, Map<string, PlanningDocument>>();
   private collection(name: PlanningCollection) {
@@ -97,9 +110,7 @@ export class InMemoryPlanningStore implements PlanningStore {
   ) {
     return [...this.collection(collection).values()]
       .filter(
-        (document) =>
-          document.tenantId === tenantId &&
-          Object.entries(filter).every(([key, value]) => document[key] === value),
+        (document) => document.tenantId === tenantId && matchesInMemoryFilter(document, filter),
       )
       .map((document) => structuredClone(document));
   }

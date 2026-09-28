@@ -51,6 +51,9 @@ const workloadIndexes = [
   ["subject_batches", { tenantId: 1, academicYearId: 1, status: 1 }],
   ["timetable_entries", { tenantId: 1, status: 1, timetableVersionId: 1 }],
   ["timetable_period_slots", { tenantId: 1, status: 1, periodSetId: 1, sequence: 1 }],
+  ["attendance_sessions", { tenantId: 1, academicYearId: 1, date: 1, sectionId: 1, status: 1 }],
+  ["marks_sheets", { tenantId: 1, academicYearId: 1, assessmentId: 1, subjectOfferingId: 1 }],
+  ["assessment_definitions", { tenantId: 1, academicYearId: 1, assessmentDate: -1 }],
 ];
 
 try {
