@@ -34,6 +34,7 @@ import {
   getStudentByAdmissionApplicationId,
   listStudentPage,
   listStudents,
+  setClassRepresentative,
   updateStudent,
 } from "../modules/students/students.service";
 import { hydrateAcademicsRuntimeConfig } from "./runtime-config";
@@ -561,6 +562,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return changeStudentEnrollment(id(args), input(args), ctx);
     case "updateStudent":
       return updateStudent(id(args), input(args), ctx);
+    case "setClassRepresentative":
+      return setClassRepresentative(input(args), ctx);
     case "generateClassRegistrationNumbers":
       return generateClassRegistrationNumbers(input(args), ctx);
     case "generateSectionRollNumbers":

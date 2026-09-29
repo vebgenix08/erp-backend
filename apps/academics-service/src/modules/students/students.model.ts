@@ -34,6 +34,7 @@ export interface EnrollmentRecord {
   classId: string;
   sectionId?: string;
   rollNumber?: string;
+  isClassRepresentative?: boolean;
   status: EnrollmentStatus;
   enrolledAt: Date;
   createdBy: string;
@@ -103,6 +104,14 @@ export interface ClassRegistrationNumberingInput {
 export interface SectionRollNumberingInput extends ClassRegistrationNumberingInput {
   sectionId: string;
   regenerate: boolean;
+}
+
+export interface SetClassRepresentativeInput {
+  campusId: string;
+  academicYearId: string;
+  classId: string;
+  sectionId: string;
+  studentId: string;
 }
 export interface StudentNumberingBatchResult {
   updated: number;

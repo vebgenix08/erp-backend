@@ -11,6 +11,7 @@ import {
   generateClassRegistrationNumbers,
   generateSectionRollNumbers,
   getStudentByAdmissionApplicationId,
+  setClassRepresentative,
   updateStudent,
 } from "../students.service";
 const input = {
@@ -327,6 +328,55 @@ test("rejects a section that does not belong to the selected class", async () =>
       ),
     /section does not belong/,
   );
+});
+test("keeps exactly one class representative within the selected section", async () => {
+  const deps = await dependencies();
+  const first = await createStudentFromAdmission(
+    {
+      ...input,
+      admissionApplicationId: "representative_application_1",
+      admissionNumber: "ADM/26-27/0201",
+      studentName: "Aarav Rao",
+      phone: "9876543201",
+      classId: deps.nextClass!.id,
+      sectionId: deps.section!.id,
+    },
+    "tenant_one",
+    deps,
+  );
+  const second = await createStudentFromAdmission(
+    {
+      ...input,
+      admissionApplicationId: "representative_application_2",
+      admissionNumber: "ADM/26-27/0202",
+      studentName: "Diya Rao",
+      phone: "9876543202",
+      classId: deps.nextClass!.id,
+      sectionId: deps.section!.id,
+    },
+    "tenant_one",
+    deps,
+  );
+  const selection = {
+    campusId: "campus_1",
+    academicYearId: "year_2026",
+    classId: deps.nextClass!.id,
+    sectionId: deps.section!.id,
+  };
+
+  await setClassRepresentative({ ...selection, studentId: first.id }, context(), deps);
+  await setClassRepresentative({ ...selection, studentId: second.id }, context(), deps);
+
+  const students = await deps.repository.list("tenant_one", selection);
+  assert.equal(
+    students.find((item) => item.student.id === first.id)?.enrollment.isClassRepresentative,
+    false,
+  );
+  assert.equal(
+    students.find((item) => item.student.id === second.id)?.enrollment.isClassRepresentative,
+    true,
+  );
+  assert.equal(students.filter((item) => item.enrollment.isClassRepresentative).length, 1);
 });
 test("changes campus using a class and section owned by the destination campus", async () => {
   const deps = await dependencies(),

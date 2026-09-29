@@ -18,6 +18,7 @@ import {
   validateClassRegistrationNumbering,
   validateCreateStudentFromAdmission,
   validateSectionRollNumbering,
+  validateSetClassRepresentative,
   validateStudentFilter,
   validateUpdateStudent,
 } from "./students.validator";
@@ -193,6 +194,24 @@ export async function updateStudent(
       },
     }),
   );
+}
+export async function setClassRepresentative(
+  input: unknown,
+  context: RequestContext,
+  deps?: StudentServiceDependencies,
+) {
+  permission(context, studentPermissions.enroll as Permission);
+  const tid = tenantId(context);
+  const payload = validateSetClassRepresentative(input);
+  const section = await (await sections(deps)).getById(tid, payload.sectionId);
+  if (
+    !section ||
+    section.status !== "ACTIVE" ||
+    section.campusId !== payload.campusId ||
+    section.classId !== payload.classId
+  )
+    throw new BadRequestError("section does not belong to the selected class and campus");
+  return toStudentView(await (await repo(deps)).setClassRepresentative(tid, payload));
 }
 export async function changeStudentEnrollment(
   id: string,

@@ -7,6 +7,7 @@ export function toStudentView(row: StudentWithEnrollment) {
     updatedAt: row.student.updatedAt.toISOString(),
     enrollment: {
       ...row.enrollment,
+      isClassRepresentative: Boolean(row.enrollment.isClassRepresentative),
       enrolledAt: row.enrollment.enrolledAt.toISOString(),
       createdAt: row.enrollment.createdAt.toISOString(),
       updatedAt: row.enrollment.updatedAt.toISOString(),

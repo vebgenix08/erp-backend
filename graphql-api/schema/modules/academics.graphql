@@ -3080,6 +3080,7 @@ type StudentEnrollment {
   classId: ID!
   sectionId: ID
   rollNumber: String
+  isClassRepresentative: Boolean!
   status: EnrollmentStatus!
   enrolledAt: AWSDateTime!
 }
@@ -3146,6 +3147,13 @@ input ChangeStudentEnrollmentInput {
   classId: ID!
   sectionId: ID
   reason: String!
+}
+input SetClassRepresentativeInput {
+  campusId: ID!
+  academicYearId: ID!
+  classId: ID!
+  sectionId: ID!
+  studentId: ID!
 }
 input UpdateStudentInput {
   name: String!

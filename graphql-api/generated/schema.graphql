@@ -4035,6 +4035,7 @@ type StudentEnrollment {
   classId: ID!
   sectionId: ID
   rollNumber: String
+  isClassRepresentative: Boolean!
   status: EnrollmentStatus!
   enrolledAt: AWSDateTime!
 }
@@ -4101,6 +4102,13 @@ input ChangeStudentEnrollmentInput {
   classId: ID!
   sectionId: ID
   reason: String!
+}
+input SetClassRepresentativeInput {
+  campusId: ID!
+  academicYearId: ID!
+  classId: ID!
+  sectionId: ID!
+  studentId: ID!
 }
 input UpdateStudentInput {
   name: String!
@@ -5233,6 +5241,7 @@ type Mutation {
   revokeStudentDocument(id: ID!, reason: String!): StudentDocument!
   changeStudentEnrollment(id: ID!, input: ChangeStudentEnrollmentInput!): Student!
   updateStudent(id: ID!, input: UpdateStudentInput!): Student!
+  setClassRepresentative(input: SetClassRepresentativeInput!): Student!
   generateClassRegistrationNumbers(
     input: ClassRegistrationNumberingInput!
   ): StudentNumberingBatchResult!

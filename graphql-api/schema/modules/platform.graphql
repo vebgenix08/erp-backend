@@ -512,6 +512,7 @@ type Mutation {
   revokeStudentDocument(id: ID!, reason: String!): StudentDocument!
   changeStudentEnrollment(id: ID!, input: ChangeStudentEnrollmentInput!): Student!
   updateStudent(id: ID!, input: UpdateStudentInput!): Student!
+  setClassRepresentative(input: SetClassRepresentativeInput!): Student!
   generateClassRegistrationNumbers(
     input: ClassRegistrationNumberingInput!
   ): StudentNumberingBatchResult!

@@ -10,6 +10,7 @@ import type {
   ChangeStudentEnrollmentInput,
   ClassRegistrationNumberingInput,
   SectionRollNumberingInput,
+  SetClassRepresentativeInput,
   UpdateStudentInput,
 } from "./students.model";
 const required = (value: unknown, field: string) => {
@@ -121,6 +122,18 @@ export function validateSectionRollNumbering(input: unknown): SectionRollNumberi
     ...base,
     sectionId: required(value.sectionId, "sectionId"),
     regenerate: value.regenerate,
+  };
+}
+export function validateSetClassRepresentative(input: unknown): SetClassRepresentativeInput {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new ValidationError([{ field: "input", message: "input is required" }]);
+  const value = input as Record<string, unknown>;
+  return {
+    campusId: required(value.campusId, "campusId"),
+    academicYearId: required(value.academicYearId, "academicYearId"),
+    classId: required(value.classId, "classId"),
+    sectionId: required(value.sectionId, "sectionId"),
+    studentId: required(value.studentId, "studentId"),
   };
 }
 export function validateChangeStudentEnrollment(input: unknown): ChangeStudentEnrollmentInput {

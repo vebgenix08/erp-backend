@@ -97,6 +97,16 @@ export interface StudentRepository {
     tenantId: string,
     values: Array<{ enrollmentId: string; rollNumber: string }>,
   ): Promise<void>;
+  setClassRepresentative(
+    tenantId: string,
+    input: {
+      campusId: string;
+      academicYearId: string;
+      classId: string;
+      sectionId: string;
+      studentId: string;
+    },
+  ): Promise<StudentWithEnrollment>;
 }
 const tenant = (value: string) => {
   const normalized = value.trim();
@@ -469,6 +479,41 @@ export class InMemoryStudentRepository implements StudentRepository {
   ) {
     for (const value of values)
       await this.setEnrollmentRollNumber(tenantId, value.enrollmentId, value.rollNumber);
+  }
+  async setClassRepresentative(
+    tenantId: string,
+    input: {
+      campusId: string;
+      academicYearId: string;
+      classId: string;
+      sectionId: string;
+      studentId: string;
+    },
+  ) {
+    const tid = tenant(tenantId);
+    const target = await this.getById(tid, input.studentId);
+    if (
+      !target ||
+      target.student.status !== "ACTIVE" ||
+      target.enrollment.status !== "ACTIVE" ||
+      target.enrollment.campusId !== input.campusId ||
+      target.enrollment.academicYearId !== input.academicYearId ||
+      target.enrollment.classId !== input.classId ||
+      target.enrollment.sectionId !== input.sectionId
+    )
+      throw new BadRequestError("class representative must be an active student in this section");
+    for (const enrollment of this.enrollments.values()) {
+      if (
+        enrollment.tenantId === tid &&
+        enrollment.academicYearId === input.academicYearId &&
+        enrollment.sectionId === input.sectionId
+      ) {
+        enrollment.isClassRepresentative = enrollment.id === target.enrollment.id;
+        enrollment.updatedAt = new Date();
+        this.enrollments.set(enrollment.id, cloneEnrollment(enrollment));
+      }
+    }
+    return (await this.getById(tid, input.studentId))!;
   }
 }
 class MongoStudentRepository implements StudentRepository {
@@ -892,6 +937,54 @@ class MongoStudentRepository implements StudentRepository {
     );
     if (result.matchedCount !== values.length)
       throw new NotFoundError("one or more active enrollments were not found");
+  }
+  async setClassRepresentative(
+    tenantId: string,
+    input: {
+      campusId: string;
+      academicYearId: string;
+      classId: string;
+      sectionId: string;
+      studentId: string;
+    },
+  ) {
+    const tid = tenant(tenantId);
+    return withTransaction<StudentWithEnrollment>(async (session) => {
+      const student = await this.students.findOne(
+        { tenantId: tid, _id: input.studentId, status: "ACTIVE" },
+        session ? { session } : {},
+      );
+      const enrollment = await this.enrollments.findOne(
+        {
+          tenantId: tid,
+          studentId: input.studentId,
+          campusId: input.campusId,
+          academicYearId: input.academicYearId,
+          classId: input.classId,
+          sectionId: input.sectionId,
+          status: "ACTIVE",
+        },
+        session ? { session } : {},
+      );
+      if (!student || !enrollment)
+        throw new BadRequestError("class representative must be an active student in this section");
+      await this.enrollments.updateMany(
+        {
+          tenantId: tid,
+          academicYearId: input.academicYearId,
+          sectionId: input.sectionId,
+          status: "ACTIVE",
+        },
+        { $set: { isClassRepresentative: false, updatedAt: new Date() } },
+        session ? { session } : {},
+      );
+      await this.enrollments.updateOne(
+        { tenantId: tid, _id: enrollment._id, status: "ACTIVE" },
+        { $set: { isClassRepresentative: true, updatedAt: new Date() } },
+        session ? { session } : {},
+      );
+      return pair(student, { ...enrollment, isClassRepresentative: true, updatedAt: new Date() });
+    }, { env: this.env });
   }
 }
 function runtimeEnv(): MongoEnvLike {
