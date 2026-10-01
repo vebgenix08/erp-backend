@@ -29,6 +29,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:graphql
+      - name: Build shared service packages for Lambda bundling
+        run: pnpm --filter @school-erp/service-client... build
       - name: Synthesize production infrastructure
         env:
           AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
