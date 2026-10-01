@@ -84,5 +84,10 @@ jobs:
       - name: Resolve API URL
         shell: bash
         run: |
-          echo "PROD_API_BASE_URL=$(aws cloudformation describe-stacks --stack-name http-api-prod --query 'Stacks[0].Outputs[?OutputKey==`HttpApiUrl`].OutputValue' --output text)" >> "$GITHUB_ENV"
+          value=$(aws cloudformation describe-stacks --stack-name http-api-prod --query "Stacks[0].Outputs[?OutputKey=='HttpApiUrl'].OutputValue | [0]" --output text)
+          if [[ -z "$value" || "$value" == "None" ]]; then
+            echo "Missing CloudFormation output HttpApiUrl in stack http-api-prod" >&2
+            exit 1
+          fi
+          printf 'PROD_API_BASE_URL=%s\n' "$value" >> "$GITHUB_ENV"
       - run: pnpm smoke:prod

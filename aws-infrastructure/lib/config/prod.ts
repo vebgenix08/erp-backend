@@ -13,7 +13,7 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
       "vebgenix08/erp-backend",
       "vebgenix08/erp-frontend",
     ],
-    githubEnvironments: inputs.githubEnvironments ?? ["development", "staging", "production"],
+    githubEnvironments: inputs.githubEnvironments ?? ["production"],
     cognitoDomainPrefix: inputs.cognitoDomainPrefix ?? "erp-prod",
     apiName: "api-prod",
     httpApiName: "http-api-prod",
