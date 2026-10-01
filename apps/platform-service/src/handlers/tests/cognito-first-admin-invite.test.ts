@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SESv2Client } from "@aws-sdk/client-sesv2";
-import { assertSesRecipientEligible } from "../cognito-first-admin-invite";
+import {
+  assertSesRecipientEligible,
+  shouldValidateSesRecipient,
+} from "../cognito-first-admin-invite";
 
 function sesClient(responses: unknown[]): SESv2Client {
   return {
@@ -42,4 +45,10 @@ test("rejects unverified recipients while SES is sandboxed", async () => {
       ),
     /SES sandbox cannot deliver to unverified recipient/,
   );
+});
+
+test("skips SES eligibility checks when Cognito default delivery is configured", () => {
+  assert.equal(shouldValidateSesRecipient("COGNITO_DEFAULT"), false);
+  assert.equal(shouldValidateSesRecipient("SES"), true);
+  assert.equal(shouldValidateSesRecipient(undefined), true);
 });

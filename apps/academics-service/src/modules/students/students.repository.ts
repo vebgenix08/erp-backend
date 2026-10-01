@@ -949,42 +949,47 @@ class MongoStudentRepository implements StudentRepository {
     },
   ) {
     const tid = tenant(tenantId);
-    return withTransaction<StudentWithEnrollment>(async (session) => {
-      const student = await this.students.findOne(
-        { tenantId: tid, _id: input.studentId, status: "ACTIVE" },
-        session ? { session } : {},
-      );
-      const enrollment = await this.enrollments.findOne(
-        {
-          tenantId: tid,
-          studentId: input.studentId,
-          campusId: input.campusId,
-          academicYearId: input.academicYearId,
-          classId: input.classId,
-          sectionId: input.sectionId,
-          status: "ACTIVE",
-        },
-        session ? { session } : {},
-      );
-      if (!student || !enrollment)
-        throw new BadRequestError("class representative must be an active student in this section");
-      await this.enrollments.updateMany(
-        {
-          tenantId: tid,
-          academicYearId: input.academicYearId,
-          sectionId: input.sectionId,
-          status: "ACTIVE",
-        },
-        { $set: { isClassRepresentative: false, updatedAt: new Date() } },
-        session ? { session } : {},
-      );
-      await this.enrollments.updateOne(
-        { tenantId: tid, _id: enrollment._id, status: "ACTIVE" },
-        { $set: { isClassRepresentative: true, updatedAt: new Date() } },
-        session ? { session } : {},
-      );
-      return pair(student, { ...enrollment, isClassRepresentative: true, updatedAt: new Date() });
-    }, { env: this.env });
+    return withTransaction<StudentWithEnrollment>(
+      async (session) => {
+        const student = await this.students.findOne(
+          { tenantId: tid, _id: input.studentId, status: "ACTIVE" },
+          session ? { session } : {},
+        );
+        const enrollment = await this.enrollments.findOne(
+          {
+            tenantId: tid,
+            studentId: input.studentId,
+            campusId: input.campusId,
+            academicYearId: input.academicYearId,
+            classId: input.classId,
+            sectionId: input.sectionId,
+            status: "ACTIVE",
+          },
+          session ? { session } : {},
+        );
+        if (!student || !enrollment)
+          throw new BadRequestError(
+            "class representative must be an active student in this section",
+          );
+        await this.enrollments.updateMany(
+          {
+            tenantId: tid,
+            academicYearId: input.academicYearId,
+            sectionId: input.sectionId,
+            status: "ACTIVE",
+          },
+          { $set: { isClassRepresentative: false, updatedAt: new Date() } },
+          session ? { session } : {},
+        );
+        await this.enrollments.updateOne(
+          { tenantId: tid, _id: enrollment._id, status: "ACTIVE" },
+          { $set: { isClassRepresentative: true, updatedAt: new Date() } },
+          session ? { session } : {},
+        );
+        return pair(student, { ...enrollment, isClassRepresentative: true, updatedAt: new Date() });
+      },
+      { env: this.env },
+    );
   }
 }
 function runtimeEnv(): MongoEnvLike {

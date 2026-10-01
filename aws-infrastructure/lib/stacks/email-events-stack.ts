@@ -46,7 +46,7 @@ export class EmailEventsStack extends Stack {
         eventBridgeDestination: { eventBusArn: defaultEventBus.eventBusArn },
       },
     });
-    destination.addDependency(configurationSet);
+    destination.addResourceDependency(configurationSet);
 
     this.deadLetterQueue = new sqs.Queue(this, "DeadLetterQueue", {
       queueName: `${props.config.emailEventsQueueName}-dlq`,

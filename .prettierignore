@@ -1,0 +1,16 @@
+node_modules
+.turbo
+dist
+dist-tests
+coverage
+cdk.out
+frontend/.vite
+tools/graphify/repo-graph
+pnpm-lock.yaml
+backend/graphql-api/generated/schema.graphql
+graphql-api/generated/schema.graphql
+**/.dist-tests
+**/dist
+cdk.out
+coverage
+node_modules

@@ -9,7 +9,12 @@ import type { FirstAdminInvitePort } from "../modules/bootstrap/bootstrap.servic
 
 interface InviteEnvironment {
   COGNITO_USER_POOL_ID?: string;
+  COGNITO_EMAIL_MODE?: "COGNITO_DEFAULT" | "SES";
   DEPLOY_REGION?: string;
+}
+
+export function shouldValidateSesRecipient(emailMode?: string): boolean {
+  return emailMode !== "COGNITO_DEFAULT";
 }
 
 export async function assertSesRecipientEligible(
@@ -45,9 +50,10 @@ export function createCognitoFirstAdminInvitePort(
     env.DEPLOY_REGION ? { region: env.DEPLOY_REGION } : {},
   );
   const sesClient = new SESv2Client(env.DEPLOY_REGION ? { region: env.DEPLOY_REGION } : {});
+  const validateRecipient = shouldValidateSesRecipient(env.COGNITO_EMAIL_MODE);
   return {
     async sendFirstAdminInvite(input) {
-      await assertSesRecipientEligible(sesClient, input.adminEmail);
+      if (validateRecipient) await assertSesRecipientEligible(sesClient, input.adminEmail);
       const created = await client.send(
         new AdminCreateUserCommand({
           UserPoolId: userPoolId,
@@ -80,7 +86,7 @@ export function createCognitoFirstAdminInvitePort(
       return { inviteId: created.User?.Username ?? input.adminEmail, sentAt: new Date() };
     },
     async resendFirstAdminInvite(input) {
-      await assertSesRecipientEligible(sesClient, input.adminEmail);
+      if (validateRecipient) await assertSesRecipientEligible(sesClient, input.adminEmail);
       const resent = await client.send(
         new AdminCreateUserCommand({
           UserPoolId: userPoolId,

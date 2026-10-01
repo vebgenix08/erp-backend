@@ -57,7 +57,7 @@ const cognitoStack = new CognitoStack(app, `cognito-${config.environment}`, {
   config,
   mongodbSecretArn: secretsStack.mongodbSecret.attrId,
 });
-cognitoStack.addDependency(secretsStack);
+cognitoStack.addStackDependency(secretsStack);
 
 const lambdaServicesStack = new LambdaServicesStack(app, `lambda-services-${config.environment}`, {
   env: config.cdkEnvironment,
@@ -101,9 +101,9 @@ new ApiGatewayRestStack(app, `rest-api-${config.environment}`, {
   config,
 });
 
-githubOidcRoleStack.addDependency(secretsStack);
-lambdaServicesStack.addDependency(storageStack);
-lambdaServicesStack.addDependency(eventBridgeStack);
-lambdaServicesStack.addDependency(cognitoStack);
-lambdaServicesStack.addDependency(secretsStack);
-lambdaServicesStack.addDependency(emailEventsStack);
+githubOidcRoleStack.addStackDependency(secretsStack);
+lambdaServicesStack.addStackDependency(storageStack);
+lambdaServicesStack.addStackDependency(eventBridgeStack);
+lambdaServicesStack.addStackDependency(cognitoStack);
+lambdaServicesStack.addStackDependency(secretsStack);
+lambdaServicesStack.addStackDependency(emailEventsStack);

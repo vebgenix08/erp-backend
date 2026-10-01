@@ -1,0 +1,7 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+  - "workers/*"
+  - "aws-infrastructure"
+allowBuilds:
+  esbuild: true

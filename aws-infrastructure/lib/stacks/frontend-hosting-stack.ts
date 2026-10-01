@@ -24,6 +24,7 @@ export class FrontendHostingStack extends Stack {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
+      versioned: props.config.environment === "prod",
       removalPolicy: props.config.removalPolicy,
       autoDeleteObjects: props.config.environment === "dev",
     });

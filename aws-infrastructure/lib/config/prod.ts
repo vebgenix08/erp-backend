@@ -26,8 +26,10 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     sesConfigurationSetName: "erp-email-prod",
     emailEventsQueueName: "email-events-prod",
     sesFromEmail: "no-reply@vebgenix.com",
-    sesFromName: "Vebgenix ERP",
+    sesFromName: "Vebgenix Educational ERP",
     sesVerifiedDomain: "vebgenix.com",
+    cognitoEmailMode: "COGNITO_DEFAULT",
+    monitoringAlarmsEnabled: false,
     allowedOrigins: ["https://vebgenix.com", "https://www.vebgenix.com"],
     lambdaNamePrefix: "",
     secretNames: {
@@ -38,8 +40,8 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     logRetentionDays: RetentionDays.ONE_MONTH,
     lambdaTimeout: Duration.seconds(25),
     lambdaMemorySize: 1024,
-    interactiveReservedConcurrency: 20,
-    workerReservedConcurrency: 5,
+    interactiveReservedConcurrency: 0,
+    workerReservedConcurrency: 0,
     removalPolicy: RemovalPolicy.RETAIN,
     cdkEnvironment: {
       account: inputs.accountId,
