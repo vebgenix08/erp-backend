@@ -56,6 +56,7 @@ export class GithubOidcRole extends Construct {
         sid: "ReadDeploymentConfiguration",
         actions: [
           "appsync:GetIntrospectionSchema",
+          "appsync:ListResolvers",
           "cloudformation:DescribeStacks",
           "cloudformation:ListStackResources",
           "ssm:GetParameter",
