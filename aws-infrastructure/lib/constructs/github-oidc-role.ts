@@ -54,7 +54,12 @@ export class GithubOidcRole extends Construct {
     this.role.addToPolicy(
       new iam.PolicyStatement({
         sid: "ReadDeploymentConfiguration",
-        actions: ["cloudformation:DescribeStacks", "ssm:GetParameter", "sts:GetCallerIdentity"],
+        actions: [
+          "appsync:GetIntrospectionSchema",
+          "cloudformation:DescribeStacks",
+          "ssm:GetParameter",
+          "sts:GetCallerIdentity",
+        ],
         resources: ["*"],
       }),
     );
