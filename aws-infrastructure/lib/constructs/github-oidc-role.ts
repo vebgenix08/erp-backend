@@ -57,6 +57,7 @@ export class GithubOidcRole extends Construct {
         actions: [
           "appsync:GetIntrospectionSchema",
           "cloudformation:DescribeStacks",
+          "cloudformation:ListStackResources",
           "ssm:GetParameter",
           "sts:GetCallerIdentity",
         ],
