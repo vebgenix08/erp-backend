@@ -18,8 +18,11 @@ interface AuditLogDocument extends AuditLogRecord {
   _id: string;
 }
 
+let latestAuditTimestamp = 0;
+
 function now() {
-  return new Date();
+  latestAuditTimestamp = Math.max(Date.now(), latestAuditTimestamp + 1);
+  return new Date(latestAuditTimestamp);
 }
 
 function clone(record: AuditLogRecord): AuditLogRecord {

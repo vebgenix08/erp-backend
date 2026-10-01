@@ -18,6 +18,7 @@ const stacks = new Set();
 const stack = (name) => `${name}-${environment}`;
 
 const pushAllInfraStacks = () => {
+  stacks.add("github-oidc-provider");
   stacks.add(stack("github-oidc-role"));
   stacks.add(stack("cognito"));
   stacks.add(stack("storage"));
@@ -50,6 +51,7 @@ if (
 }
 
 const infrastructureStackByPath = new Map([
+  ["github-oidc-provider-stack.ts", "github-oidc-provider"],
   ["github-oidc-role-stack.ts", "github-oidc-role"],
   ["cognito-stack.ts", "cognito"],
   ["storage-stack.ts", "storage"],
@@ -66,8 +68,9 @@ const infrastructureStackByPath = new Map([
 for (const file of changed.filter((value) => value.startsWith("aws-infrastructure/"))) {
   const fileName = file.split("/").at(-1);
   const stackName = fileName ? infrastructureStackByPath.get(fileName) : undefined;
-  if (stackName) stacks.add(stack(stackName));
-  else if (
+  if (stackName) {
+    stacks.add(stackName === "github-oidc-provider" ? stackName : stack(stackName));
+  } else if (
     file.includes("/lib/config/") ||
     file.includes("/lib/constructs/") ||
     file.endsWith("/bin/app.ts") ||

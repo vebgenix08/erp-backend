@@ -1,6 +1,7 @@
 import { App } from "aws-cdk-lib";
 import { loadInfrastructureConfig } from "../lib/config";
 import { GithubOidcRoleStack } from "../lib/stacks/github-oidc-role-stack";
+import { GithubOidcProviderStack } from "../lib/stacks/github-oidc-provider-stack";
 import { CognitoStack } from "../lib/stacks/cognito-stack";
 import { StorageStack } from "../lib/stacks/storage-stack";
 import { EventBridgeStack } from "../lib/stacks/eventbridge-stack";
@@ -27,10 +28,16 @@ const runtimeConfig = {
   ],
 };
 
+const githubOidcProviderStack = new GithubOidcProviderStack(app, "github-oidc-provider", {
+  env: config.cdkEnvironment,
+});
+
 const githubOidcRoleStack = new GithubOidcRoleStack(app, `github-oidc-role-${config.environment}`, {
   env: config.cdkEnvironment,
   config,
+  providerArn: githubOidcProviderStack.provider.openIdConnectProviderArn,
 });
+githubOidcRoleStack.addStackDependency(githubOidcProviderStack);
 
 const storageStack = new StorageStack(app, `storage-${config.environment}`, {
   env: config.cdkEnvironment,
