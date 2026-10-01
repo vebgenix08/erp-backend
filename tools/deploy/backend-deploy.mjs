@@ -18,8 +18,6 @@ const stacks = new Set();
 const stack = (name) => `${name}-${environment}`;
 
 const pushAllInfraStacks = () => {
-  stacks.add("github-oidc-provider");
-  stacks.add(stack("github-oidc-role"));
   stacks.add(stack("cognito"));
   stacks.add(stack("storage"));
   stacks.add(stack("events"));
@@ -51,8 +49,6 @@ if (
 }
 
 const infrastructureStackByPath = new Map([
-  ["github-oidc-provider-stack.ts", "github-oidc-provider"],
-  ["github-oidc-role-stack.ts", "github-oidc-role"],
   ["cognito-stack.ts", "cognito"],
   ["storage-stack.ts", "storage"],
   ["eventbridge-stack.ts", "events"],
@@ -112,6 +108,20 @@ if (stacks.size === 0) {
 
 const stackList = Array.from(stacks);
 const cdkDir = path.join(root, "aws-infrastructure");
+const buildWorkspaceDependencies = spawnSync(
+  "pnpm",
+  ["--filter", "@school-erp/service-client...", "build"],
+  {
+    stdio: "inherit",
+    env: process.env,
+    shell: process.platform === "win32",
+  },
+);
+
+if ((buildWorkspaceDependencies.status ?? 1) !== 0) {
+  process.exit(buildWorkspaceDependencies.status ?? 1);
+}
+
 const result = spawnSync(
   "pnpm",
   [

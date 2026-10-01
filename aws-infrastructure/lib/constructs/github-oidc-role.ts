@@ -36,5 +36,49 @@ export class GithubOidcRole extends Construct {
         "sts:AssumeRoleWithWebIdentity",
       ),
     });
+
+    const bootstrapRolePrefix = `arn:aws:iam::${props.config.accountId}:role/cdk-hnb659fds`;
+    this.role.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "AssumeCdkBootstrapRoles",
+        actions: ["sts:AssumeRole"],
+        resources: [
+          `${bootstrapRolePrefix}-deploy-role-${props.config.accountId}-${props.config.region}`,
+          `${bootstrapRolePrefix}-file-publishing-role-${props.config.accountId}-${props.config.region}`,
+          `${bootstrapRolePrefix}-image-publishing-role-${props.config.accountId}-${props.config.region}`,
+          `${bootstrapRolePrefix}-lookup-role-${props.config.accountId}-${props.config.region}`,
+        ],
+      }),
+    );
+
+    this.role.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "ReadDeploymentConfiguration",
+        actions: ["cloudformation:DescribeStacks", "ssm:GetParameter", "sts:GetCallerIdentity"],
+        resources: ["*"],
+      }),
+    );
+
+    this.role.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "PublishFrontend",
+        actions: ["s3:GetBucketLocation", "s3:ListBucket"],
+        resources: [`arn:aws:s3:::${props.config.frontendBucketName}`],
+      }),
+    );
+    this.role.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "PublishFrontendObjects",
+        actions: ["s3:DeleteObject", "s3:GetObject", "s3:PutObject"],
+        resources: [`arn:aws:s3:::${props.config.frontendBucketName}/*`],
+      }),
+    );
+    this.role.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "InvalidateFrontendCache",
+        actions: ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"],
+        resources: [`arn:aws:cloudfront::${props.config.accountId}:distribution/*`],
+      }),
+    );
   }
 }
