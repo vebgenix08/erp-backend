@@ -4,6 +4,7 @@ import type { EnvironmentConfig } from "../config";
 
 export interface GithubOidcRoleProps {
   config: EnvironmentConfig;
+  providerArn: string;
 }
 
 export class GithubOidcRole extends Construct {
@@ -12,7 +13,6 @@ export class GithubOidcRole extends Construct {
   constructor(scope: Construct, id: string, props: GithubOidcRoleProps) {
     super(scope, id);
 
-    const providerArn = `arn:aws:iam::${props.config.accountId}:oidc-provider/token.actions.githubusercontent.com`;
     const subjects = props.config.githubRepositories.flatMap((repository) =>
       props.config.githubEnvironments.map(
         (environment) => `repo:${repository}:environment:${environment}`,
@@ -24,7 +24,7 @@ export class GithubOidcRole extends Construct {
       description:
         "GitHub Actions deployment role restricted to approved ERP repositories and environments",
       assumedBy: new iam.FederatedPrincipal(
-        providerArn,
+        props.providerArn,
         {
           StringEquals: {
             "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
