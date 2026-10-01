@@ -34,6 +34,8 @@ export interface EnvironmentConfig {
   sesFromEmail: string;
   sesFromName: string;
   sesVerifiedDomain: string;
+  cognitoEmailMode: "COGNITO_DEFAULT" | "SES";
+  monitoringAlarmsEnabled: boolean;
   allowedOrigins: string[];
   lambdaNamePrefix: string;
   secretNames: {

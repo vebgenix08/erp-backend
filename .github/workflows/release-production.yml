@@ -1,0 +1,88 @@
+name: backend-production
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: backend-production
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    uses: ./.github/workflows/ci.yml
+
+  synthesize:
+    runs-on: ubuntu-latest
+    needs: validate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:graphql
+      - name: Synthesize production infrastructure
+        env:
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          S3_BUCKET_PREFIX: ${{ vars.S3_BUCKET_PREFIX }}
+          COGNITO_DOMAIN_PREFIX: ${{ vars.COGNITO_DOMAIN_PREFIX }}
+        run: pnpm --dir aws-infrastructure cdk synth --context environment=prod --quiet
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-cloudformation
+          path: aws-infrastructure/cdk.out/*.template.json
+          retention-days: 30
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: synthesize
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_OIDC_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Review production infrastructure changes
+        env:
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          S3_BUCKET_PREFIX: ${{ vars.S3_BUCKET_PREFIX }}
+          COGNITO_DOMAIN_PREFIX: ${{ vars.COGNITO_DOMAIN_PREFIX }}
+        run: pnpm --dir aws-infrastructure cdk diff --context environment=prod --fail false
+      - name: Deploy backend and infrastructure
+        env:
+          FORCE_DEPLOY_ALL: "true"
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          S3_BUCKET_PREFIX: ${{ vars.S3_BUCKET_PREFIX }}
+          COGNITO_DOMAIN_PREFIX: ${{ vars.COGNITO_DOMAIN_PREFIX }}
+        run: pnpm deploy:prod
+      - name: Verify resolver ownership
+        run: |
+          pnpm --dir aws-infrastructure cdk synth appsync-prod --context environment=prod --quiet
+          pnpm check:appsync:ownership prod
+      - name: Resolve API URL
+        shell: bash
+        run: |
+          echo "PROD_API_BASE_URL=$(aws cloudformation describe-stacks --stack-name http-api-prod --query 'Stacks[0].Outputs[?OutputKey==`HttpApiUrl`].OutputValue' --output text)" >> "$GITHUB_ENV"
+      - run: pnpm smoke:prod

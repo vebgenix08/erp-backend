@@ -28,6 +28,8 @@ export function buildDevConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     sesFromEmail: "no-reply@sun-strom.in",
     sesFromName: "ERP Development",
     sesVerifiedDomain: "sun-strom.in",
+    cognitoEmailMode: "SES",
+    monitoringAlarmsEnabled: false,
     allowedOrigins: ["https://sun-strom.in", "https://www.sun-strom.in", "http://localhost:5173"],
     lambdaNamePrefix: "",
     secretNames: {
@@ -38,8 +40,8 @@ export function buildDevConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     logRetentionDays: RetentionDays.ONE_WEEK,
     lambdaTimeout: Duration.seconds(25),
     lambdaMemorySize: 1024,
-    interactiveReservedConcurrency: 8,
-    workerReservedConcurrency: 2,
+    interactiveReservedConcurrency: 0,
+    workerReservedConcurrency: 0,
     removalPolicy: RemovalPolicy.DESTROY,
     cdkEnvironment: {
       account: inputs.accountId,

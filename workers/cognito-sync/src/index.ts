@@ -60,12 +60,11 @@ export async function handlePostAuthentication<T extends CognitoPostAuthenticati
 
 export async function handler<T extends CognitoPostAuthenticationEvent>(event: T): Promise<T> {
   const attributes = event.request.userAttributes ?? {};
-  if (
-    !attributes["custom:tenantId"]?.trim() ||
-    attributes["custom:role"] !== "TENANT_ADMIN"
-  )
+  if (!attributes["custom:tenantId"]?.trim() || attributes["custom:role"] !== "TENANT_ADMIN")
     return event;
   const platform = await import("@school-erp/platform-service");
   await platform.hydratePlatformRuntimeConfig();
-  return handlePostAuthentication(event, { completeBootstrap: platform.completeFirstAdminBootstrap });
+  return handlePostAuthentication(event, {
+    completeBootstrap: platform.completeFirstAdminBootstrap,
+  });
 }

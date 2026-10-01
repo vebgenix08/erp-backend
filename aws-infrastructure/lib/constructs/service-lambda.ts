@@ -21,14 +21,15 @@ export class ServiceLambda extends Construct {
     this.function = new NodejsFunction(this, "Function", {
       functionName,
       description: `Health handler for ${props.serviceName}`,
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       handler: "handler",
       entry: path.resolve(process.cwd(), "runtime", "health", "index.ts"),
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: props.serviceName,
         AWS_ACCOUNT_ID: props.config.accountId,
         DEPLOY_REGION: props.config.region,

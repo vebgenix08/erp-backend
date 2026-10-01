@@ -99,7 +99,7 @@ export class LambdaServicesStack extends Stack {
     this.storageOperationalFunction = new NodejsFunction(this, "StorageOperationalFunction", {
       functionName: `storage-service-files-${props.config.environment}`,
       description: "Authenticated file metadata and signed S3 URL operations",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -110,7 +110,7 @@ export class LambdaServicesStack extends Stack {
         "lambda.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       bundling: {
@@ -122,6 +122,7 @@ export class LambdaServicesStack extends Stack {
       },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "storage-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
         DOCUMENTS_BUCKET_NAME: props.documentsBucketName,
@@ -146,7 +147,7 @@ export class LambdaServicesStack extends Stack {
     this.numberingFunction = new NodejsFunction(this, "SettingsNumberingFunction", {
       functionName: `settings-numbering-${props.config.environment}`,
       description: "IAM-only tenant numbering allocation owned by settings-service",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -157,7 +158,7 @@ export class LambdaServicesStack extends Stack {
         "numbering.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       bundling: {
@@ -165,6 +166,7 @@ export class LambdaServicesStack extends Stack {
       },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "settings-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
       },
@@ -183,7 +185,7 @@ export class LambdaServicesStack extends Stack {
     this.platformGraphqlFunction = new NodejsFunction(this, "PlatformGraphqlFunction", {
       functionName: `platform-service-graphql-${props.config.environment}`,
       description: "AppSync adapter for platform-service use-cases",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -194,7 +196,7 @@ export class LambdaServicesStack extends Stack {
         "graphql.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       bundling: {
@@ -205,16 +207,18 @@ export class LambdaServicesStack extends Stack {
       },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "platform-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
         COGNITO_USER_POOL_ID: props.cognitoUserPoolId,
+        COGNITO_EMAIL_MODE: props.config.cognitoEmailMode,
         DEPLOY_REGION: props.config.region,
       },
     });
     this.identityGraphqlFunction = new NodejsFunction(this, "IdentityGraphqlFunction", {
       functionName: `identity-service-graphql-${props.config.environment}`,
       description: "AppSync adapter for identity-service use-cases",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -225,7 +229,7 @@ export class LambdaServicesStack extends Stack {
         "graphql.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       bundling: {
@@ -236,6 +240,7 @@ export class LambdaServicesStack extends Stack {
       },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "identity-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
         COGNITO_USER_POOL_ID: props.cognitoUserPoolId,
@@ -244,7 +249,7 @@ export class LambdaServicesStack extends Stack {
     this.settingsGraphqlFunction = new NodejsFunction(this, "SettingsGraphqlFunction", {
       functionName: `settings-service-graphql-${props.config.environment}`,
       description: "AppSync adapter for tenant settings use-cases",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -255,12 +260,13 @@ export class LambdaServicesStack extends Stack {
         "graphql.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       bundling: { externalModules: ["@aws-sdk/client-secrets-manager"] },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "settings-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
       },
@@ -268,7 +274,7 @@ export class LambdaServicesStack extends Stack {
     this.academicsGraphqlFunction = new NodejsFunction(this, "AcademicsGraphqlFunction", {
       functionName: `academics-service-graphql-${props.config.environment}`,
       description: "AppSync adapter for academics-service use-cases",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -279,7 +285,7 @@ export class LambdaServicesStack extends Stack {
         "graphql.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       bundling: {
@@ -291,6 +297,7 @@ export class LambdaServicesStack extends Stack {
       },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "academics-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
         EVENT_BUS_NAME: props.eventBusName,
@@ -299,7 +306,7 @@ export class LambdaServicesStack extends Stack {
     this.admissionsGraphqlFunction = new NodejsFunction(this, "AdmissionsGraphqlFunction", {
       functionName: `admissions-service-graphql-${props.config.environment}`,
       description: "AppSync adapter for admissions-service use-cases",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -310,7 +317,7 @@ export class LambdaServicesStack extends Stack {
         "graphql.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       bundling: {
@@ -318,6 +325,7 @@ export class LambdaServicesStack extends Stack {
       },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "admissions-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
         EVENT_BUS_NAME: props.eventBusName,
@@ -326,7 +334,7 @@ export class LambdaServicesStack extends Stack {
     this.financeGraphqlFunction = new NodejsFunction(this, "FinanceGraphqlFunction", {
       functionName: `finance-service-graphql-${props.config.environment}`,
       description: "AppSync adapter for finance-service use-cases",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -337,12 +345,13 @@ export class LambdaServicesStack extends Stack {
         "graphql.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: Math.max(props.config.lambdaMemorySize, 512),
       timeout: props.config.lambdaTimeout,
       bundling: { externalModules: ["@aws-sdk/client-secrets-manager", "@aws-sdk/client-s3"] },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "finance-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
         DOCUMENTS_BUCKET_NAME: props.documentsBucketName,
@@ -351,7 +360,7 @@ export class LambdaServicesStack extends Stack {
     this.financeReceiptFunction = new NodejsFunction(this, "FinanceReceiptFunction", {
       functionName: `finance-service-receipts-${props.config.environment}`,
       description: "Authenticated on-demand finance receipt PDF generation",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -362,12 +371,13 @@ export class LambdaServicesStack extends Stack {
         "receipt-pdf.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: Math.max(props.config.lambdaMemorySize, 512),
       timeout: props.config.lambdaTimeout,
       bundling: { externalModules: ["@aws-sdk/client-secrets-manager", "@aws-sdk/client-s3"] },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "finance-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
         DOCUMENTS_BUCKET_NAME: props.documentsBucketName,
@@ -376,7 +386,7 @@ export class LambdaServicesStack extends Stack {
     this.academicsDocumentFunction = new NodejsFunction(this, "AcademicsDocumentFunction", {
       functionName: `academics-service-documents-${props.config.environment}`,
       description: "Authenticated certificate and student ID PDF generation",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -387,12 +397,13 @@ export class LambdaServicesStack extends Stack {
         "student-document-pdf.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: Math.max(props.config.lambdaMemorySize, 512),
       timeout: props.config.lambdaTimeout,
       bundling: { externalModules: ["@aws-sdk/client-secrets-manager", "@aws-sdk/client-s3"] },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "academics-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
         DOCUMENTS_BUCKET_NAME: props.documentsBucketName,
@@ -400,7 +411,7 @@ export class LambdaServicesStack extends Stack {
     });
     this.commsGraphqlFunction = new NodejsFunction(this, "CommsGraphqlFunction", {
       functionName: `comms-service-graphql-${props.config.environment}`,
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -411,12 +422,13 @@ export class LambdaServicesStack extends Stack {
         "graphql.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       bundling: { externalModules: ["@aws-sdk/client-secrets-manager", "@aws-sdk/client-sesv2"] },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "comms-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
         SES_FROM_EMAIL: props.config.sesFromEmail,
@@ -449,7 +461,7 @@ export class LambdaServicesStack extends Stack {
       this.academicsDocumentFunction,
     ];
     for (const [index, interactiveFunction] of interactiveFunctions.entries()) {
-      if (props.config.environment === "prod") {
+      if (props.config.interactiveReservedConcurrency > 0) {
         const resource = interactiveFunction.node.defaultChild as lambda.CfnFunction;
         resource.reservedConcurrentExecutions = props.config.interactiveReservedConcurrency;
       }
@@ -559,7 +571,7 @@ export class LambdaServicesStack extends Stack {
 
     const emailEventsFunction = new NodejsFunction(this, "EmailEventsFunction", {
       functionName: `comms-email-events-${props.config.environment}`,
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -570,12 +582,13 @@ export class LambdaServicesStack extends Stack {
         "ses-events.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       bundling: { externalModules: ["@aws-sdk/client-secrets-manager"] },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "comms-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
       },
@@ -595,7 +608,7 @@ export class LambdaServicesStack extends Stack {
       logGroupName: `/aws/lambda/${emailEventsFunction.functionName}`,
       retention: props.config.logRetentionDays,
     });
-    if (props.config.environment === "prod") {
+    if (props.config.workerReservedConcurrency > 0) {
       (emailEventsFunction.node.defaultChild as lambda.CfnFunction).reservedConcurrentExecutions =
         props.config.workerReservedConcurrency;
     }
@@ -637,7 +650,7 @@ export class LambdaServicesStack extends Stack {
     const admissionConfirmedFunction = new NodejsFunction(this, "AdmissionConfirmedFunction", {
       functionName: `academics-admission-confirmed-${props.config.environment}`,
       description: "Creates the authoritative student and enrollment after admission confirmation",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -648,7 +661,7 @@ export class LambdaServicesStack extends Stack {
         "admission-confirmed.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       bundling: {
@@ -656,6 +669,7 @@ export class LambdaServicesStack extends Stack {
       },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "academics-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
         EVENT_BUS_NAME: props.eventBusName,
@@ -678,7 +692,7 @@ export class LambdaServicesStack extends Stack {
       logGroupName: `/aws/lambda/${admissionConfirmedFunction.functionName}`,
       retention: props.config.logRetentionDays,
     });
-    if (props.config.environment === "prod") {
+    if (props.config.workerReservedConcurrency > 0) {
       (
         admissionConfirmedFunction.node.defaultChild as lambda.CfnFunction
       ).reservedConcurrentExecutions = props.config.workerReservedConcurrency;
@@ -715,7 +729,7 @@ export class LambdaServicesStack extends Stack {
       functionName: `finance-student-enrolled-${props.config.environment}`,
       description:
         "Generates the authoritative fee order from an enrolled student and active fee mapping",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -726,12 +740,13 @@ export class LambdaServicesStack extends Stack {
         "student-enrolled.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       bundling: { externalModules: ["@aws-sdk/client-secrets-manager"] },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "finance-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
       },
@@ -745,7 +760,7 @@ export class LambdaServicesStack extends Stack {
       logGroupName: `/aws/lambda/${studentEnrolledFunction.functionName}`,
       retention: props.config.logRetentionDays,
     });
-    if (props.config.environment === "prod") {
+    if (props.config.workerReservedConcurrency > 0) {
       (
         studentEnrolledFunction.node.defaultChild as lambda.CfnFunction
       ).reservedConcurrentExecutions = props.config.workerReservedConcurrency;
@@ -771,7 +786,7 @@ export class LambdaServicesStack extends Stack {
 
     const academicsCampusTransferTask = new NodejsFunction(this, "AcademicsCampusTransferTask", {
       functionName: `academics-campus-transfer-${props.config.environment}`,
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -782,19 +797,20 @@ export class LambdaServicesStack extends Stack {
         "campus-transfer-task.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: props.config.lambdaMemorySize,
       timeout: props.config.lambdaTimeout,
       bundling: { externalModules: ["@aws-sdk/client-secrets-manager"] },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "academics-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
       },
     });
     const financeCampusTransferTask = new NodejsFunction(this, "FinanceCampusTransferTask", {
       functionName: `finance-campus-transfer-${props.config.environment}`,
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(
         process.cwd(),
         "..",
@@ -805,12 +821,13 @@ export class LambdaServicesStack extends Stack {
         "campus-transfer-task.ts",
       ),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       memorySize: Math.max(props.config.lambdaMemorySize, 512),
       timeout: props.config.lambdaTimeout,
       bundling: { externalModules: ["@aws-sdk/client-secrets-manager"] },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "finance-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
       },
@@ -1046,23 +1063,26 @@ export class LambdaServicesStack extends Stack {
       value: this.numberingFunction.functionName,
     });
 
-    new cloudwatch.Alarm(this, "AccountConcurrencyAlarm", {
-      alarmName: `lambda-account-concurrency-${props.config.environment}`,
-      metric: new cloudwatch.Metric({
-        namespace: "AWS/Lambda",
-        metricName: "ConcurrentExecutions",
-        statistic: "Maximum",
-        period: Duration.minutes(1),
-      }),
-      threshold: props.config.environment === "prod" ? 800 : 150,
-      evaluationPeriods: 2,
-      datapointsToAlarm: 2,
-      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-    });
+    if (props.config.monitoringAlarmsEnabled) {
+      new cloudwatch.Alarm(this, "AccountConcurrencyAlarm", {
+        alarmName: `lambda-account-concurrency-${props.config.environment}`,
+        metric: new cloudwatch.Metric({
+          namespace: "AWS/Lambda",
+          metricName: "ConcurrentExecutions",
+          statistic: "Maximum",
+          period: Duration.minutes(1),
+        }),
+        threshold: props.config.environment === "prod" ? 800 : 150,
+        evaluationPeriods: 2,
+        datapointsToAlarm: 2,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+    }
   }
 
   private addFunctionAlarms(id: string, target: lambda.Function, config: EnvironmentConfig): void {
+    if (!config.monitoringAlarmsEnabled) return;
     new cloudwatch.Alarm(this, `${id}ThrottleAlarm`, {
       alarmName: `${target.functionName}-throttles`,
       metric: target.metricThrottles({ period: Duration.minutes(1), statistic: "Sum" }),

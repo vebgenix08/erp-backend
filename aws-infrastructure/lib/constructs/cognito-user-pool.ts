@@ -20,13 +20,16 @@ export class CognitoUserPool extends Construct {
         email: true,
       },
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
-      email: cognito.UserPoolEmail.withSES({
-        fromEmail: props.config.sesFromEmail,
-        fromName: props.config.sesFromName,
-        sesRegion: props.config.region,
-        sesVerifiedDomain: props.config.sesVerifiedDomain,
-        configurationSetName: props.config.sesConfigurationSetName,
-      }),
+      email:
+        props.config.cognitoEmailMode === "SES"
+          ? cognito.UserPoolEmail.withSES({
+              fromEmail: props.config.sesFromEmail,
+              fromName: props.config.sesFromName,
+              sesRegion: props.config.region,
+              sesVerifiedDomain: props.config.sesVerifiedDomain,
+              configurationSetName: props.config.sesConfigurationSetName,
+            })
+          : cognito.UserPoolEmail.withCognito(),
       customAttributes: {
         tenantId: new cognito.StringAttribute({ minLen: 1, maxLen: 128, mutable: true }),
         role: new cognito.StringAttribute({ minLen: 1, maxLen: 64, mutable: true }),
@@ -35,9 +38,11 @@ export class CognitoUserPool extends Construct {
         minLength: 12,
         requireDigits: true,
         requireLowercase: true,
-        requireSymbols: false,
+        requireSymbols: true,
         requireUppercase: true,
       },
+      mfa: props.config.environment === "prod" ? cognito.Mfa.OPTIONAL : cognito.Mfa.OFF,
+      mfaSecondFactor: { sms: false, otp: true },
       removalPolicy: props.config.removalPolicy ?? RemovalPolicy.RETAIN,
     });
 
@@ -49,8 +54,8 @@ export class CognitoUserPool extends Construct {
         adminUserPassword: true,
       },
       generateSecret: false,
-      accessTokenValidity: Duration.hours(8),
-      idTokenValidity: Duration.hours(8),
+      accessTokenValidity: Duration.hours(1),
+      idTokenValidity: Duration.hours(1),
       refreshTokenValidity: Duration.days(30),
     });
 
@@ -58,6 +63,12 @@ export class CognitoUserPool extends Construct {
       userPoolId: this.userPool.userPoolId,
       groupName: "TENANT_ADMIN",
       description: "Tenant administrators",
+    });
+
+    new cognito.CfnUserPoolGroup(this, "PlatformAdminGroup", {
+      userPoolId: this.userPool.userPoolId,
+      groupName: "SUPER_ADMIN",
+      description: "Vebgenix platform administrators",
     });
   }
 }

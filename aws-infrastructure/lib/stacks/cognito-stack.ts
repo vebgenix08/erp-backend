@@ -33,15 +33,16 @@ export class CognitoStack extends Stack {
 
     const postAuthentication = new NodejsFunction(this, "PostAuthenticationFunction", {
       functionName: `auth-lifecycle-${props.config.environment}`,
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(process.cwd(), "..", "workers", "cognito-sync", "src", "index.ts"),
       handler: "handler",
-      depsLockFilePath: path.resolve(process.cwd(), "..", "..", "pnpm-lock.yaml"),
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
       timeout: props.config.lambdaTimeout,
       memorySize: props.config.lambdaMemorySize,
       bundling: { externalModules: ["@aws-sdk/client-secrets-manager"] },
       environment: {
         environment: props.config.environment,
+        STAGE: props.config.environment,
         SERVICE_NAME: "cognito-sync",
         MONGODB_SECRET_NAME: props.config.secretNames.mongodb,
       },
