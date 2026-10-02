@@ -104,6 +104,18 @@ function attemptView(record: RazorpayPaymentAttemptRecord): RazorpayPaymentAttem
   return { ...view, occurredAt: occurredAt.toISOString() };
 }
 
+function gatewayPaymentAttemptKey(gatewayPaymentId: string, status: "FAILED" | "CAPTURED") {
+  return `payment:${gatewayPaymentId}:${status.toLowerCase()}`;
+}
+
+function canonicalAttemptKey(record: RazorpayPaymentAttemptRecord) {
+  if (record.gatewayPaymentId && (record.status === "CAPTURED" || record.status === "FAILED"))
+    return gatewayPaymentAttemptKey(record.gatewayPaymentId, record.status);
+  if (record.status === "ORDER_CREATED" || record.status === "CANCELLED")
+    return `order:${record.gatewayOrderId}:${record.status.toLowerCase()}`;
+  return record.dedupeKey;
+}
+
 async function recordAttempt(
   repo: RazorpayGatewayRepository,
   order: RazorpayGatewayOrderRecord,
@@ -178,7 +190,17 @@ export async function listRazorpayPaymentAttempts(
     typeof requestedLimit === "number" && Number.isInteger(requestedLimit)
       ? Math.min(Math.max(requestedLimit, 1), 100)
       : 50;
-  return (await (await repository(deps)).listAttempts(tenant, limit)).map(attemptView);
+  const records = await (await repository(deps)).listAttempts(tenant, Math.min(limit * 3, 300));
+  const seen = new Set<string>();
+  return records
+    .filter((record) => {
+      const key = canonicalAttemptKey(record);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, limit)
+    .map(attemptView);
 }
 
 export async function saveRazorpayGatewayConfig(
@@ -407,7 +429,7 @@ export async function reconcileRazorpayOrders(
             await payments(deps),
           );
           await recordAttempt(repo, order, {
-            dedupeKey: `reconciliation:${captured.id}:captured`,
+            dedupeKey: gatewayPaymentAttemptKey(captured.id, "CAPTURED"),
             status: "CAPTURED",
             source: "RECONCILIATION",
             actorId: "razorpay-reconciliation",
@@ -426,7 +448,7 @@ export async function reconcileRazorpayOrders(
         );
         if (failed) {
           await recordAttempt(repo, order, {
-            dedupeKey: `reconciliation:${failed.id}:failed`,
+            dedupeKey: gatewayPaymentAttemptKey(failed.id, "FAILED"),
             status: "FAILED",
             source: "RECONCILIATION",
             actorId: "razorpay-reconciliation",
@@ -519,7 +541,7 @@ export async function verifyRazorpayPayment(
     await payments(deps),
   );
   await recordAttempt(repo, order, {
-    dedupeKey: `verification:${validated.gatewayPaymentId}`,
+    dedupeKey: gatewayPaymentAttemptKey(validated.gatewayPaymentId, "CAPTURED"),
     status: "CAPTURED",
     source: "VERIFICATION",
     actorId: actor,
@@ -552,7 +574,10 @@ export async function recordRazorpayCheckoutOutcome(
   const order = await repo.getOrderByGatewayId(tenant, validated.gatewayOrderId);
   if (!order) throw new NotFoundError("Razorpay order was not found");
   const result = await recordAttempt(repo, order, {
-    dedupeKey: `checkout:${validated.clientAttemptId}`,
+    dedupeKey:
+      validated.gatewayPaymentId && validated.status === "FAILED"
+        ? gatewayPaymentAttemptKey(validated.gatewayPaymentId, "FAILED")
+        : `checkout:${validated.clientAttemptId}`,
     status: validated.status,
     source: "CHECKOUT",
     actorId: actor,
@@ -635,7 +660,7 @@ export async function processRazorpayWebhook(
         throw new ConflictError("webhook payment does not match the stored order");
       await settleOrder(order, entity.id, "razorpay-webhook", repo, await payments(deps));
       await recordAttempt(repo, order, {
-        dedupeKey: `webhook:${eventId}`,
+        dedupeKey: gatewayPaymentAttemptKey(entity.id, "CAPTURED"),
         status: "CAPTURED",
         source: "WEBHOOK",
         actorId: "razorpay-webhook",
@@ -666,7 +691,7 @@ export async function processRazorpayWebhook(
       )
         throw new ConflictError("webhook payment does not match the stored order");
       await recordAttempt(repo, order, {
-        dedupeKey: `webhook:${eventId}`,
+        dedupeKey: gatewayPaymentAttemptKey(entity.id, "FAILED"),
         status: "FAILED",
         source: "WEBHOOK",
         actorId: "razorpay-webhook",

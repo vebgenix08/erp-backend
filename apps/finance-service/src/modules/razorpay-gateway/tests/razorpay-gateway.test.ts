@@ -13,6 +13,7 @@ import { InMemoryRazorpayCredentialStore } from "../razorpay-credential-store";
 import { InMemoryRazorpayGatewayRepository } from "../razorpay-gateway.repository";
 import {
   createRazorpayOrder,
+  listRazorpayPaymentAttempts,
   processRazorpayWebhook,
   recordRazorpayCheckoutOutcome,
   reconcileRazorpayOrders,
@@ -303,6 +304,55 @@ test("stores a failed webhook once without creating a receipt", async () => {
   assert.equal(failures.length, 1);
   assert.equal(failures[0]?.errorCode, "BAD_REQUEST_ERROR");
   assert.equal(failures[0]?.paymentMethod, "upi");
+});
+
+test("deduplicates the same failed payment across checkout and webhook callbacks", async () => {
+  const state = await fixture();
+  const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
+  await recordRazorpayCheckoutOutcome(
+    {
+      gatewayOrderId: order.gatewayOrderId,
+      gatewayPaymentId: "payment_cross_source_failed_1",
+      clientAttemptId: "client_attempt_failed_1",
+      status: "FAILED",
+      paymentMethod: "card",
+      errorDescription: "Payment was declined",
+    },
+    context(),
+    state.deps,
+  );
+  const config = await state.repository.getConfig("tenant_one");
+  assert.ok(config);
+  const body = JSON.stringify({
+    event: "payment.failed",
+    payload: {
+      payment: {
+        entity: {
+          id: "payment_cross_source_failed_1",
+          order_id: order.gatewayOrderId,
+          amount: 50_000,
+          currency: "INR",
+          status: "failed",
+          captured: false,
+          method: "card",
+          error_description: "Payment was declined",
+        },
+      },
+    },
+  });
+  const signature = createHmac("sha256", webhookSecret).update(body).digest("hex");
+  await processRazorpayWebhook(
+    config.webhookKey,
+    "event_cross_source_failed_1",
+    signature,
+    body,
+    state.deps,
+  );
+  const failures = (await listRazorpayPaymentAttempts(50, context(), state.deps)).filter(
+    (item) => item.gatewayPaymentId === "payment_cross_source_failed_1",
+  );
+  assert.equal(failures.length, 1);
+  assert.equal((await state.payments.list("tenant_one")).length, 0);
 });
 
 test("stores checkout cancellation idempotently without changing finance records", async () => {
