@@ -20,6 +20,7 @@ import type {
   PaymentChargeAllocationInput,
   PaymentFilter,
   PaymentPage,
+  PaymentPreview,
   PaymentRecord,
 } from "./payments.model";
 
@@ -32,12 +33,42 @@ interface FeeOrderDocument {
   record: FeeOrderRecord;
 }
 export interface PaymentRepository {
+  preview(
+    tenantId: string,
+    input: Pick<CollectPaymentInput, "studentId" | "allocations">,
+  ): Promise<PaymentPreview>;
   collect(tenantId: string, actorId: string, input: CollectPaymentInput): Promise<PaymentRecord>;
   getById(tenantId: string, id: string): Promise<PaymentRecord | null>;
   getByReceiptNumber(tenantId: string, receiptNumber: string): Promise<PaymentRecord | null>;
   list(tenantId: string, filter?: PaymentFilter): Promise<PaymentRecord[]>;
   listPage(tenantId: string, filter?: PaymentFilter): Promise<PaymentPage>;
   replace(tenantId: string, record: PaymentRecord): Promise<PaymentRecord | null>;
+}
+
+function previewFromOrders(
+  orders: FeeOrderRecord[],
+  input: Pick<CollectPaymentInput, "studentId" | "allocations">,
+): PaymentPreview {
+  const compatible: CollectPaymentInput = {
+    ...input,
+    method: "ONLINE",
+    reference: "preview",
+    idempotencyKey: "preview",
+  };
+  const first = validateOrders(orders, compatible);
+  const amountMinor = orders.reduce((sum, order) => {
+    const allocation = input.allocations.find((item) => item.feeOrderId === order.id);
+    if (!allocation) return sum;
+    allocate(order, allocation.amountMinor, new Date(), allocation.chargeAllocations);
+    return sum + allocation.amountMinor;
+  }, 0);
+  return {
+    studentId: first.studentId,
+    studentName: first.studentName,
+    campusId: first.campusId,
+    academicYearId: first.academicYearId,
+    amountMinor,
+  };
 }
 
 function tenant(value: string) {
@@ -158,6 +189,18 @@ export class InMemoryPaymentRepository implements PaymentRepository {
   private readonly records = new Map<string, PaymentRecord>();
   private readonly sequences = new Map<string, number>();
   constructor(private readonly orders: FeeOrderRepository = new InMemoryFeeOrderRepository()) {}
+  async preview(tenantId: string, input: Pick<CollectPaymentInput, "studentId" | "allocations">) {
+    const normalizedTenant = tenant(tenantId);
+    const orders = await Promise.all(
+      input.allocations.map((allocation) =>
+        this.orders.getById(normalizedTenant, allocation.feeOrderId),
+      ),
+    );
+    return previewFromOrders(
+      orders.filter((item): item is FeeOrderRecord => Boolean(item)),
+      input,
+    );
+  }
   async collect(tenantId: string, actorId: string, input: CollectPaymentInput) {
     const normalizedTenant = tenant(tenantId);
     const existing = [...this.records.values()].find(
@@ -272,6 +315,19 @@ class MongoPaymentRepository implements PaymentRepository {
     private readonly orders: TenantMongoCollection<FeeOrderDocument>,
     private readonly env: MongoEnvLike,
   ) {}
+  async preview(tenantId: string, input: Pick<CollectPaymentInput, "studentId" | "allocations">) {
+    const normalizedTenant = tenant(tenantId);
+    const documents = await this.orders
+      .find({
+        tenantId: normalizedTenant,
+        _id: { $in: input.allocations.map((item) => item.feeOrderId) },
+      })
+      .toArray();
+    return previewFromOrders(
+      documents.map((item) => item.record),
+      input,
+    );
+  }
   async collect(tenantId: string, actorId: string, input: CollectPaymentInput) {
     const normalizedTenant = tenant(tenantId);
     const existing = await this.payments.findOne({

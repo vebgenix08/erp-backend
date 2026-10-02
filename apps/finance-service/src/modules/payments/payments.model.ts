@@ -52,6 +52,13 @@ export interface CollectPaymentInput {
   idempotencyKey: string;
   paidAt?: string;
 }
+export interface PaymentPreview {
+  studentId: string;
+  studentName: string;
+  campusId: string;
+  academicYearId: string;
+  amountMinor: number;
+}
 export interface PaymentFilter {
   campusId?: string;
   academicYearId?: string;

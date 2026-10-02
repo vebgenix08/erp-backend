@@ -97,6 +97,7 @@ new ApiGatewayHttpStack(app, `http-api-${config.environment}`, {
   healthFunctions: lambdaServicesStack.services,
   storageFunction: lambdaServicesStack.storageOperationalFunction,
   financeReceiptFunction: lambdaServicesStack.financeReceiptFunction,
+  financeRazorpayWebhookFunction: lambdaServicesStack.financeRazorpayWebhookFunction,
   academicsDocumentFunction: lambdaServicesStack.academicsDocumentFunction,
   identitySessionFunction: lambdaServicesStack.identityGraphqlFunction,
   cognitoUserPoolId: cognitoStack.userPoolId,

@@ -4658,6 +4658,52 @@ input CollectPaymentInput {
   paidAt: AWSDateTime
 }
 
+enum RazorpayMode {
+  TEST
+  LIVE
+}
+type RazorpayGatewayConfig {
+  enabled: Boolean!
+  mode: RazorpayMode!
+  keyIdLast4: String
+  credentialsConfigured: Boolean!
+  webhookPath: String!
+  updatedBy: ID
+  updatedAt: AWSDateTime
+}
+input SaveRazorpayGatewayConfigInput {
+  enabled: Boolean!
+  mode: RazorpayMode!
+  keyId: String
+  keySecret: String
+  webhookSecret: String
+}
+input CreateRazorpayOrderInput {
+  studentId: ID!
+  allocations: [PaymentAllocationInput!]!
+  note: String
+  idempotencyKey: ID!
+}
+type RazorpayCheckoutOrder {
+  id: ID!
+  gatewayOrderId: String!
+  keyId: String!
+  amountMinor: Int!
+  currency: String!
+  studentName: String!
+  description: String!
+  status: String!
+}
+input VerifyRazorpayPaymentInput {
+  gatewayOrderId: String!
+  gatewayPaymentId: String!
+  signature: String!
+}
+type RazorpayConnectionCheck {
+  ok: Boolean!
+  checkedAt: AWSDateTime!
+}
+
 enum PaymentAdjustmentType {
   VOID
   REFUND
@@ -5104,6 +5150,7 @@ type Query {
   financePaymentPage(filter: PaymentFilter): FinancePaymentPage!
   financePaymentAdjustments(filter: PaymentAdjustmentFilter): [FinancePaymentAdjustment!]!
   feeOrderRecoveries(filter: FeeOrderRecoveryFilter): [FeeOrderRecovery!]!
+  razorpayGatewayConfig: RazorpayGatewayConfig!
 }
 
 type Mutation {
@@ -5289,4 +5336,8 @@ type Mutation {
   saveFinanceReceiptTemplate(input: SaveFinanceReceiptTemplateInput!): FinanceReceiptTemplate!
   createFinancePaymentAdjustment(input: CreatePaymentAdjustmentInput!): FinancePaymentAdjustment!
   retryFeeOrderRecovery(id: ID!): FeeOrderRecovery!
+  saveRazorpayGatewayConfig(input: SaveRazorpayGatewayConfigInput!): RazorpayGatewayConfig!
+  testRazorpayGatewayConnection: RazorpayConnectionCheck!
+  createRazorpayOrder(input: CreateRazorpayOrderInput!): RazorpayCheckoutOrder!
+  verifyRazorpayPayment(input: VerifyRazorpayPaymentInput!): FinancePayment!
 }

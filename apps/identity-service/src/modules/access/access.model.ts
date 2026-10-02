@@ -128,6 +128,7 @@ const PERMISSION_ROWS = [
   ["finance.setup.manage", "Finance", "Fee setup", "Manage"],
   ["finance.payment.read", "Finance", "Payments", "Read"],
   ["finance.payment.collect", "Finance", "Payments", "Collect"],
+  ["finance.payment-gateway.manage", "Finance", "Online payments", "Manage gateway"],
   ["finance.payment.void", "Finance", "Payments", "Void incorrect payment"],
   ["finance.payment.refund", "Finance", "Payments", "Refund eligible payment"],
   ["finance.payment-adjustment.read", "Finance", "Payment adjustments", "Read"],

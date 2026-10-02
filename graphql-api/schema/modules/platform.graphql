@@ -375,6 +375,7 @@ type Query {
   financePaymentPage(filter: PaymentFilter): FinancePaymentPage!
   financePaymentAdjustments(filter: PaymentAdjustmentFilter): [FinancePaymentAdjustment!]!
   feeOrderRecoveries(filter: FeeOrderRecoveryFilter): [FeeOrderRecovery!]!
+  razorpayGatewayConfig: RazorpayGatewayConfig!
 }
 
 type Mutation {
@@ -560,4 +561,8 @@ type Mutation {
   saveFinanceReceiptTemplate(input: SaveFinanceReceiptTemplateInput!): FinanceReceiptTemplate!
   createFinancePaymentAdjustment(input: CreatePaymentAdjustmentInput!): FinancePaymentAdjustment!
   retryFeeOrderRecovery(id: ID!): FeeOrderRecovery!
+  saveRazorpayGatewayConfig(input: SaveRazorpayGatewayConfigInput!): RazorpayGatewayConfig!
+  testRazorpayGatewayConnection: RazorpayConnectionCheck!
+  createRazorpayOrder(input: CreateRazorpayOrderInput!): RazorpayCheckoutOrder!
+  verifyRazorpayPayment(input: VerifyRazorpayPaymentInput!): FinancePayment!
 }

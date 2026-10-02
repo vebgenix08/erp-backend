@@ -1,6 +1,6 @@
 import type { RequestContext } from "@school-erp/api";
 import type { Permission } from "@school-erp/auth";
-import { NotFoundError } from "@school-erp/errors";
+import { BadRequestError, NotFoundError } from "@school-erp/errors";
 import { toPaymentView, toReceiptView } from "../payments.mapper";
 import { paymentPermissions } from "../payments.permissions";
 import type { PaymentDependencies } from "../payments.shared";
@@ -50,10 +50,11 @@ export async function collectPayment(
   deps?: PaymentDependencies,
 ) {
   requirePermission(context, paymentPermissions.collect as Permission);
+  const validated = validateCollectPayment(input);
+  if (validated.method === "ONLINE")
+    throw new BadRequestError("online payments must be completed through Razorpay Checkout");
   return toPaymentView(
-    await (
-      await repository(deps)
-    ).collect(tenantId(context), actorId(context), validateCollectPayment(input)),
+    await (await repository(deps)).collect(tenantId(context), actorId(context), validated),
   );
 }
 export async function getReceipt(

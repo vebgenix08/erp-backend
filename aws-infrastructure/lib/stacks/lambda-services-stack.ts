@@ -60,6 +60,7 @@ export class LambdaServicesStack extends Stack {
   public readonly admissionsGraphqlFunction: lambda.Function;
   public readonly financeGraphqlFunction: lambda.Function;
   public readonly financeReceiptFunction: lambda.Function;
+  public readonly financeRazorpayWebhookFunction: lambda.Function;
   public readonly academicsDocumentFunction: lambda.Function;
   public readonly commsGraphqlFunction: lambda.Function;
   public readonly storageOperationalFunction: lambda.Function;
@@ -354,6 +355,7 @@ export class LambdaServicesStack extends Stack {
         STAGE: props.config.environment,
         SERVICE_NAME: "finance-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
+        RAZORPAY_SECRET_NAME: props.secretNames.razorpay,
         DOCUMENTS_BUCKET_NAME: props.documentsBucketName,
       },
     });
@@ -383,6 +385,36 @@ export class LambdaServicesStack extends Stack {
         DOCUMENTS_BUCKET_NAME: props.documentsBucketName,
       },
     });
+    this.financeRazorpayWebhookFunction = new NodejsFunction(
+      this,
+      "FinanceRazorpayWebhookFunction",
+      {
+        functionName: `finance-service-razorpay-webhook-${props.config.environment}`,
+        description: "Public Razorpay webhook with raw-body signature validation",
+        runtime: lambda.Runtime.NODEJS_24_X,
+        entry: path.resolve(
+          process.cwd(),
+          "..",
+          "apps",
+          "finance-service",
+          "src",
+          "handlers",
+          "razorpay-webhook.ts",
+        ),
+        handler: "handler",
+        depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
+        memorySize: props.config.lambdaMemorySize,
+        timeout: props.config.lambdaTimeout,
+        bundling: { externalModules: ["@aws-sdk/client-secrets-manager"] },
+        environment: {
+          environment: props.config.environment,
+          STAGE: props.config.environment,
+          SERVICE_NAME: "finance-service",
+          MONGODB_SECRET_NAME: props.secretNames.mongodb,
+          RAZORPAY_SECRET_NAME: props.secretNames.razorpay,
+        },
+      },
+    );
     this.academicsDocumentFunction = new NodejsFunction(this, "AcademicsDocumentFunction", {
       functionName: `academics-service-documents-${props.config.environment}`,
       description: "Authenticated certificate and student ID PDF generation",
@@ -458,6 +490,7 @@ export class LambdaServicesStack extends Stack {
       this.commsGraphqlFunction,
       this.storageOperationalFunction,
       this.financeReceiptFunction,
+      this.financeRazorpayWebhookFunction,
       this.academicsDocumentFunction,
     ];
     for (const [index, interactiveFunction] of interactiveFunctions.entries()) {
@@ -531,6 +564,37 @@ export class LambdaServicesStack extends Stack {
       "FinanceReceiptMongoSecretReference",
       props.mongodbSecretArn,
     ).grantRead(this.financeReceiptFunction);
+    secretsmanager.Secret.fromSecretCompleteArn(
+      this,
+      "FinanceRazorpayWebhookMongoSecretReference",
+      props.mongodbSecretArn,
+    ).grantRead(this.financeRazorpayWebhookFunction);
+    const razorpayTenantSecretArn = Stack.of(this).formatArn({
+      service: "secretsmanager",
+      resource: "secret",
+      resourceName: `${props.secretNames.razorpay}/*`,
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+    });
+    this.financeGraphqlFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:PutSecretValue",
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:TagResource",
+        ],
+        resources: [razorpayTenantSecretArn],
+      }),
+    );
+    this.financeGraphqlFunction.addToRolePolicy(
+      new iam.PolicyStatement({ actions: ["secretsmanager:CreateSecret"], resources: ["*"] }),
+    );
+    this.financeRazorpayWebhookFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
+        resources: [razorpayTenantSecretArn],
+      }),
+    );
     secretsmanager.Secret.fromSecretCompleteArn(
       this,
       "AcademicsDocumentMongoSecretReference",
@@ -640,6 +704,10 @@ export class LambdaServicesStack extends Stack {
     });
     new logs.LogRetention(this, "FinanceReceiptLogRetention", {
       logGroupName: `/aws/lambda/${this.financeReceiptFunction.functionName}`,
+      retention: props.config.logRetentionDays,
+    });
+    new logs.LogRetention(this, "FinanceRazorpayWebhookLogRetention", {
+      logGroupName: `/aws/lambda/${this.financeRazorpayWebhookFunction.functionName}`,
       retention: props.config.logRetentionDays,
     });
     new logs.LogRetention(this, "AcademicsDocumentLogRetention", {

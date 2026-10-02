@@ -388,3 +388,17 @@ test("allows cash collection without a transaction reference", async () => {
   assert.equal(collected.method, "CASH");
   assert.equal(collected.reference, undefined);
 });
+
+test("rejects direct online collection outside the verified gateway flow", async () => {
+  const { order, payments } = await repositories();
+  await assert.rejects(
+    () =>
+      collectPayment(
+        { ...input(order.id), method: "ONLINE", reference: "unverified-payment" },
+        context(),
+        { repository: payments },
+      ),
+    /must be completed through Razorpay Checkout/,
+  );
+  assert.equal((await payments.list("tenant_one")).length, 0);
+});

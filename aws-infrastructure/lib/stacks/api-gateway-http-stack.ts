@@ -16,6 +16,7 @@ export interface ApiGatewayHttpStackProps extends StackProps {
   healthFunctions: Record<ServiceName, lambda.IFunction>;
   storageFunction: lambda.IFunction;
   financeReceiptFunction: lambda.IFunction;
+  financeRazorpayWebhookFunction: lambda.IFunction;
   academicsDocumentFunction: lambda.IFunction;
   identitySessionFunction: lambda.IFunction;
   cognitoUserPoolId: string;
@@ -107,6 +108,14 @@ export class ApiGatewayHttpStack extends Stack {
         props.financeReceiptFunction,
       ),
       authorizer,
+    });
+    this.api.addRoutes({
+      path: "/v1/payments/razorpay/webhook/{webhookKey}",
+      methods: [apigatewayv2.HttpMethod.POST],
+      integration: new HttpLambdaIntegration(
+        "FinanceRazorpayWebhookIntegration",
+        props.financeRazorpayWebhookFunction,
+      ),
     });
     this.api.addRoutes({
       path: "/v1/student-documents/{documentId}/pdf",
