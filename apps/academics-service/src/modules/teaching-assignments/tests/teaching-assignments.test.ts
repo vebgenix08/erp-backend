@@ -1,11 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { RequestContext } from "@school-erp/api";
-import {
-  createTeachingAssignment,
-  deactivateTeachingAssignment,
-  listTeachingAssignments,
-} from "../teaching-assignments.service";
+import { createTeachingAssignment, listTeachingAssignments } from "../teaching-assignments.service";
 import { InMemoryTeachingAssignmentRepository } from "../teaching-assignments.repository";
 
 function context(tenantId = "tenant_one"): RequestContext {
@@ -60,30 +56,20 @@ test("creates and lists a tenant-isolated subject-teacher assignment", async () 
     0,
   );
 });
-test("allows only one active in-charge per section and supports deactivation", async () => {
+test("rejects assigning the student class-representative role to staff", async () => {
   const repository = new InMemoryTeachingAssignmentRepository();
-  const first = await createTeachingAssignment(
-    { ...input, role: "SECTION_INCHARGE", subjectId: undefined },
-    context(),
-    { repository },
-  );
   await assert.rejects(
     () =>
       createTeachingAssignment(
         {
           ...input,
-          employeeId: "employee_2",
-          employeeName: "Kiran Rao",
           role: "SECTION_INCHARGE",
           subjectId: undefined,
         },
         context(),
         { repository },
       ),
-    /section already has/,
+    /student class representative.*cannot be assigned to staff/,
   );
-  assert.equal(
-    (await deactivateTeachingAssignment(first.id, context(), { repository })).status,
-    "INACTIVE",
-  );
+  assert.equal((await repository.list("tenant_one", { campusId: "campus_1" })).length, 0);
 });

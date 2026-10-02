@@ -415,6 +415,48 @@ export class LambdaServicesStack extends Stack {
         },
       },
     );
+    const financeRazorpayReconciliationFunction = new NodejsFunction(
+      this,
+      "FinanceRazorpayReconciliationFunction",
+      {
+        functionName: `finance-service-razorpay-reconciliation-${props.config.environment}`,
+        description: "Reconciles stale Razorpay orders after browser or webhook timeouts",
+        runtime: lambda.Runtime.NODEJS_24_X,
+        entry: path.resolve(
+          process.cwd(),
+          "..",
+          "apps",
+          "finance-service",
+          "src",
+          "handlers",
+          "razorpay-reconciliation.ts",
+        ),
+        handler: "handler",
+        depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
+        memorySize: props.config.lambdaMemorySize,
+        timeout: props.config.lambdaTimeout,
+        bundling: { externalModules: ["@aws-sdk/client-secrets-manager"] },
+        environment: {
+          environment: props.config.environment,
+          STAGE: props.config.environment,
+          SERVICE_NAME: "finance-service",
+          MONGODB_SECRET_NAME: props.secretNames.mongodb,
+          RAZORPAY_SECRET_NAME: props.secretNames.razorpay,
+          RAZORPAY_RECONCILIATION_AGE_MINUTES: "10",
+          RAZORPAY_ORDER_EXPIRY_HOURS: "24",
+        },
+      },
+    );
+    new events.Rule(this, "FinanceRazorpayReconciliationSchedule", {
+      ruleName: `finance-razorpay-reconciliation-${props.config.environment}`,
+      description: "Checks stale Razorpay orders every 15 minutes",
+      schedule: events.Schedule.rate(Duration.minutes(15)),
+      targets: [
+        new eventTargets.LambdaFunction(financeRazorpayReconciliationFunction, {
+          retryAttempts: 2,
+        }),
+      ],
+    });
     this.academicsDocumentFunction = new NodejsFunction(this, "AcademicsDocumentFunction", {
       functionName: `academics-service-documents-${props.config.environment}`,
       description: "Authenticated certificate and student ID PDF generation",
@@ -569,6 +611,11 @@ export class LambdaServicesStack extends Stack {
       "FinanceRazorpayWebhookMongoSecretReference",
       props.mongodbSecretArn,
     ).grantRead(this.financeRazorpayWebhookFunction);
+    secretsmanager.Secret.fromSecretCompleteArn(
+      this,
+      "FinanceRazorpayReconciliationMongoSecretReference",
+      props.mongodbSecretArn,
+    ).grantRead(financeRazorpayReconciliationFunction);
     const razorpayTenantSecretArn = Stack.of(this).formatArn({
       service: "secretsmanager",
       resource: "secret",
@@ -590,6 +637,12 @@ export class LambdaServicesStack extends Stack {
       new iam.PolicyStatement({ actions: ["secretsmanager:CreateSecret"], resources: ["*"] }),
     );
     this.financeRazorpayWebhookFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
+        resources: [razorpayTenantSecretArn],
+      }),
+    );
+    financeRazorpayReconciliationFunction.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
         resources: [razorpayTenantSecretArn],
@@ -708,6 +761,10 @@ export class LambdaServicesStack extends Stack {
     });
     new logs.LogRetention(this, "FinanceRazorpayWebhookLogRetention", {
       logGroupName: `/aws/lambda/${this.financeRazorpayWebhookFunction.functionName}`,
+      retention: props.config.logRetentionDays,
+    });
+    new logs.LogRetention(this, "FinanceRazorpayReconciliationLogRetention", {
+      logGroupName: `/aws/lambda/${financeRazorpayReconciliationFunction.functionName}`,
       retention: props.config.logRetentionDays,
     });
     new logs.LogRetention(this, "AcademicsDocumentLogRetention", {

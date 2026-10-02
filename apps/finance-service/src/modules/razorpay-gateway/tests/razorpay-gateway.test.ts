@@ -15,6 +15,7 @@ import {
   createRazorpayOrder,
   processRazorpayWebhook,
   recordRazorpayCheckoutOutcome,
+  reconcileRazorpayOrders,
   saveRazorpayGatewayConfig,
   verifyRazorpayPayment,
   type RazorpayGatewayDependencies,
@@ -92,6 +93,7 @@ async function fixture() {
   const credentials = new InMemoryRazorpayCredentialStore();
   const payments = new InMemoryPaymentRepository(feeOrders);
   let createCalls = 0;
+  let orderPayments: Awaited<ReturnType<RazorpayApi["fetchOrderPayments"]>> = [];
   const client: RazorpayApi = {
     async createOrder(input) {
       createCalls += 1;
@@ -113,6 +115,9 @@ async function fixture() {
         created_at: 1,
       };
     },
+    async fetchOrderPayments() {
+      return orderPayments;
+    },
     async testConnection() {},
   };
   const deps: RazorpayGatewayDependencies = {
@@ -132,7 +137,16 @@ async function fixture() {
     context(),
     deps,
   );
-  return { deps, repository, payments, feeOrder, getCreateCalls: () => createCalls };
+  return {
+    deps,
+    repository,
+    payments,
+    feeOrder,
+    getCreateCalls: () => createCalls,
+    setOrderPayments: (value: typeof orderPayments) => {
+      orderPayments = value;
+    },
+  };
 }
 
 function orderInput(feeOrderId: string) {
@@ -307,4 +321,59 @@ test("stores checkout cancellation idempotently without changing finance records
     (item) => item.status === "CANCELLED",
   );
   assert.equal(cancellations.length, 1);
+});
+
+test("reconciles a captured payment when checkout and webhook responses were lost", async () => {
+  const state = await fixture();
+  const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
+  state.setOrderPayments([
+    {
+      id: "payment_reconciled_1",
+      order_id: order.gatewayOrderId,
+      amount: 50_000,
+      currency: "INR",
+      status: "captured",
+      captured: true,
+      created_at: 2,
+      method: "upi",
+    },
+  ]);
+  const result = await reconcileRazorpayOrders(
+    { tenantId: "tenant_one", staleAfterMinutes: 2, now: new Date(Date.now() + 3 * 60_000) },
+    state.deps,
+  );
+  assert.equal(result.captured, 1);
+  assert.equal((await state.payments.list("tenant_one")).length, 1);
+  assert.equal(
+    (await state.repository.getOrderByGatewayId("tenant_one", order.gatewayOrderId))?.status,
+    "PAID",
+  );
+});
+
+test("reconciles a failed payment without creating a finance receipt", async () => {
+  const state = await fixture();
+  const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
+  state.setOrderPayments([
+    {
+      id: "payment_reconciled_failed_1",
+      order_id: order.gatewayOrderId,
+      amount: 50_000,
+      currency: "INR",
+      status: "failed",
+      captured: false,
+      created_at: 2,
+      method: "card",
+      error_reason: "payment_failed",
+    },
+  ]);
+  const result = await reconcileRazorpayOrders(
+    { tenantId: "tenant_one", staleAfterMinutes: 2, now: new Date(Date.now() + 3 * 60_000) },
+    state.deps,
+  );
+  assert.equal(result.failed, 1);
+  assert.equal((await state.payments.list("tenant_one")).length, 0);
+  assert.equal(
+    (await state.repository.getOrderByGatewayId("tenant_one", order.gatewayOrderId))?.status,
+    "FAILED",
+  );
 });

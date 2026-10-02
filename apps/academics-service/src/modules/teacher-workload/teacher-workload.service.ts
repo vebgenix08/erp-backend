@@ -700,7 +700,11 @@ export function calculateTeacherWorkload(
   }
 
   const responsibilities = input.responsibilities
-    .filter((item) => isEffective(item, input.weekStartDate, weekEnd))
+    .filter(
+      (item) =>
+        item.responsibilityType !== "SECTION_INCHARGE" &&
+        isEffective(item, input.weekStartDate, weekEnd),
+    )
     .map((item) => {
       const program = input.programs.find((record) => record.id === item.programId);
       const academicClass = input.classes.find((record) => record.id === item.academicLevelId);

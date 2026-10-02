@@ -30,6 +30,7 @@ interface AttemptDocument extends RazorpayPaymentAttemptRecord {
 export interface RazorpayGatewayRepository {
   getConfig(tenantId: string): Promise<RazorpayGatewayConfigRecord | null>;
   getConfigByWebhookKey(webhookKey: string): Promise<RazorpayGatewayConfigRecord | null>;
+  listEnabledConfigs(): Promise<RazorpayGatewayConfigRecord[]>;
   saveConfig(record: RazorpayGatewayConfigRecord): Promise<RazorpayGatewayConfigRecord>;
   createOrder(record: RazorpayGatewayOrderRecord): Promise<RazorpayGatewayOrderRecord>;
   getOrderByIdempotencyKey(
@@ -46,6 +47,12 @@ export interface RazorpayGatewayRepository {
     gatewayPaymentId: string,
     financePaymentId: string,
   ): Promise<RazorpayGatewayOrderRecord>;
+  markOrderFailed(tenantId: string, gatewayOrderId: string): Promise<RazorpayGatewayOrderRecord>;
+  listStaleOrders(
+    tenantId: string,
+    createdBefore: Date,
+    limit: number,
+  ): Promise<RazorpayGatewayOrderRecord[]>;
   appendAudit(record: RazorpayAuditRecord): Promise<void>;
   claimWebhookEvent(tenantId: string, eventId: string, eventType: string): Promise<boolean>;
   recordAttempt(record: RazorpayPaymentAttemptRecord): Promise<RazorpayPaymentAttemptRecord>;
@@ -83,6 +90,9 @@ export class InMemoryRazorpayGatewayRepository implements RazorpayGatewayReposit
   async getConfigByWebhookKey(webhookKey: string) {
     const value = [...this.configs.values()].find((item) => item.webhookKey === webhookKey);
     return value ? cloneConfig(value) : null;
+  }
+  async listEnabledConfigs() {
+    return [...this.configs.values()].filter((item) => item.enabled).map(cloneConfig);
   }
   async saveConfig(record: RazorpayGatewayConfigRecord) {
     this.configs.set(record.tenantId, cloneConfig(record));
@@ -123,6 +133,25 @@ export class InMemoryRazorpayGatewayRepository implements RazorpayGatewayReposit
     };
     this.orders.set(record.id, updated);
     return cloneOrder(updated);
+  }
+  async markOrderFailed(tenantId: string, gatewayOrderId: string) {
+    const record = await this.getOrderByGatewayId(tenantId, gatewayOrderId);
+    if (!record) throw new ConflictError("Razorpay order was not found");
+    const updated = { ...record, status: "FAILED" as const, updatedAt: new Date() };
+    this.orders.set(record.id, updated);
+    return cloneOrder(updated);
+  }
+  async listStaleOrders(tenantId: string, createdBefore: Date, limit: number) {
+    return [...this.orders.values()]
+      .filter(
+        (item) =>
+          item.tenantId === tenantId &&
+          item.status === "CREATED" &&
+          item.createdAt.getTime() <= createdBefore.getTime(),
+      )
+      .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime())
+      .slice(0, limit)
+      .map(cloneOrder);
   }
   async appendAudit(record: RazorpayAuditRecord) {
     this.audits.push({ ...record, metadata: { ...record.metadata } });
@@ -169,6 +198,7 @@ class MongoRazorpayGatewayRepository implements RazorpayGatewayRepository {
       orders.createIndex({ tenantId: 1, idempotencyKey: 1 }, { unique: true }),
       orders.createIndex({ tenantId: 1, gatewayOrderId: 1 }, { unique: true }),
       orders.createIndex({ tenantId: 1, createdAt: -1 }),
+      orders.createIndex({ tenantId: 1, status: 1, createdAt: 1 }),
       audits.createIndex({ tenantId: 1, occurredAt: -1 }),
       webhooks.createIndex({ tenantId: 1, eventId: 1 }, { unique: true }),
       attempts.createIndex({ tenantId: 1, dedupeKey: 1 }, { unique: true }),
@@ -193,6 +223,10 @@ class MongoRazorpayGatewayRepository implements RazorpayGatewayRepository {
     const { configs } = await this.collections();
     const value = await configs.findOne({ webhookKey });
     return value ? cloneConfig(value) : null;
+  }
+  async listEnabledConfigs() {
+    const { configs } = await this.collections();
+    return (await configs.find({ enabled: true }).toArray()).map(cloneConfig);
   }
   async saveConfig(record: RazorpayGatewayConfigRecord) {
     const { configs } = await this.collections();
@@ -240,6 +274,26 @@ class MongoRazorpayGatewayRepository implements RazorpayGatewayRepository {
     const record = await this.getOrderByGatewayId(tenantId, gatewayOrderId);
     if (!record) throw new ConflictError("Razorpay order was not found");
     return record;
+  }
+  async markOrderFailed(tenantId: string, gatewayOrderId: string) {
+    const { orders } = await this.collections();
+    await orders.updateOne(
+      { tenantId, gatewayOrderId, status: "CREATED" },
+      { $set: { status: "FAILED", updatedAt: new Date() } },
+    );
+    const record = await this.getOrderByGatewayId(tenantId, gatewayOrderId);
+    if (!record) throw new ConflictError("Razorpay order was not found");
+    return record;
+  }
+  async listStaleOrders(tenantId: string, createdBefore: Date, limit: number) {
+    const { orders } = await this.collections();
+    return (
+      await orders
+        .find({ tenantId, status: "CREATED", createdAt: { $lte: createdBefore } })
+        .sort({ createdAt: 1 })
+        .limit(limit)
+        .toArray()
+    ).map(cloneOrder);
   }
   async appendAudit(record: RazorpayAuditRecord) {
     const { audits } = await this.collections();

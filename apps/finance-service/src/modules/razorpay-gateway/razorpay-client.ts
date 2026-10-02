@@ -18,6 +18,12 @@ export interface RazorpayPaymentResponse {
   status: string;
   captured: boolean;
   created_at: number;
+  method?: string;
+  error_code?: string;
+  error_description?: string;
+  error_source?: string;
+  error_step?: string;
+  error_reason?: string;
 }
 
 export interface RazorpayApi {
@@ -28,6 +34,7 @@ export interface RazorpayApi {
     notes: Record<string, string>;
   }): Promise<RazorpayOrderResponse>;
   fetchPayment(paymentId: string): Promise<RazorpayPaymentResponse>;
+  fetchOrderPayments(orderId: string): Promise<RazorpayPaymentResponse[]>;
   testConnection(): Promise<void>;
 }
 
@@ -65,6 +72,13 @@ export class RazorpayHttpClient implements RazorpayApi {
 
   fetchPayment(paymentId: string) {
     return this.request<RazorpayPaymentResponse>(`/payments/${encodeURIComponent(paymentId)}`);
+  }
+
+  async fetchOrderPayments(orderId: string) {
+    const response = await this.request<{ items?: RazorpayPaymentResponse[] }>(
+      `/orders/${encodeURIComponent(orderId)}/payments`,
+    );
+    return response.items ?? [];
   }
 
   async testConnection() {

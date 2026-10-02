@@ -80,7 +80,12 @@ export interface VerifyRazorpayPaymentInput {
 }
 
 export type RazorpayPaymentAttemptStatus = "ORDER_CREATED" | "FAILED" | "CANCELLED" | "CAPTURED";
-export type RazorpayPaymentAttemptSource = "ORDER" | "CHECKOUT" | "VERIFICATION" | "WEBHOOK";
+export type RazorpayPaymentAttemptSource =
+  | "ORDER"
+  | "CHECKOUT"
+  | "VERIFICATION"
+  | "WEBHOOK"
+  | "RECONCILIATION";
 
 export interface RecordRazorpayCheckoutOutcomeInput {
   gatewayOrderId: string;

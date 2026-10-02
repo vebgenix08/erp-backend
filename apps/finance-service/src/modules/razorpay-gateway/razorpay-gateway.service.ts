@@ -172,11 +172,13 @@ export async function listRazorpayPaymentAttempts(
   deps?: RazorpayGatewayDependencies,
 ) {
   requirePermission(context, razorpayGatewayPermissions.manage as Permission);
+  const tenant = tenantId(context);
+  await reconcileRazorpayOrders({ tenantId: tenant, limit: 20 }, deps).catch(() => undefined);
   const limit =
     typeof requestedLimit === "number" && Number.isInteger(requestedLimit)
       ? Math.min(Math.max(requestedLimit, 1), 100)
       : 50;
-  return (await (await repository(deps)).listAttempts(tenantId(context), limit)).map(attemptView);
+  return (await (await repository(deps)).listAttempts(tenant, limit)).map(attemptView);
 }
 
 export async function saveRazorpayGatewayConfig(
@@ -349,6 +351,130 @@ async function settleOrder(
   });
   await repo.markOrderPaid(order.tenantId, order.gatewayOrderId, gatewayPaymentId, payment.id);
   return toPaymentView(payment);
+}
+
+export interface ReconcileRazorpayOrdersInput {
+  tenantId?: string;
+  staleAfterMinutes?: number;
+  expireAfterHours?: number;
+  limit?: number;
+  now?: Date;
+}
+
+export async function reconcileRazorpayOrders(
+  input: ReconcileRazorpayOrdersInput = {},
+  deps?: RazorpayGatewayDependencies,
+) {
+  const repo = await repository(deps);
+  const configs = input.tenantId
+    ? [await repo.getConfig(input.tenantId)].filter((item): item is RazorpayGatewayConfigRecord =>
+        Boolean(item?.enabled),
+      )
+    : await repo.listEnabledConfigs();
+  const staleAfterMinutes = Math.max(2, input.staleAfterMinutes ?? 10);
+  const expireAfterHours = Math.max(1, input.expireAfterHours ?? 24);
+  const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
+  const now = input.now ?? new Date();
+  const createdBefore = new Date(now.getTime() - staleAfterMinutes * 60_000);
+  const expireBefore = new Date(now.getTime() - expireAfterHours * 3_600_000);
+  const summary = { checked: 0, captured: 0, failed: 0, expired: 0, unresolved: 0, errors: 0 };
+
+  for (const config of configs) {
+    const credentials = await credentialStore(deps).get(config.tenantId);
+    if (!credentials) continue;
+    const gateway = api(credentials, deps);
+    const staleOrders = await repo.listStaleOrders(config.tenantId, createdBefore, limit);
+    for (const order of staleOrders) {
+      summary.checked += 1;
+      try {
+        const gatewayPayments = (await gateway.fetchOrderPayments(order.gatewayOrderId)).sort(
+          (left, right) => right.created_at - left.created_at,
+        );
+        const captured = gatewayPayments.find(
+          (payment) =>
+            payment.order_id === order.gatewayOrderId &&
+            payment.amount === order.amountMinor &&
+            payment.currency === "INR" &&
+            payment.status === "captured" &&
+            payment.captured,
+        );
+        if (captured) {
+          await settleOrder(
+            order,
+            captured.id,
+            "razorpay-reconciliation",
+            repo,
+            await payments(deps),
+          );
+          await recordAttempt(repo, order, {
+            dedupeKey: `reconciliation:${captured.id}:captured`,
+            status: "CAPTURED",
+            source: "RECONCILIATION",
+            actorId: "razorpay-reconciliation",
+            gatewayPaymentId: captured.id,
+            ...(captured.method ? { paymentMethod: captured.method } : {}),
+          });
+          summary.captured += 1;
+          continue;
+        }
+        const failed = gatewayPayments.find(
+          (payment) =>
+            payment.order_id === order.gatewayOrderId &&
+            payment.amount === order.amountMinor &&
+            payment.currency === "INR" &&
+            payment.status === "failed",
+        );
+        if (failed) {
+          await recordAttempt(repo, order, {
+            dedupeKey: `reconciliation:${failed.id}:failed`,
+            status: "FAILED",
+            source: "RECONCILIATION",
+            actorId: "razorpay-reconciliation",
+            gatewayPaymentId: failed.id,
+            ...(failed.method ? { paymentMethod: failed.method } : {}),
+            ...(failed.error_code ? { errorCode: failed.error_code } : {}),
+            ...(failed.error_description ? { errorDescription: failed.error_description } : {}),
+            ...(failed.error_source ? { errorSource: failed.error_source } : {}),
+            ...(failed.error_step ? { errorStep: failed.error_step } : {}),
+            ...(failed.error_reason ? { errorReason: failed.error_reason } : {}),
+          });
+          await repo.markOrderFailed(order.tenantId, order.gatewayOrderId);
+          summary.failed += 1;
+          continue;
+        }
+        if (order.createdAt <= expireBefore) {
+          await recordAttempt(repo, order, {
+            dedupeKey: `reconciliation:${order.gatewayOrderId}:expired`,
+            status: "CANCELLED",
+            source: "RECONCILIATION",
+            actorId: "razorpay-reconciliation",
+            errorCode: "ORDER_EXPIRED",
+            errorDescription: "No gateway payment was created before the checkout window expired",
+            errorReason: "stale_without_payment",
+          });
+          await repo.markOrderFailed(order.tenantId, order.gatewayOrderId);
+          summary.expired += 1;
+          continue;
+        }
+        summary.unresolved += 1;
+      } catch (error) {
+        summary.errors += 1;
+        await audit(
+          repo,
+          order.tenantId,
+          "razorpay-reconciliation",
+          "RAZORPAY_RECONCILIATION_FAILED",
+          "FAILURE",
+          {
+            gatewayOrderId: order.gatewayOrderId,
+            reason: error instanceof Error ? error.message.slice(0, 250) : "unknown error",
+          },
+          order.id,
+        ).catch(() => undefined);
+      }
+    }
+  }
+  return summary;
 }
 
 export async function verifyRazorpayPayment(

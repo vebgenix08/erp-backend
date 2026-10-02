@@ -479,6 +479,7 @@ enum RazorpayPaymentAttemptSource {
   CHECKOUT
   VERIFICATION
   WEBHOOK
+  RECONCILIATION
 }
 type RazorpayPaymentAttempt {
   id: ID!

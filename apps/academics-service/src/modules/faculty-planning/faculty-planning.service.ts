@@ -387,7 +387,14 @@ export async function addAcademicResponsibility(
   const input = object(value),
     type = text(input, "responsibilityType"),
     sectionId = optionalText(input, "sectionId");
-  if (["CLASS_TEACHER", "SECTION_INCHARGE"].includes(type) && !sectionId)
+  if (type === "SECTION_INCHARGE")
+    throw new ValidationError([
+      {
+        field: "responsibilityType",
+        message: "Use the enrolled-student class representative assignment instead",
+      },
+    ]);
+  if (type === "CLASS_TEACHER" && !sectionId)
     throw new ValidationError([
       { field: "sectionId", message: "sectionId is required for this responsibility" },
     ]);
