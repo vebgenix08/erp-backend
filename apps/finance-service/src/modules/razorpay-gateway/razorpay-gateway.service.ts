@@ -16,6 +16,8 @@ import type {
   RazorpayGatewayConfigRecord,
   RazorpayGatewayConfigView,
   RazorpayGatewayOrderRecord,
+  RazorpayPaymentAttemptRecord,
+  RazorpayPaymentAttemptView,
 } from "./razorpay-gateway.model";
 import { razorpayGatewayPermissions } from "./razorpay-gateway.permissions";
 import {
@@ -26,6 +28,7 @@ import {
   validateCreateRazorpayOrder,
   validateRazorpayConfig,
   validateRazorpayVerification,
+  validateRazorpayCheckoutOutcome,
 } from "./razorpay-gateway.validator";
 
 export interface RazorpayGatewayDependencies {
@@ -96,6 +99,44 @@ function orderView(record: RazorpayGatewayOrderRecord): RazorpayCheckoutOrderVie
   };
 }
 
+function attemptView(record: RazorpayPaymentAttemptRecord): RazorpayPaymentAttemptView {
+  const { tenantId: _tenantId, dedupeKey: _dedupeKey, occurredAt, ...view } = record;
+  return { ...view, occurredAt: occurredAt.toISOString() };
+}
+
+async function recordAttempt(
+  repo: RazorpayGatewayRepository,
+  order: RazorpayGatewayOrderRecord,
+  values: Pick<RazorpayPaymentAttemptRecord, "dedupeKey" | "status" | "source" | "actorId"> &
+    Partial<
+      Pick<
+        RazorpayPaymentAttemptRecord,
+        | "gatewayPaymentId"
+        | "paymentMethod"
+        | "errorCode"
+        | "errorDescription"
+        | "errorSource"
+        | "errorStep"
+        | "errorReason"
+      >
+    >,
+) {
+  return repo.recordAttempt({
+    id: `razorpay_attempt_${crypto.randomUUID()}`,
+    tenantId: order.tenantId,
+    internalOrderId: order.id,
+    gatewayOrderId: order.gatewayOrderId,
+    studentId: order.studentId,
+    studentName: order.studentName,
+    campusId: order.campusId,
+    academicYearId: order.academicYearId,
+    amountMinor: order.amountMinor,
+    currency: order.currency,
+    occurredAt: new Date(),
+    ...values,
+  });
+}
+
 async function audit(
   repo: RazorpayGatewayRepository,
   tenant: string,
@@ -123,6 +164,19 @@ export async function getRazorpayGatewayConfig(
 ) {
   requirePermission(context, razorpayGatewayPermissions.manage as Permission);
   return configView(await (await repository(deps)).getConfig(tenantId(context)));
+}
+
+export async function listRazorpayPaymentAttempts(
+  requestedLimit: unknown,
+  context: RequestContext,
+  deps?: RazorpayGatewayDependencies,
+) {
+  requirePermission(context, razorpayGatewayPermissions.manage as Permission);
+  const limit =
+    typeof requestedLimit === "number" && Number.isInteger(requestedLimit)
+      ? Math.min(Math.max(requestedLimit, 1), 100)
+      : 50;
+  return (await (await repository(deps)).listAttempts(tenantId(context), limit)).map(attemptView);
 }
 
 export async function saveRazorpayGatewayConfig(
@@ -205,7 +259,15 @@ export async function createRazorpayOrder(
   const validated = validateCreateRazorpayOrder(input);
   const repo = await repository(deps);
   const existing = await repo.getOrderByIdempotencyKey(tenant, validated.idempotencyKey);
-  if (existing) return orderView(existing);
+  if (existing) {
+    await recordAttempt(repo, existing, {
+      dedupeKey: `order:${existing.gatewayOrderId}`,
+      status: "ORDER_CREATED",
+      source: "ORDER",
+      actorId: actor,
+    });
+    return orderView(existing);
+  }
   const config = await repo.getConfig(tenant);
   if (!config?.enabled)
     throw new ConflictError("online payments are disabled for this institution");
@@ -244,6 +306,12 @@ export async function createRazorpayOrder(
     createdAt: now,
     updatedAt: now,
     ...(validated.note ? { note: validated.note } : {}),
+  });
+  await recordAttempt(repo, record, {
+    dedupeKey: `order:${record.gatewayOrderId}`,
+    status: "ORDER_CREATED",
+    source: "ORDER",
+    actorId: actor,
   });
   await audit(
     repo,
@@ -324,6 +392,13 @@ export async function verifyRazorpayPayment(
     repo,
     await payments(deps),
   );
+  await recordAttempt(repo, order, {
+    dedupeKey: `verification:${validated.gatewayPaymentId}`,
+    status: "CAPTURED",
+    source: "VERIFICATION",
+    actorId: actor,
+    gatewayPaymentId: validated.gatewayPaymentId,
+  });
   await audit(
     repo,
     tenant,
@@ -338,6 +413,46 @@ export async function verifyRazorpayPayment(
   return payment;
 }
 
+export async function recordRazorpayCheckoutOutcome(
+  input: unknown,
+  context: RequestContext,
+  deps?: RazorpayGatewayDependencies,
+) {
+  requirePermission(context, razorpayGatewayPermissions.pay as Permission);
+  const tenant = tenantId(context);
+  const actor = actorId(context);
+  const validated = validateRazorpayCheckoutOutcome(input);
+  const repo = await repository(deps);
+  const order = await repo.getOrderByGatewayId(tenant, validated.gatewayOrderId);
+  if (!order) throw new NotFoundError("Razorpay order was not found");
+  const result = await recordAttempt(repo, order, {
+    dedupeKey: `checkout:${validated.clientAttemptId}`,
+    status: validated.status,
+    source: "CHECKOUT",
+    actorId: actor,
+    ...(validated.gatewayPaymentId ? { gatewayPaymentId: validated.gatewayPaymentId } : {}),
+    ...(validated.paymentMethod ? { paymentMethod: validated.paymentMethod } : {}),
+    ...(validated.errorCode ? { errorCode: validated.errorCode } : {}),
+    ...(validated.errorDescription ? { errorDescription: validated.errorDescription } : {}),
+    ...(validated.errorSource ? { errorSource: validated.errorSource } : {}),
+    ...(validated.errorStep ? { errorStep: validated.errorStep } : {}),
+    ...(validated.errorReason ? { errorReason: validated.errorReason } : {}),
+  });
+  await audit(
+    repo,
+    tenant,
+    actor,
+    `RAZORPAY_CHECKOUT_${validated.status}`,
+    "FAILURE",
+    {
+      gatewayOrderId: order.gatewayOrderId,
+      ...(validated.errorCode ? { errorCode: validated.errorCode } : {}),
+    },
+    order.id,
+  );
+  return attemptView(result);
+}
+
 interface RazorpayWebhookPayload {
   event?: string;
   payload?: {
@@ -349,6 +464,12 @@ interface RazorpayWebhookPayload {
         currency?: string;
         status?: string;
         captured?: boolean;
+        method?: string;
+        error_code?: string;
+        error_description?: string;
+        error_source?: string;
+        error_step?: string;
+        error_reason?: string;
       };
     };
   };
@@ -386,9 +507,17 @@ export async function processRazorpayWebhook(
         entity.captured !== true
       )
         throw new ConflictError("webhook payment does not match the stored order");
+      await settleOrder(order, entity.id, "razorpay-webhook", repo, await payments(deps));
+      await recordAttempt(repo, order, {
+        dedupeKey: `webhook:${eventId}`,
+        status: "CAPTURED",
+        source: "WEBHOOK",
+        actorId: "razorpay-webhook",
+        gatewayPaymentId: entity.id,
+        ...(entity.method ? { paymentMethod: entity.method } : {}),
+      });
       if (!(await repo.claimWebhookEvent(config.tenantId, eventId, eventType)))
         return { accepted: true, duplicate: true };
-      await settleOrder(order, entity.id, "razorpay-webhook", repo, await payments(deps));
       await audit(
         repo,
         config.tenantId,
@@ -396,6 +525,46 @@ export async function processRazorpayWebhook(
         "RAZORPAY_WEBHOOK_CAPTURED",
         "SUCCESS",
         { eventId, amountMinor: order.amountMinor },
+        order.id,
+      );
+      return { accepted: true, duplicate: false };
+    }
+  }
+  if (eventType === "payment.failed" && entity?.id && entity.order_id) {
+    const order = await repo.getOrderByGatewayId(config.tenantId, entity.order_id);
+    if (order) {
+      if (
+        entity.amount !== order.amountMinor ||
+        entity.currency !== "INR" ||
+        entity.status !== "failed"
+      )
+        throw new ConflictError("webhook payment does not match the stored order");
+      await recordAttempt(repo, order, {
+        dedupeKey: `webhook:${eventId}`,
+        status: "FAILED",
+        source: "WEBHOOK",
+        actorId: "razorpay-webhook",
+        gatewayPaymentId: entity.id,
+        ...(entity.method ? { paymentMethod: entity.method } : {}),
+        ...(entity.error_code ? { errorCode: entity.error_code } : {}),
+        ...(entity.error_description ? { errorDescription: entity.error_description } : {}),
+        ...(entity.error_source ? { errorSource: entity.error_source } : {}),
+        ...(entity.error_step ? { errorStep: entity.error_step } : {}),
+        ...(entity.error_reason ? { errorReason: entity.error_reason } : {}),
+      });
+      if (!(await repo.claimWebhookEvent(config.tenantId, eventId, eventType)))
+        return { accepted: true, duplicate: true };
+      await audit(
+        repo,
+        config.tenantId,
+        "razorpay-webhook",
+        "RAZORPAY_WEBHOOK_FAILED",
+        "FAILURE",
+        {
+          eventId,
+          amountMinor: order.amountMinor,
+          ...(entity.error_code ? { errorCode: entity.error_code } : {}),
+        },
         order.id,
       );
       return { accepted: true, duplicate: false };

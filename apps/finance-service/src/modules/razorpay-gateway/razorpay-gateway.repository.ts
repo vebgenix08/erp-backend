@@ -4,6 +4,7 @@ import type {
   RazorpayAuditRecord,
   RazorpayGatewayConfigRecord,
   RazorpayGatewayOrderRecord,
+  RazorpayPaymentAttemptRecord,
 } from "./razorpay-gateway.model";
 
 interface ConfigDocument extends RazorpayGatewayConfigRecord {
@@ -21,6 +22,9 @@ interface WebhookDocument {
   eventId: string;
   eventType: string;
   receivedAt: Date;
+}
+interface AttemptDocument extends RazorpayPaymentAttemptRecord {
+  _id: string;
 }
 
 export interface RazorpayGatewayRepository {
@@ -44,6 +48,8 @@ export interface RazorpayGatewayRepository {
   ): Promise<RazorpayGatewayOrderRecord>;
   appendAudit(record: RazorpayAuditRecord): Promise<void>;
   claimWebhookEvent(tenantId: string, eventId: string, eventType: string): Promise<boolean>;
+  recordAttempt(record: RazorpayPaymentAttemptRecord): Promise<RazorpayPaymentAttemptRecord>;
+  listAttempts(tenantId: string, limit: number): Promise<RazorpayPaymentAttemptRecord[]>;
 }
 
 function cloneConfig(value: RazorpayGatewayConfigRecord) {
@@ -67,6 +73,7 @@ export class InMemoryRazorpayGatewayRepository implements RazorpayGatewayReposit
   private readonly configs = new Map<string, RazorpayGatewayConfigRecord>();
   private readonly orders = new Map<string, RazorpayGatewayOrderRecord>();
   private readonly webhookEvents = new Set<string>();
+  private readonly attempts = new Map<string, RazorpayPaymentAttemptRecord>();
   readonly audits: RazorpayAuditRecord[] = [];
 
   async getConfig(tenantId: string) {
@@ -126,6 +133,20 @@ export class InMemoryRazorpayGatewayRepository implements RazorpayGatewayReposit
     this.webhookEvents.add(key);
     return true;
   }
+  async recordAttempt(record: RazorpayPaymentAttemptRecord) {
+    const key = `${record.tenantId}:${record.dedupeKey}`;
+    const existing = this.attempts.get(key);
+    if (existing) return { ...existing, occurredAt: new Date(existing.occurredAt) };
+    this.attempts.set(key, { ...record, occurredAt: new Date(record.occurredAt) });
+    return { ...record, occurredAt: new Date(record.occurredAt) };
+  }
+  async listAttempts(tenantId: string, limit: number) {
+    return [...this.attempts.values()]
+      .filter((item) => item.tenantId === tenantId)
+      .sort((left, right) => right.occurredAt.getTime() - left.occurredAt.getTime())
+      .slice(0, limit)
+      .map((item) => ({ ...item, occurredAt: new Date(item.occurredAt) }));
+  }
 }
 
 class MongoRazorpayGatewayRepository implements RazorpayGatewayRepository {
@@ -139,8 +160,9 @@ class MongoRazorpayGatewayRepository implements RazorpayGatewayRepository {
       getCollection<OrderDocument>("finance_razorpay_orders", this.env),
       getCollection<AuditDocument>("finance_razorpay_audit", this.env),
       getCollection<WebhookDocument>("finance_razorpay_webhooks", this.env),
+      getCollection<AttemptDocument>("finance_razorpay_attempts", this.env),
     ]);
-    const [configs, orders, audits, webhooks] = collections;
+    const [configs, orders, audits, webhooks, attempts] = collections;
     await Promise.all([
       configs.createIndex({ tenantId: 1 }, { unique: true }),
       configs.createIndex({ webhookKey: 1 }, { unique: true }),
@@ -149,8 +171,12 @@ class MongoRazorpayGatewayRepository implements RazorpayGatewayRepository {
       orders.createIndex({ tenantId: 1, createdAt: -1 }),
       audits.createIndex({ tenantId: 1, occurredAt: -1 }),
       webhooks.createIndex({ tenantId: 1, eventId: 1 }, { unique: true }),
+      attempts.createIndex({ tenantId: 1, dedupeKey: 1 }, { unique: true }),
+      attempts.createIndex({ tenantId: 1, occurredAt: -1 }),
+      attempts.createIndex({ tenantId: 1, gatewayOrderId: 1 }),
+      attempts.createIndex({ tenantId: 1, gatewayPaymentId: 1 }, { sparse: true }),
     ]);
-    return { configs, orders, audits, webhooks };
+    return { configs, orders, audits, webhooks, attempts };
   }
 
   private collections() {
@@ -234,6 +260,27 @@ class MongoRazorpayGatewayRepository implements RazorpayGatewayRepository {
       if ((error as { code?: number }).code === 11000) return false;
       throw error;
     }
+  }
+  async recordAttempt(record: RazorpayPaymentAttemptRecord) {
+    const { attempts } = await this.collections();
+    try {
+      await attempts.insertOne({ ...record, _id: record.id });
+      return { ...record, occurredAt: new Date(record.occurredAt) };
+    } catch (error) {
+      if ((error as { code?: number }).code !== 11000) throw error;
+      const existing = await attempts.findOne({
+        tenantId: record.tenantId,
+        dedupeKey: record.dedupeKey,
+      });
+      if (!existing) throw error;
+      return { ...existing, occurredAt: new Date(existing.occurredAt) };
+    }
+  }
+  async listAttempts(tenantId: string, limit: number) {
+    const { attempts } = await this.collections();
+    return (await attempts.find({ tenantId }).sort({ occurredAt: -1 }).limit(limit).toArray()).map(
+      (item) => ({ ...item, occurredAt: new Date(item.occurredAt) }),
+    );
   }
 }
 

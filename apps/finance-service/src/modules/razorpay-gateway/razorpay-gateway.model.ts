@@ -79,6 +79,52 @@ export interface VerifyRazorpayPaymentInput {
   signature: string;
 }
 
+export type RazorpayPaymentAttemptStatus = "ORDER_CREATED" | "FAILED" | "CANCELLED" | "CAPTURED";
+export type RazorpayPaymentAttemptSource = "ORDER" | "CHECKOUT" | "VERIFICATION" | "WEBHOOK";
+
+export interface RecordRazorpayCheckoutOutcomeInput {
+  gatewayOrderId: string;
+  clientAttemptId: string;
+  status: "FAILED" | "CANCELLED";
+  gatewayPaymentId?: string;
+  paymentMethod?: string;
+  errorCode?: string;
+  errorDescription?: string;
+  errorSource?: string;
+  errorStep?: string;
+  errorReason?: string;
+}
+
+export interface RazorpayPaymentAttemptRecord {
+  id: string;
+  tenantId: string;
+  dedupeKey: string;
+  internalOrderId: string;
+  gatewayOrderId: string;
+  gatewayPaymentId?: string;
+  studentId: string;
+  studentName: string;
+  campusId: string;
+  academicYearId: string;
+  amountMinor: number;
+  currency: "INR";
+  status: RazorpayPaymentAttemptStatus;
+  source: RazorpayPaymentAttemptSource;
+  paymentMethod?: string;
+  errorCode?: string;
+  errorDescription?: string;
+  errorSource?: string;
+  errorStep?: string;
+  errorReason?: string;
+  actorId: string;
+  occurredAt: Date;
+}
+
+export interface RazorpayPaymentAttemptView
+  extends Omit<RazorpayPaymentAttemptRecord, "tenantId" | "dedupeKey" | "occurredAt"> {
+  occurredAt: string;
+}
+
 export interface RazorpayAuditRecord {
   id: string;
   tenantId: string;

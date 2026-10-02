@@ -14,6 +14,7 @@ import { InMemoryRazorpayGatewayRepository } from "../razorpay-gateway.repositor
 import {
   createRazorpayOrder,
   processRazorpayWebhook,
+  recordRazorpayCheckoutOutcome,
   saveRazorpayGatewayConfig,
   verifyRazorpayPayment,
   type RazorpayGatewayDependencies,
@@ -230,4 +231,80 @@ test("deduplicates a valid payment.captured webhook", async () => {
   assert.deepEqual(first, { accepted: true, duplicate: false });
   assert.deepEqual(second, { accepted: true, duplicate: true });
   assert.equal((await state.payments.list("tenant_one")).length, 1);
+  assert.equal(
+    (await state.repository.listAttempts("tenant_one", 50)).filter(
+      (item) => item.status === "CAPTURED",
+    ).length,
+    1,
+  );
+});
+
+test("stores a failed webhook once without creating a receipt", async () => {
+  const state = await fixture();
+  const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
+  const config = await state.repository.getConfig("tenant_one");
+  assert.ok(config);
+  const body = JSON.stringify({
+    event: "payment.failed",
+    payload: {
+      payment: {
+        entity: {
+          id: "payment_failed_1",
+          order_id: order.gatewayOrderId,
+          amount: 50_000,
+          currency: "INR",
+          status: "failed",
+          captured: false,
+          method: "upi",
+          error_code: "BAD_REQUEST_ERROR",
+          error_description: "Payment was declined",
+          error_source: "bank",
+          error_step: "payment_authorization",
+          error_reason: "payment_failed",
+        },
+      },
+    },
+  });
+  const signature = createHmac("sha256", webhookSecret).update(body).digest("hex");
+  const first = await processRazorpayWebhook(
+    config.webhookKey,
+    "event_failed_1",
+    signature,
+    body,
+    state.deps,
+  );
+  const second = await processRazorpayWebhook(
+    config.webhookKey,
+    "event_failed_1",
+    signature,
+    body,
+    state.deps,
+  );
+  assert.deepEqual(first, { accepted: true, duplicate: false });
+  assert.deepEqual(second, { accepted: true, duplicate: true });
+  assert.equal((await state.payments.list("tenant_one")).length, 0);
+  const failures = (await state.repository.listAttempts("tenant_one", 50)).filter(
+    (item) => item.status === "FAILED",
+  );
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0]?.errorCode, "BAD_REQUEST_ERROR");
+  assert.equal(failures[0]?.paymentMethod, "upi");
+});
+
+test("stores checkout cancellation idempotently without changing finance records", async () => {
+  const state = await fixture();
+  const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
+  const input = {
+    gatewayOrderId: order.gatewayOrderId,
+    clientAttemptId: "client_attempt_1",
+    status: "CANCELLED",
+    errorDescription: "Online payment was cancelled",
+  };
+  await recordRazorpayCheckoutOutcome(input, context(), state.deps);
+  await recordRazorpayCheckoutOutcome(input, context(), state.deps);
+  assert.equal((await state.payments.list("tenant_one")).length, 0);
+  const cancellations = (await state.repository.listAttempts("tenant_one", 50)).filter(
+    (item) => item.status === "CANCELLED",
+  );
+  assert.equal(cancellations.length, 1);
 });

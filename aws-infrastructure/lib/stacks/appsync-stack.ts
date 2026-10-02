@@ -519,6 +519,10 @@ export class AppSyncStack extends Stack {
       typeName: "Query",
       fieldName: "razorpayGatewayConfig",
     });
+    financeDataSource.createResolver("FinanceQueryRazorpayPaymentAttempts", {
+      typeName: "Query",
+      fieldName: "razorpayPaymentAttempts",
+    });
     for (const fieldName of [
       "createFeeHead",
       "updateFeeHead",
@@ -561,6 +565,7 @@ export class AppSyncStack extends Stack {
       "testRazorpayGatewayConnection",
       "createRazorpayOrder",
       "verifyRazorpayPayment",
+      "recordRazorpayCheckoutOutcome",
     ]) {
       financeDataSource.createResolver(`FinanceMutation${fieldName}`, {
         typeName: "Mutation",

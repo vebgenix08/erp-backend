@@ -4699,6 +4699,52 @@ input VerifyRazorpayPaymentInput {
   gatewayPaymentId: String!
   signature: String!
 }
+enum RazorpayPaymentAttemptStatus {
+  ORDER_CREATED
+  FAILED
+  CANCELLED
+  CAPTURED
+}
+enum RazorpayPaymentAttemptSource {
+  ORDER
+  CHECKOUT
+  VERIFICATION
+  WEBHOOK
+}
+type RazorpayPaymentAttempt {
+  id: ID!
+  internalOrderId: ID!
+  gatewayOrderId: String!
+  gatewayPaymentId: String
+  studentId: ID!
+  studentName: String!
+  campusId: ID!
+  academicYearId: ID!
+  amountMinor: Int!
+  currency: String!
+  status: RazorpayPaymentAttemptStatus!
+  source: RazorpayPaymentAttemptSource!
+  paymentMethod: String
+  errorCode: String
+  errorDescription: String
+  errorSource: String
+  errorStep: String
+  errorReason: String
+  actorId: ID!
+  occurredAt: AWSDateTime!
+}
+input RecordRazorpayCheckoutOutcomeInput {
+  gatewayOrderId: String!
+  clientAttemptId: ID!
+  status: RazorpayPaymentAttemptStatus!
+  gatewayPaymentId: String
+  paymentMethod: String
+  errorCode: String
+  errorDescription: String
+  errorSource: String
+  errorStep: String
+  errorReason: String
+}
 type RazorpayConnectionCheck {
   ok: Boolean!
   checkedAt: AWSDateTime!
@@ -5151,6 +5197,7 @@ type Query {
   financePaymentAdjustments(filter: PaymentAdjustmentFilter): [FinancePaymentAdjustment!]!
   feeOrderRecoveries(filter: FeeOrderRecoveryFilter): [FeeOrderRecovery!]!
   razorpayGatewayConfig: RazorpayGatewayConfig!
+  razorpayPaymentAttempts(limit: Int = 50): [RazorpayPaymentAttempt!]!
 }
 
 type Mutation {
@@ -5340,4 +5387,5 @@ type Mutation {
   testRazorpayGatewayConnection: RazorpayConnectionCheck!
   createRazorpayOrder(input: CreateRazorpayOrderInput!): RazorpayCheckoutOrder!
   verifyRazorpayPayment(input: VerifyRazorpayPaymentInput!): FinancePayment!
+  recordRazorpayCheckoutOutcome(input: RecordRazorpayCheckoutOutcomeInput!): RazorpayPaymentAttempt!
 }

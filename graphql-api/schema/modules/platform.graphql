@@ -376,6 +376,7 @@ type Query {
   financePaymentAdjustments(filter: PaymentAdjustmentFilter): [FinancePaymentAdjustment!]!
   feeOrderRecoveries(filter: FeeOrderRecoveryFilter): [FeeOrderRecovery!]!
   razorpayGatewayConfig: RazorpayGatewayConfig!
+  razorpayPaymentAttempts(limit: Int = 50): [RazorpayPaymentAttempt!]!
 }
 
 type Mutation {
@@ -565,4 +566,5 @@ type Mutation {
   testRazorpayGatewayConnection: RazorpayConnectionCheck!
   createRazorpayOrder(input: CreateRazorpayOrderInput!): RazorpayCheckoutOrder!
   verifyRazorpayPayment(input: VerifyRazorpayPaymentInput!): FinancePayment!
+  recordRazorpayCheckoutOutcome(input: RecordRazorpayCheckoutOutcomeInput!): RazorpayPaymentAttempt!
 }

@@ -4,12 +4,21 @@ import type {
   CreateRazorpayOrderInput,
   SaveRazorpayGatewayConfigInput,
   VerifyRazorpayPaymentInput,
+  RecordRazorpayCheckoutOutcomeInput,
 } from "./razorpay-gateway.model";
 
 function object(input: unknown, message: string) {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new BadRequestError(message);
   return input as Record<string, unknown>;
+}
+
+function optionalText(value: unknown, field: string) {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string") throw new BadRequestError(`${field} must be text`);
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, 500);
 }
 
 function text(value: unknown, field: string) {
@@ -63,4 +72,31 @@ export function validateRazorpayVerification(input: unknown): VerifyRazorpayPaym
     gatewayPaymentId: text(value.gatewayPaymentId, "gatewayPaymentId"),
     signature: text(value.signature, "signature"),
   };
+}
+
+export function validateRazorpayCheckoutOutcome(
+  input: unknown,
+): RecordRazorpayCheckoutOutcomeInput {
+  const value = object(input, "checkout outcome is required");
+  const status = text(value.status, "status").toUpperCase();
+  if (status !== "FAILED" && status !== "CANCELLED")
+    throw new BadRequestError("status must be FAILED or CANCELLED");
+  const result: RecordRazorpayCheckoutOutcomeInput = {
+    gatewayOrderId: text(value.gatewayOrderId, "gatewayOrderId"),
+    clientAttemptId: text(value.clientAttemptId, "clientAttemptId"),
+    status,
+  };
+  for (const field of [
+    "gatewayPaymentId",
+    "paymentMethod",
+    "errorCode",
+    "errorDescription",
+    "errorSource",
+    "errorStep",
+    "errorReason",
+  ] as const) {
+    const parsed = optionalText(value[field], field);
+    if (parsed) result[field] = parsed;
+  }
+  return result;
 }

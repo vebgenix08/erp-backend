@@ -57,6 +57,8 @@ import {
   saveRazorpayGatewayConfig,
   testRazorpayGatewayConnection,
   verifyRazorpayPayment,
+  listRazorpayPaymentAttempts,
+  recordRazorpayCheckoutOutcome,
 } from "../modules/razorpay-gateway/razorpay-gateway.service";
 
 interface Event {
@@ -162,6 +164,8 @@ export async function handleFinanceGraphql(event: Event) {
       return listGeneralCharges(args.filter, ctx);
     case "razorpayGatewayConfig":
       return getRazorpayGatewayConfig(ctx);
+    case "razorpayPaymentAttempts":
+      return listRazorpayPaymentAttempts(args.limit, ctx);
     case "feeOrder":
       return getFeeOrder(requiredText(args, "id"), ctx);
     case "createFeeHead":
@@ -201,6 +205,8 @@ export async function handleFinanceGraphql(event: Event) {
       return createRazorpayOrder(requiredObject(args, "input"), ctx);
     case "verifyRazorpayPayment":
       return verifyRazorpayPayment(requiredObject(args, "input"), ctx);
+    case "recordRazorpayCheckoutOutcome":
+      return recordRazorpayCheckoutOutcome(requiredObject(args, "input"), ctx);
     default:
       throw new NotFoundError(`unsupported finance GraphQL field: ${event.info.fieldName}`);
   }
