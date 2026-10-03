@@ -216,6 +216,7 @@ import { classRepository } from "../modules/classes/classes.repository";
 import { sectionRepository } from "../modules/sections/sections.repository";
 import { readAcademicsDashboardSlice } from "../modules/admin-dashboard/admin-dashboard-slice.repository";
 import { hydrateConfiguredAuthorization } from "@school-erp/service-client";
+import { requireWorkspaceOperationPermission } from "../modules/authorization/workspace-operation-permissions";
 
 interface Event {
   info: { fieldName: string };
@@ -315,6 +316,7 @@ function campusTransferOrchestrator() {
 export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
   const ctx = context(event);
   await hydrateConfiguredAuthorization(ctx);
+  requireWorkspaceOperationPermission(event.info.fieldName, ctx);
   const args = event.arguments ?? {};
   switch (event.info.fieldName) {
     case "curricula":
