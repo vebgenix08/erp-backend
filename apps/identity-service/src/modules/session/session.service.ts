@@ -71,6 +71,7 @@ async function resolveAuthorization(
     roles: resolved.roles,
     permissions: resolved.permissions as Permission[],
     scopes: resolved.scopes,
+    capabilities: resolved.capabilities,
   };
 }
 

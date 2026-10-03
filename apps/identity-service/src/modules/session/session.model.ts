@@ -1,6 +1,7 @@
 import type { Permission } from "@school-erp/auth";
 import type { TenantContext, TenantResolutionSource } from "@school-erp/tenancy";
 import type { AccessScope } from "../access/access.model";
+import type { TenantCapabilityAccess } from "@school-erp/types";
 
 export interface SessionRoleSnapshot {
   id?: string | undefined;
@@ -37,6 +38,7 @@ export interface SessionPayload {
   user: SessionUserSnapshot;
   tenant: SessionTenantSnapshot | null;
   selectedTenant: SessionTenantSnapshot | null;
+  capabilities: TenantCapabilityAccess;
   authenticatedAt: string;
 }
 

@@ -66,6 +66,7 @@ export interface ResolvedAuthorizationSnapshot {
   roles: ResolvedAuthorizationRole[];
   permissions: string[];
   scopes: ResolvedAuthorizationScope[];
+  capabilities: import("@school-erp/types").TenantCapabilityAccess;
 }
 export interface PermissionCatalogItem {
   code: string;
