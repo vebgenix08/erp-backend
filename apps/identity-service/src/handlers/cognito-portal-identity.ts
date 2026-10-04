@@ -1,5 +1,11 @@
 import type { PortalIdentityGateway } from "../modules/student-access/student-access.model";
 
+const PORTAL_LOGIN_DOMAIN = "login.vebgenix.internal";
+
+export function portalCognitoUsername(loginId: string) {
+  return `${loginId.trim().toLowerCase()}@${PORTAL_LOGIN_DOMAIN}`;
+}
+
 export class CognitoPortalIdentityGateway implements PortalIdentityGateway {
   constructor(
     private userPoolId: string,
@@ -13,23 +19,20 @@ export class CognitoPortalIdentityGateway implements PortalIdentityGateway {
   }
   async create(input: Parameters<PortalIdentityGateway["create"]>[0]) {
     const { AdminCreateUserCommand } = await import("@aws-sdk/client-cognito-identity-provider");
+    const username = portalCognitoUsername(input.username);
     const attributes = [
       { Name: "name", Value: input.displayName },
       { Name: "custom:tenantId", Value: input.tenantId },
       { Name: "custom:role", Value: input.roleCode },
-      ...(input.email
-        ? [
-            { Name: "email", Value: input.email },
-            { Name: "email_verified", Value: "true" },
-          ]
-        : []),
+      { Name: "email", Value: username },
+      { Name: "email_verified", Value: "true" },
     ];
     const result = await (
       await this.client()
     ).send(
       new AdminCreateUserCommand({
         UserPoolId: this.userPoolId,
-        Username: input.username,
+        Username: username,
         TemporaryPassword: input.temporaryPassword,
         MessageAction: "SUPPRESS",
         UserAttributes: attributes,
@@ -37,7 +40,7 @@ export class CognitoPortalIdentityGateway implements PortalIdentityGateway {
     );
     const subject = result.User?.Attributes?.find((item) => item.Name === "sub")?.Value;
     if (!subject) throw new Error("Cognito did not return the account subject");
-    return { username: result.User?.Username ?? input.username, subject };
+    return { username: result.User?.Username ?? username, subject };
   }
   async setTemporaryPassword(username: string, temporaryPassword: string) {
     const { AdminSetUserPasswordCommand } = await import(
