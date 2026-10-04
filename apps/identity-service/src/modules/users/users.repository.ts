@@ -333,17 +333,50 @@ export async function createUserRepository(
   }
 
   const collection = await getCollection<UserDocument>("identity_users", env);
-  await collection.dropIndex("tenantId_1_email_1").catch(() => undefined);
+  for (const name of [
+    "tenantId_1_email_1",
+    "uq_identity_user_tenant_email_sparse",
+    "tenantId_1_loginId_1",
+    "tenantId_1_principalType_1_principalId_1",
+    "tenantId_1_authUserId_1",
+  ]) {
+    await collection.dropIndex(name).catch(() => undefined);
+  }
   await collection.createIndex(
     { tenantId: 1, email: 1 },
-    { name: "uq_identity_user_tenant_email_sparse", unique: true, sparse: true },
+    {
+      name: "uq_identity_user_tenant_email",
+      unique: true,
+      partialFilterExpression: { email: { $type: "string" } },
+    },
   );
-  await collection.createIndex({ tenantId: 1, loginId: 1 }, { unique: true, sparse: true });
+  await collection.createIndex(
+    { tenantId: 1, loginId: 1 },
+    {
+      name: "uq_identity_user_tenant_login_id",
+      unique: true,
+      partialFilterExpression: { loginId: { $type: "string" } },
+    },
+  );
   await collection.createIndex(
     { tenantId: 1, principalType: 1, principalId: 1 },
-    { unique: true, sparse: true },
+    {
+      name: "uq_identity_user_tenant_principal",
+      unique: true,
+      partialFilterExpression: {
+        principalType: { $type: "string" },
+        principalId: { $type: "string" },
+      },
+    },
   );
-  await collection.createIndex({ tenantId: 1, authUserId: 1 }, { unique: true, sparse: true });
+  await collection.createIndex(
+    { tenantId: 1, authUserId: 1 },
+    {
+      name: "uq_identity_user_tenant_auth_user",
+      unique: true,
+      partialFilterExpression: { authUserId: { $type: "string" } },
+    },
+  );
   return new MongoUserRepository(createMongoCollectionAdapter(collection));
 }
 
