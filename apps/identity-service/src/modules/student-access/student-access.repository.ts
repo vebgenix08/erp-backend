@@ -33,6 +33,7 @@ export interface StudentAccessRepository {
     type: PortalAccountType,
   ): Promise<PortalAccountRecord | null>;
   getAccountByLoginId(tenantId: string, loginId: string): Promise<PortalAccountRecord | null>;
+  getAccountBySubject(tenantId: string, subject: string): Promise<PortalAccountRecord | null>;
   createAccount(record: PortalAccountRecord): Promise<PortalAccountRecord>;
   updateAccount(record: PortalAccountRecord): Promise<PortalAccountRecord>;
 }
@@ -99,6 +100,12 @@ export class InMemoryStudentAccessRepository implements StudentAccessRepository 
     const normalized = loginId.trim().toUpperCase();
     const value = [...this.accounts.values()].find(
       (item) => item.tenantId === tenantId && item.loginId === normalized,
+    );
+    return value ? cloneAccount(value) : null;
+  }
+  async getAccountBySubject(tenantId: string, subject: string) {
+    const value = [...this.accounts.values()].find(
+      (item) => item.tenantId === tenantId && item.cognitoSubject === subject,
     );
     return value ? cloneAccount(value) : null;
   }
@@ -178,6 +185,12 @@ class MongoStudentAccessRepository implements StudentAccessRepository {
     const { _id: _, ...value } = row;
     return cloneAccount(value);
   }
+  async getAccountBySubject(tenantId: string, subject: string) {
+    const row = await this.accounts.findOne({ tenantId, cognitoSubject: subject });
+    if (!row) return null;
+    const { _id: _, ...value } = row;
+    return cloneAccount(value);
+  }
   async createAccount(record: PortalAccountRecord) {
     try {
       await this.accounts.insertOne({ _id: record.id, ...record });
@@ -216,6 +229,7 @@ export async function createStudentAccessRepository(
   await settings.createIndex({ tenantId: 1 }, { unique: true });
   await settings.createIndex({ institutionCode: 1 }, { unique: true });
   await accounts.createIndex({ loginId: 1 }, { unique: true });
+  await accounts.createIndex({ tenantId: 1, cognitoSubject: 1 }, { unique: true });
   await accounts.createIndex({ tenantId: 1, accountType: 1, studentIds: 1 });
   await accounts.createIndex({ tenantId: 1, accountType: 1, email: 1 }, { sparse: true });
   return new MongoStudentAccessRepository(

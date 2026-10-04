@@ -307,3 +307,14 @@ export async function resetPortalPassword(accountId: string, context: RequestCon
   });
   return { account: view(updated), temporaryPassword: password };
 }
+
+export async function activatePortalAccountLogin(
+  tenantId: string,
+  cognitoSubject: string,
+  repository?: StudentAccessRepository | Promise<StudentAccessRepository>,
+) {
+  const accounts = await (repository ?? studentAccessRepository());
+  const account = await accounts.getAccountBySubject(tenantId, cognitoSubject);
+  if (!account || account.status !== "INVITED") return account;
+  return accounts.updateAccount({ ...account, status: "ACTIVE", updatedAt: new Date() });
+}

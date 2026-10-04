@@ -10,6 +10,7 @@ import type { PortalIdentityGateway, StudentAccessContext } from "../student-acc
 import { InMemoryStudentAccessRepository } from "../student-access.repository";
 import {
   configureInstitutionAccess,
+  activatePortalAccountLogin,
   getStudentPortalAccess,
   provisionPortalAccount,
   resetPortalPassword,
@@ -135,6 +136,26 @@ test("student login works without email and password reset is auditable", async 
   const reset = await resetPortalPassword(issued.account.id, context(), fixture.deps);
   assert.notEqual(reset.temporaryPassword, issued.temporaryPassword);
   assert.deepEqual(fixture.resets, [issued.account.loginId]);
+});
+
+test("first successful portal session marks an invited account active", async () => {
+  const fixture = setup();
+  await configureInstitutionAccess({ institutionCode: "TBL" }, context(), fixture.deps);
+  const issued = await provisionPortalAccount(
+    { studentId: "student-1", accountType: "STUDENT" },
+    context(),
+    fixture.deps,
+  );
+  const activated = await activatePortalAccountLogin(
+    "tenant-test",
+    `sub-${issued.account.loginId}`,
+    fixture.repository,
+  );
+  assert.equal(activated?.status, "ACTIVE");
+  assert.equal(
+    (await fixture.repository.getAccount("tenant-test", issued.account.id))?.status,
+    "ACTIVE",
+  );
 });
 
 test("an existing parent account links a second student without creating another Cognito user", async () => {

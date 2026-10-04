@@ -16,8 +16,10 @@ import type { UserRepository } from "../users/users.repository";
 import { activateEmployeeLogin, resolveEmployeeByPrincipal } from "../employees/employees.service";
 import { resolvePrincipalAuthorization } from "../access/authorization.service";
 import { bootstrapCurrentTenantAdmin } from "../access/access.service";
+import { activatePortalAccountLogin } from "../student-access/student-access.service";
 
 type EmployeeLoginActivator = (tenantId: string, email: string) => Promise<unknown>;
+type PortalLoginActivator = (tenantId: string, principalId: string) => Promise<unknown>;
 type TenantAdminBootstrapper = (context: RequestContext) => Promise<unknown>;
 type SessionEmployeeResolver = (
   tenantId: string,
@@ -30,6 +32,7 @@ export interface SessionServiceDeps {
   roleRepository?: RoleRepository | Promise<RoleRepository>;
   userRepository?: UserRepository | Promise<UserRepository>;
   employeeLoginActivator?: EmployeeLoginActivator;
+  portalLoginActivator?: PortalLoginActivator;
   tenantAdminBootstrapper?: TenantAdminBootstrapper;
   employeeResolver?: SessionEmployeeResolver;
 }
@@ -94,6 +97,9 @@ export async function getSession(context: RequestContext, deps?: SessionServiceD
       : Promise.resolve(null),
     tenantId && user.email
       ? (deps?.employeeLoginActivator ?? activateEmployeeLogin)(tenantId, user.email)
+      : Promise.resolve(null),
+    tenantId
+      ? (deps?.portalLoginActivator ?? activatePortalAccountLogin)(tenantId, user.id)
       : Promise.resolve(null),
   ]);
   const authenticatedTenant = toSessionTenantSnapshot(authContext.tenant);
