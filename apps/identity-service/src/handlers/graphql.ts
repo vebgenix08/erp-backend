@@ -390,6 +390,17 @@ export async function handler(event: IdentityGraphqlEvent | unknown): Promise<un
       errorMessage: error instanceof Error ? error.message : String(error),
       ...(error instanceof Error && error.stack ? { errorStack: error.stack } : {}),
     });
-    throw toGraphqlError(error, traceId);
+    const graphqlError = toGraphqlError(error, traceId);
+    const runtime =
+      (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process
+        ?.env ?? {};
+    if (
+      runtime.STAGE === "dev" &&
+      graphqlError.name === "INTERNAL_SERVER_ERROR" &&
+      error instanceof Error
+    ) {
+      graphqlError.message = error.message;
+    }
+    throw graphqlError;
   }
 }
