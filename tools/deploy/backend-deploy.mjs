@@ -25,7 +25,6 @@ const pushAllInfraStacks = () => {
   stacks.add(stack("lambda-services"));
   stacks.add(stack("appsync"));
   stacks.add(stack("http-api"));
-  stacks.add(stack("api"));
   stacks.add(stack("rest-api"));
   stacks.add(stack("email-events"));
   stacks.add(stack("frontend-hosting"));
@@ -57,7 +56,6 @@ const infrastructureStackByPath = new Map([
   ["lambda-services-stack.ts", "lambda-services"],
   ["appsync-stack.ts", "appsync"],
   ["api-gateway-http-stack.ts", "http-api"],
-  ["api-gateway-stack.ts", "api"],
   ["api-gateway-rest-stack.ts", "rest-api"],
   ["email-events-stack.ts", "email-events"],
   ["frontend-hosting-stack.ts", "frontend-hosting"],

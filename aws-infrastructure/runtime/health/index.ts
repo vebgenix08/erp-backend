@@ -8,16 +8,14 @@ type HealthEvent = {
 };
 
 export async function handler(event: HealthEvent = {}) {
-  const service = event.pathParameters?.service?.trim() || process.env.SERVICE_NAME?.trim() || "";
+  const service = event.pathParameters?.service?.trim() ?? "";
   const supportedServices = new Set(
     (process.env.HEALTH_SERVICE_NAMES ?? "")
       .split(",")
       .map((value) => value.trim())
       .filter(Boolean),
   );
-  const isLegacyDedicatedHandler =
-    supportedServices.size === 0 && service === process.env.SERVICE_NAME?.trim();
-  if (!supportedServices.has(service) && !isLegacyDedicatedHandler) {
+  if (!supportedServices.has(service)) {
     return {
       statusCode: 404,
       headers: { "content-type": "application/json" },
