@@ -58,6 +58,7 @@ import {
   testRazorpayGatewayConnection,
   verifyRazorpayPayment,
   listRazorpayPaymentAttempts,
+  listRazorpayPaymentAttemptPage,
   recordRazorpayCheckoutOutcome,
 } from "../modules/razorpay-gateway/razorpay-gateway.service";
 
@@ -166,6 +167,8 @@ export async function handleFinanceGraphql(event: Event) {
       return getRazorpayGatewayConfig(ctx);
     case "razorpayPaymentAttempts":
       return listRazorpayPaymentAttempts(args.limit, ctx);
+    case "razorpayPaymentAttemptPage":
+      return listRazorpayPaymentAttemptPage(args.limit, args.offset, ctx);
     case "feeOrder":
       return getFeeOrder(requiredText(args, "id"), ctx);
     case "createFeeHead":

@@ -4739,6 +4739,12 @@ type RazorpayPaymentAttempt {
   actorId: ID!
   occurredAt: AWSDateTime!
 }
+type RazorpayPaymentAttemptPage {
+  items: [RazorpayPaymentAttempt!]!
+  total: Int!
+  limit: Int!
+  offset: Int!
+}
 input RecordRazorpayCheckoutOutcomeInput {
   gatewayOrderId: String!
   clientAttemptId: ID!
@@ -5204,6 +5210,7 @@ type Query {
   feeOrderRecoveries(filter: FeeOrderRecoveryFilter): [FeeOrderRecovery!]!
   razorpayGatewayConfig: RazorpayGatewayConfig!
   razorpayPaymentAttempts(limit: Int = 50): [RazorpayPaymentAttempt!]!
+  razorpayPaymentAttemptPage(limit: Int = 25, offset: Int = 0): RazorpayPaymentAttemptPage!
 }
 
 type Mutation {

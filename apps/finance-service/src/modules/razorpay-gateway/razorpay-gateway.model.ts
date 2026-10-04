@@ -130,6 +130,13 @@ export interface RazorpayPaymentAttemptView
   occurredAt: string;
 }
 
+export interface RazorpayPaymentAttemptPageView {
+  items: RazorpayPaymentAttemptView[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 export interface RazorpayAuditRecord {
   id: string;
   tenantId: string;

@@ -57,6 +57,19 @@ export interface RazorpayGatewayRepository {
   claimWebhookEvent(tenantId: string, eventId: string, eventType: string): Promise<boolean>;
   recordAttempt(record: RazorpayPaymentAttemptRecord): Promise<RazorpayPaymentAttemptRecord>;
   listAttempts(tenantId: string, limit: number): Promise<RazorpayPaymentAttemptRecord[]>;
+  listAttemptPage(
+    tenantId: string,
+    limit: number,
+    offset: number,
+  ): Promise<{ items: RazorpayPaymentAttemptRecord[]; total: number }>;
+}
+
+function canonicalAttemptKey(record: RazorpayPaymentAttemptRecord) {
+  if (record.gatewayPaymentId && (record.status === "CAPTURED" || record.status === "FAILED"))
+    return `payment:${record.gatewayPaymentId}:${record.status.toLowerCase()}`;
+  if (record.status === "ORDER_CREATED" || record.status === "CANCELLED")
+    return `order:${record.gatewayOrderId}:${record.status.toLowerCase()}`;
+  return record.dedupeKey;
 }
 
 function cloneConfig(value: RazorpayGatewayConfigRecord) {
@@ -170,11 +183,25 @@ export class InMemoryRazorpayGatewayRepository implements RazorpayGatewayReposit
     return { ...record, occurredAt: new Date(record.occurredAt) };
   }
   async listAttempts(tenantId: string, limit: number) {
-    return [...this.attempts.values()]
+    return (await this.listAttemptPage(tenantId, limit, 0)).items;
+  }
+  async listAttemptPage(tenantId: string, limit: number, offset: number) {
+    const seen = new Set<string>();
+    const unique = [...this.attempts.values()]
       .filter((item) => item.tenantId === tenantId)
       .sort((left, right) => right.occurredAt.getTime() - left.occurredAt.getTime())
-      .slice(0, limit)
-      .map((item) => ({ ...item, occurredAt: new Date(item.occurredAt) }));
+      .filter((item) => {
+        const key = canonicalAttemptKey(item);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    return {
+      total: unique.length,
+      items: unique
+        .slice(offset, offset + limit)
+        .map((item) => ({ ...item, occurredAt: new Date(item.occurredAt) })),
+    };
   }
 }
 
@@ -331,10 +358,67 @@ class MongoRazorpayGatewayRepository implements RazorpayGatewayRepository {
     }
   }
   async listAttempts(tenantId: string, limit: number) {
+    return (await this.listAttemptPage(tenantId, limit, 0)).items;
+  }
+  async listAttemptPage(tenantId: string, limit: number, offset: number) {
     const { attempts } = await this.collections();
-    return (await attempts.find({ tenantId }).sort({ occurredAt: -1 }).limit(limit).toArray()).map(
-      (item) => ({ ...item, occurredAt: new Date(item.occurredAt) }),
-    );
+    const [page] = await attempts
+      .aggregate<{
+        items: AttemptDocument[];
+        metadata: Array<{ total: number }>;
+      }>([
+        { $match: { tenantId } },
+        {
+          $set: {
+            _canonicalKey: {
+              $switch: {
+                branches: [
+                  {
+                    case: {
+                      $and: [
+                        { $ne: [{ $ifNull: ["$gatewayPaymentId", null] }, null] },
+                        { $in: ["$status", ["CAPTURED", "FAILED"]] },
+                      ],
+                    },
+                    then: {
+                      $concat: ["payment:", "$gatewayPaymentId", ":", { $toLower: "$status" }],
+                    },
+                  },
+                  {
+                    case: { $in: ["$status", ["ORDER_CREATED", "CANCELLED"]] },
+                    then: {
+                      $concat: ["order:", "$gatewayOrderId", ":", { $toLower: "$status" }],
+                    },
+                  },
+                ],
+                default: "$dedupeKey",
+              },
+            },
+          },
+        },
+        { $sort: { occurredAt: -1 } },
+        { $group: { _id: "$_canonicalKey", record: { $first: "$$ROOT" } } },
+        { $sort: { "record.occurredAt": -1 } },
+        {
+          $facet: {
+            items: [
+              { $skip: offset },
+              { $limit: limit },
+              { $replaceWith: "$record" },
+              { $unset: "_canonicalKey" },
+            ],
+            metadata: [{ $count: "total" }],
+          },
+        },
+      ])
+      .toArray();
+    return {
+      total: page?.metadata[0]?.total ?? 0,
+      items: (page?.items ?? []).map((item) => ({
+        ...item,
+        occurredAt: new Date(item.occurredAt),
+      })),
+    };
   }
 }
 

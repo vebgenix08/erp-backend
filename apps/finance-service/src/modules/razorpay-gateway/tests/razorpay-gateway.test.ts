@@ -13,6 +13,7 @@ import { InMemoryRazorpayCredentialStore } from "../razorpay-credential-store";
 import { InMemoryRazorpayGatewayRepository } from "../razorpay-gateway.repository";
 import {
   createRazorpayOrder,
+  listRazorpayPaymentAttemptPage,
   listRazorpayPaymentAttempts,
   processRazorpayWebhook,
   recordRazorpayCheckoutOutcome,
@@ -371,6 +372,33 @@ test("stores checkout cancellation idempotently without changing finance records
     (item) => item.status === "CANCELLED",
   );
   assert.equal(cancellations.length, 1);
+});
+
+test("paginates deduplicated gateway activity with an accurate total", async () => {
+  const state = await fixture();
+  const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
+  await recordRazorpayCheckoutOutcome(
+    {
+      gatewayOrderId: order.gatewayOrderId,
+      clientAttemptId: "client_attempt_page_1",
+      status: "CANCELLED",
+      errorDescription: "Online payment was cancelled",
+    },
+    context(),
+    state.deps,
+  );
+
+  const first = await listRazorpayPaymentAttemptPage(1, 0, context(), state.deps);
+  const second = await listRazorpayPaymentAttemptPage(1, 1, context(), state.deps);
+
+  assert.equal(first.total, 2);
+  assert.equal(first.limit, 1);
+  assert.equal(first.offset, 0);
+  assert.equal(first.items.length, 1);
+  assert.equal(second.total, 2);
+  assert.equal(second.offset, 1);
+  assert.equal(second.items.length, 1);
+  assert.ok(first.items[0]?.id !== second.items[0]?.id);
 });
 
 test("reconciles a captured payment when checkout and webhook responses were lost", async () => {

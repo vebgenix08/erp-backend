@@ -17,6 +17,7 @@ import type {
   RazorpayGatewayConfigView,
   RazorpayGatewayOrderRecord,
   RazorpayPaymentAttemptRecord,
+  RazorpayPaymentAttemptPageView,
   RazorpayPaymentAttemptView,
 } from "./razorpay-gateway.model";
 import { razorpayGatewayPermissions } from "./razorpay-gateway.permissions";
@@ -108,14 +109,6 @@ function gatewayPaymentAttemptKey(gatewayPaymentId: string, status: "FAILED" | "
   return `payment:${gatewayPaymentId}:${status.toLowerCase()}`;
 }
 
-function canonicalAttemptKey(record: RazorpayPaymentAttemptRecord) {
-  if (record.gatewayPaymentId && (record.status === "CAPTURED" || record.status === "FAILED"))
-    return gatewayPaymentAttemptKey(record.gatewayPaymentId, record.status);
-  if (record.status === "ORDER_CREATED" || record.status === "CANCELLED")
-    return `order:${record.gatewayOrderId}:${record.status.toLowerCase()}`;
-  return record.dedupeKey;
-}
-
 async function recordAttempt(
   repo: RazorpayGatewayRepository,
   order: RazorpayGatewayOrderRecord,
@@ -190,17 +183,33 @@ export async function listRazorpayPaymentAttempts(
     typeof requestedLimit === "number" && Number.isInteger(requestedLimit)
       ? Math.min(Math.max(requestedLimit, 1), 100)
       : 50;
-  const records = await (await repository(deps)).listAttempts(tenant, Math.min(limit * 3, 300));
-  const seen = new Set<string>();
-  return records
-    .filter((record) => {
-      const key = canonicalAttemptKey(record);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, limit)
-    .map(attemptView);
+  return (await (await repository(deps)).listAttemptPage(tenant, limit, 0)).items.map(attemptView);
+}
+
+export async function listRazorpayPaymentAttemptPage(
+  requestedLimit: unknown,
+  requestedOffset: unknown,
+  context: RequestContext,
+  deps?: RazorpayGatewayDependencies,
+): Promise<RazorpayPaymentAttemptPageView> {
+  requirePermission(context, razorpayGatewayPermissions.manage as Permission);
+  const tenant = tenantId(context);
+  await reconcileRazorpayOrders({ tenantId: tenant, limit: 20 }, deps).catch(() => undefined);
+  const limit =
+    typeof requestedLimit === "number" && Number.isInteger(requestedLimit)
+      ? Math.min(Math.max(requestedLimit, 1), 100)
+      : 25;
+  const offset =
+    typeof requestedOffset === "number" && Number.isInteger(requestedOffset)
+      ? Math.max(requestedOffset, 0)
+      : 0;
+  const page = await (await repository(deps)).listAttemptPage(tenant, limit, offset);
+  return {
+    items: page.items.map(attemptView),
+    total: page.total,
+    limit,
+    offset,
+  };
 }
 
 export async function saveRazorpayGatewayConfig(

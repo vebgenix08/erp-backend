@@ -503,6 +503,12 @@ type RazorpayPaymentAttempt {
   actorId: ID!
   occurredAt: AWSDateTime!
 }
+type RazorpayPaymentAttemptPage {
+  items: [RazorpayPaymentAttempt!]!
+  total: Int!
+  limit: Int!
+  offset: Int!
+}
 input RecordRazorpayCheckoutOutcomeInput {
   gatewayOrderId: String!
   clientAttemptId: ID!
