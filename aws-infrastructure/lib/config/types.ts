@@ -21,7 +21,6 @@ export interface EnvironmentConfig {
   githubRepositories: string[];
   githubEnvironments: string[];
   cognitoDomainPrefix: string;
-  apiName: string;
   httpApiName: string;
   restApiName: string;
   graphqlApiName: string;
@@ -52,9 +51,5 @@ export interface EnvironmentConfig {
   cdkEnvironment: {
     account: string;
     region: string;
-  };
-  appConfig: {
-    environment: EnvironmentName;
-    services: readonly string[];
   };
 }

@@ -12,7 +12,6 @@
     "@school-erp/numbering": "workspace:*",
     "@school-erp/service-client": "workspace:*",
     "@school-erp/tenancy": "workspace:*",
-    "@school-erp/test-utils": "workspace:*",
     "@school-erp/types": "workspace:*",
     "@school-erp/validation": "workspace:*"
   },
@@ -20,5 +19,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsc -p tsconfig.test.json && node scripts/run-tests.mjs"
+  },
+  "devDependencies": {
+    "@school-erp/test-utils": "workspace:*"
   }
 }

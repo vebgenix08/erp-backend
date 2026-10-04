@@ -7,5 +7,5 @@
     "moduleResolution": "Node"
   },
   "include": ["index.ts", "src/**/*.ts"],
-  "exclude": ["dist", "dist-tests", "node_modules"]
+  "exclude": ["dist", "dist-tests", "node_modules", "src/**/tests/**/*.ts"]
 }

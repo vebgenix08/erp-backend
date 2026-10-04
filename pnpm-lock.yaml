@@ -73,9 +73,6 @@ importers:
       '@school-erp/service-client':
         specifier: workspace:*
         version: link:../../packages/service-client
-      '@school-erp/test-utils':
-        specifier: workspace:*
-        version: link:../../packages/test-utils
       '@school-erp/types':
         specifier: workspace:*
         version: link:../../packages/types
@@ -88,6 +85,10 @@ importers:
       pdf-lib:
         specifier: ^1.17.1
         version: 1.17.1
+    devDependencies:
+      '@school-erp/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
 
   apps/admissions-service:
     dependencies:
@@ -121,15 +122,16 @@ importers:
       '@school-erp/tenancy':
         specifier: workspace:*
         version: link:../../packages/tenancy
-      '@school-erp/test-utils':
-        specifier: workspace:*
-        version: link:../../packages/test-utils
       '@school-erp/types':
         specifier: workspace:*
         version: link:../../packages/types
       '@school-erp/validation':
         specifier: workspace:*
         version: link:../../packages/validation
+    devDependencies:
+      '@school-erp/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
 
   apps/comms-service:
     dependencies:
@@ -154,12 +156,13 @@ importers:
       '@school-erp/tenancy':
         specifier: workspace:*
         version: link:../../packages/tenancy
-      '@school-erp/test-utils':
-        specifier: workspace:*
-        version: link:../../packages/test-utils
       '@school-erp/types':
         specifier: workspace:*
         version: link:../../packages/types
+    devDependencies:
+      '@school-erp/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
 
   apps/finance-service:
     dependencies:
@@ -196,6 +199,10 @@ importers:
       pdf-lib:
         specifier: ^1.17.1
         version: 1.17.1
+    devDependencies:
+      '@types/node':
+        specifier: ^20.17.14
+        version: 20.19.43
 
   apps/identity-service:
     dependencies:
@@ -229,15 +236,16 @@ importers:
       '@school-erp/tenancy':
         specifier: workspace:*
         version: link:../../packages/tenancy
-      '@school-erp/test-utils':
-        specifier: workspace:*
-        version: link:../../packages/test-utils
       '@school-erp/types':
         specifier: workspace:*
         version: link:../../packages/types
       '@school-erp/validation':
         specifier: workspace:*
         version: link:../../packages/validation
+    devDependencies:
+      '@school-erp/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
 
   apps/platform-service:
     dependencies:
@@ -265,17 +273,16 @@ importers:
       '@school-erp/mongodb':
         specifier: workspace:*
         version: link:../../packages/mongodb
-      '@school-erp/test-utils':
-        specifier: workspace:*
-        version: link:../../packages/test-utils
       '@school-erp/types':
         specifier: workspace:*
         version: link:../../packages/types
       '@school-erp/validation':
         specifier: workspace:*
         version: link:../../packages/validation
-
-  apps/results-service: {}
+    devDependencies:
+      '@school-erp/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
 
   apps/settings-service:
     dependencies:
@@ -306,9 +313,6 @@ importers:
       '@school-erp/tenancy':
         specifier: workspace:*
         version: link:../../packages/tenancy
-      '@school-erp/test-utils':
-        specifier: workspace:*
-        version: link:../../packages/test-utils
       '@school-erp/types':
         specifier: workspace:*
         version: link:../../packages/types
@@ -318,6 +322,10 @@ importers:
       mongodb:
         specifier: ^6.19.0
         version: 6.21.0
+    devDependencies:
+      '@school-erp/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
 
   apps/storage-service:
     dependencies:
@@ -339,15 +347,16 @@ importers:
       '@school-erp/mongodb':
         specifier: workspace:*
         version: link:../../packages/mongodb
-      '@school-erp/test-utils':
-        specifier: workspace:*
-        version: link:../../packages/test-utils
       '@school-erp/types':
         specifier: workspace:*
         version: link:../../packages/types
       '@school-erp/validation':
         specifier: workspace:*
         version: link:../../packages/validation
+    devDependencies:
+      '@school-erp/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
 
   aws-infrastructure:
     devDependencies:
@@ -393,12 +402,13 @@ importers:
       '@school-erp/tenancy':
         specifier: workspace:*
         version: link:../tenancy
-      '@school-erp/test-utils':
-        specifier: workspace:*
-        version: link:../test-utils
       jose:
         specifier: ^5.10.0
         version: 5.10.0
+    devDependencies:
+      '@school-erp/test-utils':
+        specifier: workspace:*
+        version: link:../test-utils
 
   packages/config: {}
 
@@ -454,12 +464,13 @@ importers:
       '@school-erp/errors':
         specifier: workspace:*
         version: link:../errors
-      '@school-erp/test-utils':
-        specifier: workspace:*
-        version: link:../test-utils
       '@school-erp/types':
         specifier: workspace:*
         version: link:../types
+    devDependencies:
+      '@school-erp/test-utils':
+        specifier: workspace:*
+        version: link:../test-utils
 
   packages/test-utils:
     dependencies:
@@ -479,9 +490,6 @@ importers:
       '@school-erp/api':
         specifier: workspace:*
         version: link:../../packages/api
-      '@school-erp/identity-service':
-        specifier: workspace:*
-        version: link:../../apps/identity-service
       '@school-erp/platform-service':
         specifier: workspace:*
         version: link:../../apps/platform-service
@@ -489,10 +497,6 @@ importers:
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.4
-
-  workers/email-worker: {}
-
-  workers/jobs-worker: {}
 
 packages:
 

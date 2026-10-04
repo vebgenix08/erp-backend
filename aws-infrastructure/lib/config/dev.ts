@@ -15,7 +15,6 @@ export function buildDevConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     ],
     githubEnvironments: inputs.githubEnvironments ?? ["development"],
     cognitoDomainPrefix: inputs.cognitoDomainPrefix ?? "erp-dev",
-    apiName: "api-dev",
     httpApiName: "http-api-dev",
     restApiName: "rest-api-dev",
     graphqlApiName: "graphql-api-dev",
@@ -46,19 +45,6 @@ export function buildDevConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     cdkEnvironment: {
       account: inputs.accountId,
       region: inputs.region,
-    },
-    appConfig: {
-      environment: "dev",
-      services: [
-        "platform-service",
-        "identity-service",
-        "admissions-service",
-        "academics-service",
-        "finance-service",
-        "comms-service",
-        "results-service",
-        "storage-service",
-      ],
     },
   };
 }

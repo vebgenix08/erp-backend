@@ -9,11 +9,10 @@ import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations
 import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { Construct } from "constructs";
 import type { EnvironmentConfig } from "../config";
-import type { ServiceName } from "./lambda-services-stack";
 
 export interface ApiGatewayHttpStackProps extends StackProps {
   config: EnvironmentConfig;
-  healthFunctions: Record<ServiceName, lambda.IFunction>;
+  healthFunction: lambda.IFunction;
   storageFunction: lambda.IFunction;
   financeReceiptFunction: lambda.IFunction;
   financeRazorpayWebhookFunction: lambda.IFunction;
@@ -54,15 +53,11 @@ export class ApiGatewayHttpStack extends Stack {
       };
     }
 
-    for (const [serviceName, serviceFunction] of Object.entries(props.healthFunctions) as Array<
-      [ServiceName, lambda.IFunction]
-    >) {
-      this.api.addRoutes({
-        path: `/health/${serviceName}`,
-        methods: [apigatewayv2.HttpMethod.GET],
-        integration: new HttpLambdaIntegration(`${serviceName}Health`, serviceFunction),
-      });
-    }
+    this.api.addRoutes({
+      path: "/health/{service}",
+      methods: [apigatewayv2.HttpMethod.GET],
+      integration: new HttpLambdaIntegration("BackendHealth", props.healthFunction),
+    });
     const storageIntegration = new HttpLambdaIntegration(
       "StorageFilesIntegration",
       props.storageFunction,

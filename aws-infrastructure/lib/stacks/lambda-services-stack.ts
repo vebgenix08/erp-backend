@@ -20,9 +20,8 @@ import {
 import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { Construct } from "constructs";
 import type { EnvironmentConfig } from "../config";
-import { ServiceLambda } from "../constructs/service-lambda";
 
-const SERVICE_NAMES = [
+export const SERVICE_NAMES = [
   "platform-service",
   "identity-service",
   "settings-service",
@@ -30,11 +29,8 @@ const SERVICE_NAMES = [
   "academics-service",
   "finance-service",
   "comms-service",
-  "results-service",
   "storage-service",
 ] as const;
-
-export type ServiceName = (typeof SERVICE_NAMES)[number];
 
 export interface LambdaServicesStackProps extends StackProps {
   config: EnvironmentConfig;
@@ -45,14 +41,13 @@ export interface LambdaServicesStackProps extends StackProps {
   secretNames: {
     mongodb: string;
     razorpay: string;
-    cognito: string;
   };
   mongodbSecretArn: string;
   emailEventsQueue: sqs.IQueue;
 }
 
 export class LambdaServicesStack extends Stack {
-  public readonly services: Record<ServiceName, lambda.Function>;
+  public readonly healthFunction: lambda.Function;
   public readonly platformGraphqlFunction: lambda.Function;
   public readonly identityGraphqlFunction: lambda.Function;
   public readonly settingsGraphqlFunction: lambda.Function;
@@ -69,33 +64,28 @@ export class LambdaServicesStack extends Stack {
   constructor(scope: Construct, id: string, props: LambdaServicesStackProps) {
     super(scope, id, props);
 
-    this.services = Object.fromEntries(
-      SERVICE_NAMES.map((serviceName) => {
-        const service = new ServiceLambda(this, `${serviceName}Lambda`, {
-          serviceName,
-          config: props.config,
-          environmentVariables: {
-            DOCUMENTS_BUCKET_NAME: props.documentsBucketName,
-            EVENT_BUS_NAME: props.eventBusName,
-            COGNITO_USER_POOL_ID: props.cognitoUserPoolId,
-            COGNITO_USER_POOL_CLIENT_ID: props.cognitoUserPoolClientId,
-            MONGODB_SECRET_NAME: props.secretNames.mongodb,
-            RAZORPAY_SECRET_NAME: props.secretNames.razorpay,
-            COGNITO_SECRET_NAME: props.secretNames.cognito,
-          },
-        });
-
-        new logs.LogRetention(this, `${serviceName}LogRetention`, {
-          logGroupName: `/aws/lambda/${service.function.functionName}`,
-          retention: props.config.logRetentionDays,
-        });
-
-        new CfnOutput(this, `${serviceName}FunctionName`, {
-          value: service.function.functionName,
-        });
-        return [serviceName, service.function];
-      }),
-    ) as Record<ServiceName, lambda.Function>;
+    this.healthFunction = new NodejsFunction(this, "BackendHealthFunction", {
+      functionName: `backend-health-${props.config.environment}`,
+      description: "Backend liveness endpoint",
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: path.resolve(process.cwd(), "runtime", "health", "index.ts"),
+      handler: "handler",
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
+      memorySize: 128,
+      timeout: Duration.seconds(5),
+      environment: {
+        STAGE: props.config.environment,
+        DEPLOY_REGION: props.config.region,
+        HEALTH_SERVICE_NAMES: SERVICE_NAMES.join(","),
+      },
+    });
+    new logs.LogRetention(this, "BackendHealthLogRetention", {
+      logGroupName: `/aws/lambda/${this.healthFunction.functionName}`,
+      retention: props.config.logRetentionDays,
+    });
+    new CfnOutput(this, "BackendHealthFunctionName", {
+      value: this.healthFunction.functionName,
+    });
 
     this.storageOperationalFunction = new NodejsFunction(this, "StorageOperationalFunction", {
       functionName: `storage-service-files-${props.config.environment}`,
@@ -1230,9 +1220,5 @@ export class LambdaServicesStack extends Stack {
       datapointsToAlarm: 2,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
-  }
-
-  public getFunction(serviceName: ServiceName): lambda.Function {
-    return this.services[serviceName];
   }
 }

@@ -3,7 +3,6 @@
   "private": true,
   "dependencies": {
     "@school-erp/api": "workspace:*",
-    "@school-erp/identity-service": "workspace:*",
     "@school-erp/platform-service": "workspace:*"
   },
   "devDependencies": {

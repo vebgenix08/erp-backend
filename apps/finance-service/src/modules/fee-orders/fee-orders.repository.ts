@@ -175,10 +175,7 @@ export class InMemoryFeeOrderRepository implements FeeOrderRepository {
 }
 
 class MongoFeeOrderRepository implements FeeOrderRepository {
-  constructor(
-    private readonly orders: CollectionAdapter<FeeOrderDocument>,
-    private readonly env: MongoEnvLike,
-  ) {}
+  constructor(private readonly orders: CollectionAdapter<FeeOrderDocument>) {}
   async create(tenantId: string, input: FeeOrderCreateInput) {
     const normalizedTenant = tenant(tenantId);
     const existing = await this.getBySourceStudent(
@@ -372,7 +369,7 @@ export async function createFeeOrderRepository(
     "record.campusId": 1,
     "record.status": 1,
   });
-  return new MongoFeeOrderRepository(createMongoCollectionAdapter(orders), env);
+  return new MongoFeeOrderRepository(createMongoCollectionAdapter(orders));
 }
 let singleton: Promise<FeeOrderRepository> | undefined;
 export function feeOrderRepository() {

@@ -94,7 +94,7 @@ new AppSyncStack(app, `appsync-${config.environment}`, {
 new ApiGatewayHttpStack(app, `http-api-${config.environment}`, {
   env: config.cdkEnvironment,
   config: runtimeConfig,
-  healthFunctions: lambdaServicesStack.services,
+  healthFunction: lambdaServicesStack.healthFunction,
   storageFunction: lambdaServicesStack.storageOperationalFunction,
   financeReceiptFunction: lambdaServicesStack.financeReceiptFunction,
   financeRazorpayWebhookFunction: lambdaServicesStack.financeRazorpayWebhookFunction,
