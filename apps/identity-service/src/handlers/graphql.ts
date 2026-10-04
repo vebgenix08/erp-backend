@@ -156,14 +156,17 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
     (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process
       ?.env ?? {};
   const userPoolId = runtime.COGNITO_USER_POOL_ID?.trim();
+  const academicsFunctionName =
+    runtime.ACADEMICS_FUNCTION_NAME?.trim() ||
+    (runtime.STAGE?.trim() ? `academics-service-graphql-${runtime.STAGE.trim()}` : undefined);
   const employeeDeps = userPoolId
     ? { identityGateway: new CognitoStaffIdentityGateway(userPoolId, runtime.AWS_REGION) }
     : {};
   const portalDeps =
-    userPoolId && runtime.ACADEMICS_FUNCTION_NAME?.trim()
+    userPoolId && academicsFunctionName
       ? {
           identityGateway: new CognitoPortalIdentityGateway(userPoolId, runtime.AWS_REGION),
-          academicsFunctionName: runtime.ACADEMICS_FUNCTION_NAME.trim(),
+          academicsFunctionName,
         }
       : null;
   switch (event.info.fieldName) {
