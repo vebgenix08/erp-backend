@@ -66,7 +66,7 @@ export class LambdaServicesStack extends Stack {
 
     this.healthFunction = new NodejsFunction(this, "BackendHealthFunction", {
       functionName: `backend-health-${props.config.environment}`,
-      description: "Backend liveness endpoint",
+      description: "Shared backend liveness endpoint",
       runtime: lambda.Runtime.NODEJS_24_X,
       entry: path.resolve(process.cwd(), "runtime", "health", "index.ts"),
       handler: "handler",
