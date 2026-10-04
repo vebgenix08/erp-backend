@@ -21,6 +21,8 @@ const SYSTEM_ROLE_CODES = [
   "LIBRARIAN",
   "EXAM_COORDINATOR",
   "HR_MANAGER",
+  "STUDENT",
+  "PARENT",
 ] as const;
 
 test("every system role has a non-empty recommended permission profile", () => {

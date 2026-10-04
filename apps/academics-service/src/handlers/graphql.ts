@@ -838,6 +838,32 @@ export async function handler(event: Event): Promise<unknown> {
         },
       };
     }
+    if (event.source === "erp.internal" && event.operation === "GET_STUDENT_ACCESS_CONTEXT") {
+      const tenantId = event.payload?.tenantId;
+      const studentId = event.payload?.studentId;
+      if (typeof tenantId !== "string" || typeof studentId !== "string") {
+        throw new ValidationError([
+          { field: "context", message: "tenantId and studentId are required" },
+        ]);
+      }
+      const students = await studentRepository();
+      const record = await students.getById(tenantId.trim(), studentId.trim());
+      if (!record) throw new NotFoundError("student was not found");
+      return {
+        result: {
+          studentId: record.student.id,
+          name: record.student.name,
+          ...(record.student.email ? { email: record.student.email } : {}),
+          admissionNumber: record.student.admissionNumber,
+          registrationNumber: record.student.registrationNumber,
+          campusId: record.enrollment.campusId,
+          academicYearId: record.enrollment.academicYearId,
+          classId: record.enrollment.classId,
+          ...(record.enrollment.sectionId ? { sectionId: record.enrollment.sectionId } : {}),
+          guardian: record.student.guardian,
+        },
+      };
+    }
     return await handleAcademicsGraphql(event);
   } catch (error) {
     const candidate = error as { name?: string; message?: string; details?: unknown };

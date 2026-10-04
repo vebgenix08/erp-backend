@@ -1,0 +1,309 @@
+import type { RequestContext } from "@school-erp/api";
+import { requireAuth, requirePermission } from "@school-erp/auth";
+import { ConflictError, NotFoundError, ValidationError } from "@school-erp/errors";
+import { internalServiceInvoker, type InternalServiceInvoker } from "@school-erp/service-client";
+import { requireTenantId } from "@school-erp/tenancy";
+import { accessRepository, type AccessRepository } from "../access/access.repository";
+import {
+  identityAuditRepository,
+  type IdentityAuditRepository,
+} from "../access/identity-audit.repository";
+import { roleRepository, type RoleRepository } from "../roles/roles.repository";
+import { userRepository, type UserRepository } from "../users/users.repository";
+import type {
+  PortalAccountRecord,
+  PortalAccountType,
+  PortalIdentityGateway,
+  StudentAccessContext,
+} from "./student-access.model";
+import { studentAccessPermissions } from "./student-access.permissions";
+import { studentAccessRepository, type StudentAccessRepository } from "./student-access.repository";
+
+interface Deps {
+  repository?: StudentAccessRepository | Promise<StudentAccessRepository>;
+  users?: UserRepository | Promise<UserRepository>;
+  roles?: RoleRepository | Promise<RoleRepository>;
+  access?: AccessRepository;
+  audit?: IdentityAuditRepository | Promise<IdentityAuditRepository>;
+  identityGateway: PortalIdentityGateway;
+  invoker?: InternalServiceInvoker;
+  academicsFunctionName: string;
+}
+
+function tenant(context: RequestContext) {
+  requireAuth(context.authContext);
+  return requireTenantId(context.tenantContext);
+}
+function actor(context: RequestContext) {
+  return requireAuth(context.authContext).user!.id;
+}
+function normalizeInstitutionCode(value: unknown) {
+  const code = String(value ?? "")
+    .trim()
+    .toUpperCase();
+  if (!/^[A-Z][A-Z0-9]{1,7}$/.test(code))
+    throw new ValidationError([
+      {
+        field: "institutionCode",
+        message: "Use 2 to 8 uppercase letters or numbers, starting with a letter",
+      },
+    ]);
+  return code;
+}
+function normalizeEmail(value: unknown) {
+  if (value === undefined || value === null || String(value).trim() === "") return undefined;
+  const email = String(value).trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    throw new ValidationError([{ field: "email", message: "Enter a valid email address" }]);
+  return email;
+}
+function temporaryPassword() {
+  const letters = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const seed = crypto.randomUUID().replaceAll("-", "");
+  let value = `Vb@${10 + (Number.parseInt(seed.slice(0, 4), 16) % 90)}`;
+  let offset = 4;
+  while (value.length < 16) {
+    value += letters[Number.parseInt(seed.slice(offset, offset + 2), 16) % letters.length];
+    offset = (offset + 2) % (seed.length - 2);
+  }
+  return value;
+}
+async function audit(
+  context: RequestContext,
+  deps: Deps,
+  action: string,
+  entityId: string,
+  details?: Record<string, unknown>,
+) {
+  await (
+    await (deps.audit ?? identityAuditRepository())
+  ).append({
+    id: `identity_audit_${crypto.randomUUID()}`,
+    tenantId: tenant(context),
+    actorId: actor(context),
+    action,
+    entityType: "PORTAL_ACCOUNT",
+    entityId,
+    ...(details ? { details } : {}),
+    createdAt: new Date(),
+  });
+}
+function view(account: PortalAccountRecord) {
+  return {
+    ...account,
+    createdAt: account.createdAt.toISOString(),
+    updatedAt: account.updatedAt.toISOString(),
+    passwordResetAt: account.passwordResetAt?.toISOString(),
+  };
+}
+async function student(studentId: string, context: RequestContext, deps: Deps) {
+  if (!studentId.trim())
+    throw new ValidationError([{ field: "studentId", message: "studentId is required" }]);
+  return (deps.invoker ?? internalServiceInvoker()).invoke<
+    { tenantId: string; studentId: string },
+    StudentAccessContext
+  >(deps.academicsFunctionName, {
+    operation: "GET_STUDENT_ACCESS_CONTEXT",
+    payload: { tenantId: tenant(context), studentId: studentId.trim() },
+  });
+}
+async function nextLoginId(
+  code: string,
+  type: PortalAccountType,
+  tenantId: string,
+  repository: StudentAccessRepository,
+) {
+  const marker = type === "STUDENT" ? "S" : "P";
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const suffix =
+      Number.parseInt(crypto.randomUUID().replaceAll("-", "").slice(0, 8), 16) % 100000;
+    const loginId = `${code}-${marker}${String(suffix).padStart(5, "0")}`;
+    if (!(await repository.getAccountByLoginId(tenantId, loginId))) return loginId;
+  }
+  throw new ConflictError("could not allocate a unique login ID; try again");
+}
+async function ensureRole(type: PortalAccountType, tenantId: string, deps: Deps) {
+  const roles = await (deps.roles ?? roleRepository());
+  const existing = await roles.getByCode(tenantId, type);
+  return (
+    existing ??
+    roles.create(tenantId, {
+      code: type,
+      name: type === "STUDENT" ? "Student" : "Parent",
+      description: `${type === "STUDENT" ? "Student" : "Parent"} self-service portal`,
+      isSystemRole: true,
+    })
+  );
+}
+
+export async function getInstitutionAccessSettings(context: RequestContext, deps: Deps) {
+  requirePermission(context.authContext, studentAccessPermissions.read);
+  const value = await (
+    await (deps.repository ?? studentAccessRepository())
+  ).getSettings(tenant(context));
+  return value
+    ? {
+        ...value,
+        createdAt: value.createdAt.toISOString(),
+        updatedAt: value.updatedAt.toISOString(),
+      }
+    : null;
+}
+export async function configureInstitutionAccess(
+  input: Record<string, unknown>,
+  context: RequestContext,
+  deps: Deps,
+) {
+  requirePermission(context.authContext, studentAccessPermissions.manage);
+  const value = await (
+    await (deps.repository ?? studentAccessRepository())
+  ).saveSettings(tenant(context), normalizeInstitutionCode(input.institutionCode));
+  await audit(context, deps, "INSTITUTION_ACCESS_CONFIGURED", value.id, {
+    institutionCode: value.institutionCode,
+  });
+  return {
+    ...value,
+    createdAt: value.createdAt.toISOString(),
+    updatedAt: value.updatedAt.toISOString(),
+  };
+}
+export async function getStudentPortalAccess(
+  studentId: string,
+  context: RequestContext,
+  deps: Deps,
+) {
+  requirePermission(context.authContext, studentAccessPermissions.read);
+  const repository = await (deps.repository ?? studentAccessRepository()),
+    tenantId = tenant(context);
+  const [studentAccount, parentAccount] = await Promise.all([
+    repository.getAccountByStudent(tenantId, studentId, "STUDENT"),
+    repository.getAccountByStudent(tenantId, studentId, "PARENT"),
+  ]);
+  return {
+    studentAccount: studentAccount ? view(studentAccount) : null,
+    parentAccount: parentAccount ? view(parentAccount) : null,
+  };
+}
+export async function provisionPortalAccount(
+  input: Record<string, unknown>,
+  context: RequestContext,
+  deps: Deps,
+) {
+  requirePermission(context.authContext, studentAccessPermissions.manage);
+  const type = input.accountType;
+  if (type !== "STUDENT" && type !== "PARENT")
+    throw new ValidationError([
+      { field: "accountType", message: "accountType must be STUDENT or PARENT" },
+    ]);
+  const studentId = String(input.studentId ?? "").trim();
+  const profile = await student(studentId, context, deps);
+  if (!profile.classId || !profile.sectionId)
+    throw new ConflictError("Confirm both class and section before creating portal access");
+  const repository = await (deps.repository ?? studentAccessRepository()),
+    tenantId = tenant(context);
+  const existingForStudent = await repository.getAccountByStudent(tenantId, studentId, type);
+  if (existingForStudent)
+    throw new ConflictError(
+      `${type === "STUDENT" ? "student" : "parent"} account already exists for this student`,
+    );
+  const email = normalizeEmail(type === "STUDENT" ? (input.email ?? profile.email) : input.email);
+  const displayName =
+    type === "STUDENT" ? profile.name : String(input.displayName ?? profile.guardian.name).trim();
+  if (!displayName)
+    throw new ValidationError([{ field: "displayName", message: "parent name is required" }]);
+  if (type === "PARENT" && email) {
+    const existingParent = await repository.getAccountByEmail(tenantId, email, "PARENT");
+    if (existingParent) {
+      const updated = await repository.updateAccount({
+        ...existingParent,
+        studentIds: [...new Set([...existingParent.studentIds, studentId])],
+        updatedAt: new Date(),
+      });
+      await audit(context, deps, "PARENT_STUDENT_LINKED", updated.id, { studentId });
+      return { account: view(updated), temporaryPassword: null, created: false };
+    }
+  }
+  const settings = await repository.getSettings(tenantId);
+  if (!settings)
+    throw new ConflictError("Configure the institution login code before creating portal accounts");
+  const loginId = await nextLoginId(settings.institutionCode, type, tenantId, repository),
+    password = temporaryPassword();
+  const identity = await deps.identityGateway.create({
+    username: loginId,
+    temporaryPassword: password,
+    displayName,
+    ...(email ? { email } : {}),
+    tenantId,
+    roleCode: type,
+  });
+  try {
+    const users = await (deps.users ?? userRepository());
+    const user = await users.create(tenantId, {
+      authUserId: identity.subject,
+      ...(email ? { email } : {}),
+      loginId,
+      principalType: type,
+      principalId: type === "STUDENT" ? studentId : `guardian:${email ?? loginId}`,
+      name: displayName,
+      status: "ACTIVE",
+    });
+    const role = await ensureRole(type, tenantId, deps);
+    await (deps.access ?? accessRepository).assignRole(
+      tenantId,
+      user.id,
+      role.id,
+      type === "STUDENT"
+        ? {
+            scopeType: "ASSIGNED_ONLY",
+            campusIds: [profile.campusId],
+            classIds: [profile.classId],
+            sectionIds: [profile.sectionId],
+          }
+        : { scopeType: "ASSIGNED_ONLY" },
+    );
+    const now = new Date();
+    const account = await repository.createAccount({
+      id: `portal_account_${crypto.randomUUID()}`,
+      tenantId,
+      userId: user.id,
+      cognitoUsername: identity.username,
+      cognitoSubject: identity.subject,
+      accountType: type,
+      loginId,
+      ...(email ? { email } : {}),
+      displayName,
+      studentIds: [studentId],
+      status: "INVITED",
+      createdBy: actor(context),
+      createdAt: now,
+      updatedAt: now,
+    });
+    await audit(context, deps, "PORTAL_ACCOUNT_CREATED", account.id, {
+      accountType: type,
+      studentId,
+      loginId,
+    });
+    return { account: view(account), temporaryPassword: password, created: true };
+  } catch (error) {
+    await deps.identityGateway.delete(identity.username).catch(() => undefined);
+    throw error;
+  }
+}
+export async function resetPortalPassword(accountId: string, context: RequestContext, deps: Deps) {
+  requirePermission(context.authContext, studentAccessPermissions.resetPassword);
+  const repository = await (deps.repository ?? studentAccessRepository()),
+    account = await repository.getAccount(tenant(context), accountId);
+  if (!account) throw new NotFoundError("portal account was not found");
+  const password = temporaryPassword();
+  await deps.identityGateway.setTemporaryPassword(account.cognitoUsername, password);
+  const updated = await repository.updateAccount({
+    ...account,
+    status: "INVITED",
+    passwordResetAt: new Date(),
+    updatedAt: new Date(),
+  });
+  await audit(context, deps, "PORTAL_PASSWORD_RESET", account.id, {
+    accountType: account.accountType,
+  });
+  return { account: view(updated), temporaryPassword: password };
+}

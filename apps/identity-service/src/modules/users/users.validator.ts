@@ -17,12 +17,15 @@ function validateTimestamp(value: unknown, field: string): Date | undefined {
 
 export function validateUserCreateInput(input: Record<string, unknown>): UserCreateInput {
   const name = validateNonEmptyString(input.name, "name");
-  const email = validateEmail(input.email, "email");
+  const email = input.email === undefined ? undefined : validateEmail(input.email, "email");
+  const loginId = optionalString(input.loginId)?.toUpperCase();
   const errors: Array<{ field: string; message: string }> = [];
 
   if (!name.success) errors.push({ field: "name", message: name.errors[0] ?? "name is required" });
-  if (!email.success)
+  if (email && !email.success)
     errors.push({ field: "email", message: email.errors[0] ?? "email is required" });
+  if (!email && !loginId)
+    errors.push({ field: "loginId", message: "email or loginId is required" });
   if (input.status !== undefined && !isUserStatus(input.status)) {
     errors.push({
       field: "status",
@@ -34,11 +37,20 @@ export function validateUserCreateInput(input: Record<string, unknown>): UserCre
   }
 
   const validatedName = name.success ? name.value : "";
-  const validatedEmail = email.success ? email.value : "";
+  const validatedEmail = email?.success ? email.value : undefined;
 
   return {
     name: validatedName,
-    email: validatedEmail,
+    ...(validatedEmail ? { email: validatedEmail } : {}),
+    ...(loginId ? { loginId } : {}),
+    ...(input.principalType === "STUDENT" ||
+    input.principalType === "PARENT" ||
+    input.principalType === "STAFF"
+      ? { principalType: input.principalType }
+      : {}),
+    ...(optionalString(input.principalId)
+      ? { principalId: optionalString(input.principalId) }
+      : {}),
     authUserId: optionalString(input.authUserId),
     status: input.status as UserStatus | undefined,
   };
@@ -61,6 +73,15 @@ export function validateUserUpdateInput(input: Record<string, unknown>): UserUpd
       errors.push({ field: "email", message: email.errors[0] ?? "email is invalid" });
     else update.email = email.value;
   }
+
+  if (input.loginId !== undefined) update.loginId = optionalString(input.loginId)?.toUpperCase();
+  if (
+    input.principalType === "STUDENT" ||
+    input.principalType === "PARENT" ||
+    input.principalType === "STAFF"
+  )
+    update.principalType = input.principalType;
+  if (input.principalId !== undefined) update.principalId = optionalString(input.principalId);
 
   if (input.authUserId !== undefined) {
     update.authUserId = optionalString(input.authUserId);

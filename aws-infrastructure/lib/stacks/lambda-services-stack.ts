@@ -554,6 +554,8 @@ export class LambdaServicesStack extends Stack {
           "cognito-idp:AdminGetUser",
           "cognito-idp:AdminDisableUser",
           "cognito-idp:AdminEnableUser",
+          "cognito-idp:AdminSetUserPassword",
+          "cognito-idp:AdminDeleteUser",
         ],
         resources: [
           `arn:aws:cognito-idp:${props.config.region}:${props.config.accountId}:userpool/${props.cognitoUserPoolId}`,
@@ -1135,6 +1137,11 @@ export class LambdaServicesStack extends Stack {
       this.identityGraphqlFunction,
       "COMMS_FUNCTION_NAME",
       functionName("comms-service-graphql"),
+    );
+    addInternalTarget(
+      this.identityGraphqlFunction,
+      "ACADEMICS_FUNCTION_NAME",
+      functionName("academics-service-graphql"),
     );
 
     for (const caller of [

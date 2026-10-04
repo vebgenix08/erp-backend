@@ -4,7 +4,10 @@ export interface UserView {
   id: string;
   tenantId: string;
   authUserId?: string | undefined;
-  email: string;
+  email?: string | undefined;
+  loginId?: string | undefined;
+  principalType?: "STAFF" | "STUDENT" | "PARENT" | undefined;
+  principalId?: string | undefined;
   name: string;
   status: UserRecord["status"];
   createdAt: string;

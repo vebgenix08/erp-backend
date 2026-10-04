@@ -188,6 +188,8 @@ export class AppSyncStack extends Stack {
       "employee",
       "employeeInviteAttempts",
       "employeeInviteDeliveryEvents",
+      "institutionAccessSettings",
+      "studentPortalAccess",
     ]) {
       identityDataSource.createResolver(`IdentityQuery${fieldName}`, {
         typeName: "Query",
@@ -206,6 +208,9 @@ export class AppSyncStack extends Stack {
       "resendEmployeeInvite",
       "deactivateEmployee",
       "reactivateEmployee",
+      "configureInstitutionAccess",
+      "provisionPortalAccount",
+      "resetPortalPassword",
     ]) {
       identityDataSource.createResolver(`IdentityMutation${fieldName}`, {
         typeName: "Mutation",

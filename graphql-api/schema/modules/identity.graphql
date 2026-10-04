@@ -6,7 +6,10 @@ enum IdentityUserStatus {
 }
 type IdentityUser {
   id: ID!
-  email: AWSEmail!
+  email: AWSEmail
+  loginId: String
+  principalType: String
+  principalId: ID
   name: String!
   status: IdentityUserStatus!
   createdAt: AWSDateTime!
@@ -292,4 +295,55 @@ input UpdateEmployeeInput {
   externalHrCode: String
   profilePhotoFileId: ID
   customFields: AWSJSON
+}
+
+enum PortalAccountType {
+  STUDENT
+  PARENT
+}
+enum PortalAccountStatus {
+  INVITED
+  ACTIVE
+  DISABLED
+}
+type InstitutionAccessSettings {
+  id: ID!
+  institutionCode: String!
+  createdAt: AWSDateTime!
+  updatedAt: AWSDateTime!
+}
+type PortalAccount {
+  id: ID!
+  userId: ID!
+  accountType: PortalAccountType!
+  loginId: String!
+  email: AWSEmail
+  displayName: String!
+  studentIds: [ID!]!
+  status: PortalAccountStatus!
+  createdAt: AWSDateTime!
+  updatedAt: AWSDateTime!
+  passwordResetAt: AWSDateTime
+}
+type StudentPortalAccess {
+  studentAccount: PortalAccount
+  parentAccount: PortalAccount
+}
+input ConfigureInstitutionAccessInput {
+  institutionCode: String!
+}
+input ProvisionPortalAccountInput {
+  studentId: ID!
+  accountType: PortalAccountType!
+  email: AWSEmail
+  displayName: String
+}
+type ProvisionPortalAccountPayload {
+  account: PortalAccount!
+  temporaryPassword: String
+  created: Boolean!
+}
+type ResetPortalPasswordPayload {
+  account: PortalAccount!
+  temporaryPassword: String!
 }

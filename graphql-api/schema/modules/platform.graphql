@@ -356,6 +356,8 @@ type Query {
   employee(id: ID!): Employee!
   employeeInviteAttempts(id: ID!): [EmployeeInviteAttempt!]!
   employeeInviteDeliveryEvents(id: ID!): [EmailDeliveryEvent!]!
+  institutionAccessSettings: InstitutionAccessSettings
+  studentPortalAccess(id: ID!): StudentPortalAccess!
   enquiries(filter: EnquiryFilter): [Enquiry!]!
   enquiryPage(filter: EnquiryFilter): EnquiryPage!
   enquiry(id: ID!): Enquiry!
@@ -537,6 +539,9 @@ type Mutation {
   deactivateEmployee(id: ID!): Employee!
   reactivateEmployee(id: ID!): Employee!
   resendEmployeeInvite(id: ID!): Employee!
+  configureInstitutionAccess(input: ConfigureInstitutionAccessInput!): InstitutionAccessSettings!
+  provisionPortalAccount(input: ProvisionPortalAccountInput!): ProvisionPortalAccountPayload!
+  resetPortalPassword(id: ID!): ResetPortalPasswordPayload!
   createEnquiry(input: CreateEnquiryInput!): Enquiry!
   updateEnquiry(id: ID!, input: UpdateEnquiryInput!): Enquiry!
   closeEnquiry(id: ID!): Enquiry!

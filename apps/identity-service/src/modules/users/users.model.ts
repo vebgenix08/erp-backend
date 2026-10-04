@@ -6,7 +6,10 @@ export interface UserRecord {
   id: string;
   tenantId: string;
   authUserId?: string | undefined;
-  email: string;
+  email?: string | undefined;
+  loginId?: string | undefined;
+  principalType?: "STAFF" | "STUDENT" | "PARENT" | undefined;
+  principalId?: string | undefined;
   name: string;
   status: UserStatus;
   createdAt: Date;
@@ -16,7 +19,10 @@ export interface UserRecord {
 
 export interface UserCreateInput {
   authUserId?: string | undefined;
-  email: string;
+  email?: string | undefined;
+  loginId?: string | undefined;
+  principalType?: "STAFF" | "STUDENT" | "PARENT" | undefined;
+  principalId?: string | undefined;
   name: string;
   status?: UserStatus | undefined;
 }
@@ -24,6 +30,9 @@ export interface UserCreateInput {
 export interface UserUpdateInput {
   authUserId?: string | undefined;
   email?: string | undefined;
+  loginId?: string | undefined;
+  principalType?: "STAFF" | "STUDENT" | "PARENT" | undefined;
+  principalId?: string | undefined;
   name?: string | undefined;
   status?: UserStatus | undefined;
   deactivatedAt?: Date | undefined;
