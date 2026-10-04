@@ -29,7 +29,11 @@ try {
 
       for (const configured of configuredUnits) {
         const { name, type, curriculumOrAffiliationId } = configured;
-        if (!name || !["SCHOOL", "PU", "DEGREE"].includes(type) || !curriculumOrAffiliationId) {
+        if (
+          !name ||
+          !["SCHOOL", "PU", "DEGREE", "DIPLOMA", "OTHER"].includes(type) ||
+          !curriculumOrAffiliationId
+        ) {
           throw new Error(`invalid academic unit migration entry for ${campusId}`);
         }
         const unitKey = `${campusId}:${type}:${curriculumOrAffiliationId}`.toLowerCase();

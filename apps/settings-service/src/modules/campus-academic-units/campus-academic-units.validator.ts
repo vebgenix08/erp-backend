@@ -7,7 +7,7 @@ import type {
   CampusAcademicUnitUpdateInput,
 } from "./campus-academic-units.model";
 
-const types: AcademicUnitType[] = ["SCHOOL", "PU", "DEGREE"];
+const types: AcademicUnitType[] = ["SCHOOL", "PU", "DEGREE", "DIPLOMA", "OTHER"];
 const statuses: AcademicUnitStatus[] = ["ACTIVE", "INACTIVE"];
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 const unitType = (value: unknown) => {
