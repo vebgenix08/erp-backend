@@ -5,6 +5,7 @@ import { handler } from "./index";
 test("health handler accepts configured services and rejects unknown services", async () => {
   const previousEnvironment = {
     HEALTH_SERVICE_NAMES: process.env.HEALTH_SERVICE_NAMES,
+    SERVICE_NAME: process.env.SERVICE_NAME,
     STAGE: process.env.STAGE,
     DEPLOY_REGION: process.env.DEPLOY_REGION,
   };
@@ -33,6 +34,12 @@ test("health handler accepts configured services and rejects unknown services", 
       ok: false,
       message: "unknown service",
     });
+
+    delete process.env.HEALTH_SERVICE_NAMES;
+    process.env.SERVICE_NAME = "platform-service";
+    const legacy = await handler();
+    assert.equal(legacy.statusCode, 200);
+    assert.equal(JSON.parse(legacy.body).service, "platform-service");
   } finally {
     for (const [key, value] of Object.entries(previousEnvironment)) {
       if (value === undefined) delete process.env[key];

@@ -9,6 +9,7 @@ import { SecretsStack } from "../lib/stacks/secrets-stack";
 import { LambdaServicesStack } from "../lib/stacks/lambda-services-stack";
 import { AppSyncStack } from "../lib/stacks/appsync-stack";
 import { ApiGatewayHttpStack } from "../lib/stacks/api-gateway-http-stack";
+import { ApiGatewayStack } from "../lib/stacks/api-gateway-stack";
 import { ApiGatewayRestStack } from "../lib/stacks/api-gateway-rest-stack";
 import { FrontendHostingStack } from "../lib/stacks/frontend-hosting-stack";
 import { EmailEventsStack } from "../lib/stacks/email-events-stack";
@@ -102,6 +103,11 @@ new ApiGatewayHttpStack(app, `http-api-${config.environment}`, {
   identitySessionFunction: lambdaServicesStack.identityGraphqlFunction,
   cognitoUserPoolId: cognitoStack.userPoolId,
   cognitoUserPoolClientId: cognitoStack.userPoolClientId,
+});
+
+new ApiGatewayStack(app, `api-${config.environment}`, {
+  env: config.cdkEnvironment,
+  config,
 });
 
 new ApiGatewayRestStack(app, `rest-api-${config.environment}`, {
