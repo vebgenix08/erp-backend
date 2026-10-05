@@ -87,5 +87,36 @@ export class GithubOidcRole extends Construct {
         resources: [`arn:aws:cloudfront::${props.config.accountId}:distribution/*`],
       }),
     );
+
+    if (props.config.environment === "dev") {
+      this.role.addToPolicy(
+        new iam.PolicyStatement({
+          sid: "ReadDevelopmentMigrationSecret",
+          actions: ["secretsmanager:GetSecretValue"],
+          resources: [
+            `arn:aws:secretsmanager:${props.config.region}:${props.config.accountId}:secret:${props.config.secretNames.mongodb}-*`,
+          ],
+        }),
+      );
+      this.role.addToPolicy(
+        new iam.PolicyStatement({
+          sid: "VerifyDevelopmentEmailInfrastructure",
+          actions: ["ses:GetEmailIdentity", "sqs:GetQueueUrl", "lambda:GetFunction"],
+          resources: [
+            `arn:aws:ses:${props.config.region}:${props.config.accountId}:identity/${props.config.sesVerifiedDomain}`,
+            `arn:aws:sqs:${props.config.region}:${props.config.accountId}:${props.config.emailEventsQueueName}`,
+            `arn:aws:sqs:${props.config.region}:${props.config.accountId}:${props.config.emailEventsQueueName}-dlq`,
+            `arn:aws:lambda:${props.config.region}:${props.config.accountId}:function:comms-email-events-${props.config.environment}`,
+          ],
+        }),
+      );
+      this.role.addToPolicy(
+        new iam.PolicyStatement({
+          sid: "ListDevelopmentEmailEventMappings",
+          actions: ["lambda:ListEventSourceMappings"],
+          resources: ["*"],
+        }),
+      );
+    }
   }
 }
