@@ -51,6 +51,14 @@ export interface AssessmentDefinitionRecord {
   updatedAt: string;
 }
 
+export interface AssessmentDefinitionPage {
+  items: AssessmentDefinitionRecord[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
 export interface MarksSheetStudentEntry {
   studentId: string;
   enrollmentId: string;

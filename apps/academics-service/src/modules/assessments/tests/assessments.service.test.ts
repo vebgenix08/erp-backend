@@ -9,6 +9,7 @@ import { PlanningAssessmentRepository } from "../assessments.repository";
 import {
   getMarksModerationQueue,
   getTeacherMarksWorkspace,
+  listAssessmentDefinitionPage,
   moderateMarksSheet,
   saveAssessmentDefinition,
   saveTeacherMarks,
@@ -202,6 +203,56 @@ test("teacher marks workspace uses assigned offering, active roster and submitte
   assert.deepEqual(
     result.students.map((student) => student.attendanceAttended),
     [1, 0],
+  );
+});
+
+test("assessment setup pages definitions on the server and retains all-class assessments", async () => {
+  const store = new InMemoryPlanningStore();
+  const repository = new PlanningAssessmentRepository(store);
+  const records = [
+    { id: "assessment-one", name: "Unit Test 1", classId: "class-eight", sequence: 1 },
+    { id: "assessment-global", name: "General Assignment", classId: undefined, sequence: 2 },
+    { id: "assessment-two", name: "Unit Test 2", classId: "class-eight", sequence: 3 },
+  ];
+  for (const record of records) {
+    await repository.saveDefinition({
+      id: record.id,
+      tenantId,
+      campusId: "campus-main",
+      academicYearId,
+      ...(record.classId ? { classId: record.classId } : {}),
+      name: record.name,
+      assessmentDate: "2026-08-20",
+      attendanceWindowStart: "2026-08-01",
+      attendanceWindowEnd: "2026-08-19",
+      maximumMarks: 25,
+      passMarks: 9,
+      weightage: 100,
+      decimalPlaces: 0,
+      scoringMode: "MARKS",
+      commentsEnabled: true,
+      moderationRequired: true,
+      gradeScale: [],
+      rubricCriteria: [],
+      sequence: record.sequence,
+      status: "DRAFT",
+      version: 1,
+      createdBy: "admin",
+      createdAt: "2026-08-01T00:00:00.000Z",
+      updatedBy: "admin",
+      updatedAt: "2026-08-01T00:00:00.000Z",
+    });
+  }
+  const page = await listAssessmentDefinitionPage(
+    { academicYearId, campusId: "campus-main", classId: "class-eight", page: 2, pageSize: 1 },
+    context("TENANT_ADMIN"),
+    { repository },
+  );
+  assert.equal(page.total, 3);
+  assert.equal(page.totalPages, 3);
+  assert.deepEqual(
+    page.items.map((item) => item.id),
+    ["assessment-global"],
   );
 });
 

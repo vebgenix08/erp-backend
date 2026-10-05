@@ -17,6 +17,8 @@ import type { WorkloadAssignmentView } from "../teacher-workload/teacher-workloa
 import { assessmentRepository, type AssessmentRepository } from "./assessments.repository";
 import type {
   AssessmentDefinitionRecord,
+  AssessmentDefinitionPage,
+  AssessmentDefinitionStatus,
   MarksModerationQueue,
   MarksSheetRecord,
   MarksSheetStudentEntry,
@@ -283,6 +285,55 @@ export async function listAssessmentDefinitions(
         (!classId || !row.classId || row.classId === classId),
     )
     .map(normalizedAssessment);
+}
+
+export async function listAssessmentDefinitionPage(
+  value: unknown,
+  context: RequestContext,
+  deps: AssessmentServiceDependencies = {},
+): Promise<AssessmentDefinitionPage> {
+  const input = assessmentDefinitionPageInput(value);
+  return (deps.repository ?? assessmentRepository()).listDefinitionPage(tenant(context), input);
+}
+
+function assessmentDefinitionPageInput(value: unknown) {
+  const input =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const academicYearId =
+    typeof input.academicYearId === "string" ? input.academicYearId.trim() : "";
+  if (!academicYearId)
+    throw new ValidationError([{ field: "academicYearId", message: "academicYearId is required" }]);
+  const integer = (key: "page" | "pageSize", fallback: number, maximum: number) => {
+    const raw = input[key];
+    const parsed = raw === undefined ? fallback : Number(raw);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > maximum)
+      throw new ValidationError([
+        { field: key, message: `${key} must be between 1 and ${maximum}` },
+      ]);
+    return parsed;
+  };
+  const optionalText = (key: "campusId" | "classId" | "search") =>
+    typeof input[key] === "string" && input[key].trim() ? input[key].trim() : undefined;
+  const campusId = optionalText("campusId");
+  const classId = optionalText("classId");
+  const search = optionalText("search");
+  let status: AssessmentDefinitionStatus | undefined;
+  if (input.status === "DRAFT" || input.status === "OPEN" || input.status === "CLOSED") {
+    status = input.status;
+  } else if (input.status !== undefined) {
+    throw new ValidationError([{ field: "status", message: "status is invalid" }]);
+  }
+  return {
+    academicYearId,
+    ...(campusId ? { campusId } : {}),
+    ...(classId ? { classId } : {}),
+    ...(search ? { search } : {}),
+    ...(status ? { status } : {}),
+    page: integer("page", 1, 100_000),
+    pageSize: integer("pageSize", 25, 100),
+  };
 }
 
 export async function saveAssessmentDefinition(

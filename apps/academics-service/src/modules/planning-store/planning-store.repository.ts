@@ -55,12 +55,24 @@ export interface PlanningDocument {
   [key: string]: unknown;
 }
 
+interface PlanningPageOptions {
+  sort?: Record<string, 1 | -1>;
+  skip: number;
+  limit: number;
+}
+
 export interface PlanningStore {
   list(
     collection: PlanningCollection,
     tenantId: string,
     filter?: Record<string, unknown>,
   ): Promise<PlanningDocument[]>;
+  listPage(
+    collection: PlanningCollection,
+    tenantId: string,
+    filter: Record<string, unknown>,
+    options: PlanningPageOptions,
+  ): Promise<{ items: PlanningDocument[]; total: number }>;
   get(
     collection: PlanningCollection,
     tenantId: string,
@@ -81,12 +93,37 @@ export interface PlanningStore {
 }
 
 function matchesInMemoryFilter(document: PlanningDocument, filter: Record<string, unknown>) {
+  if (
+    Array.isArray(filter.$or) &&
+    !filter.$or.some(
+      (condition) =>
+        condition &&
+        typeof condition === "object" &&
+        !Array.isArray(condition) &&
+        matchesInMemoryFilter(document, condition as Record<string, unknown>),
+    )
+  )
+    return false;
   return Object.entries(filter).every(([key, expected]) => {
+    if (key === "$or") return true;
     const actual = document[key];
     if (expected && typeof expected === "object" && !Array.isArray(expected)) {
-      const range = expected as { $gte?: unknown; $lte?: unknown };
+      const range = expected as {
+        $gte?: unknown;
+        $lte?: unknown;
+        $exists?: unknown;
+        $regex?: unknown;
+        $options?: unknown;
+      };
       if (range.$gte !== undefined && String(actual ?? "") < String(range.$gte)) return false;
       if (range.$lte !== undefined && String(actual ?? "") > String(range.$lte)) return false;
+      if (range.$exists !== undefined && (actual !== undefined) !== Boolean(range.$exists))
+        return false;
+      if (range.$regex !== undefined) {
+        if (typeof actual !== "string") return false;
+        if (!new RegExp(String(range.$regex), String(range.$options ?? "")).test(actual))
+          return false;
+      }
       return true;
     }
     return actual === expected;
@@ -113,6 +150,23 @@ export class InMemoryPlanningStore implements PlanningStore {
         (document) => document.tenantId === tenantId && matchesInMemoryFilter(document, filter),
       )
       .map((document) => structuredClone(document));
+  }
+  async listPage(
+    collection: PlanningCollection,
+    tenantId: string,
+    filter: Record<string, unknown>,
+    options: PlanningPageOptions,
+  ) {
+    const rows = (await this.list(collection, tenantId, filter)).sort((left, right) => {
+      for (const [key, direction] of Object.entries(options.sort ?? {}) as Array<
+        [string, 1 | -1]
+      >) {
+        const comparison = String(left[key] ?? "").localeCompare(String(right[key] ?? ""));
+        if (comparison) return comparison * direction;
+      }
+      return 0;
+    });
+    return { items: rows.slice(options.skip, options.skip + options.limit), total: rows.length };
   }
   async get(collection: PlanningCollection, tenantId: string, id: string) {
     const document = this.collection(collection).get(id);
@@ -151,6 +205,26 @@ class MongoPlanningStore implements PlanningStore {
           throw new Error(`${name} must be read through its owning service`);
         }
         const collection = await getCollection<PlanningDocument>(name, this.runtime);
+        if (name === "assessment_definitions") {
+          await Promise.all([
+            collection.createIndex({
+              tenantId: 1,
+              academicYearId: 1,
+              campusId: 1,
+              status: 1,
+              sequence: 1,
+              assessmentDate: 1,
+            }),
+            collection.createIndex({
+              tenantId: 1,
+              academicYearId: 1,
+              campusId: 1,
+              classId: 1,
+              sequence: 1,
+              assessmentDate: 1,
+            }),
+          ]);
+        }
         return createMongoCollectionAdapter(collection);
       })();
       this.adapters.set(name, adapter);
@@ -165,6 +239,20 @@ class MongoPlanningStore implements PlanningStore {
     return await (
       await this.adapter(collection)
     ).findMany({ tenantId, ...filter }, { sort: { updatedAt: -1 } });
+  }
+  async listPage(
+    collection: PlanningCollection,
+    tenantId: string,
+    filter: Record<string, unknown>,
+    options: PlanningPageOptions,
+  ) {
+    const adapter = await this.adapter(collection);
+    const query = { tenantId, ...filter } as Parameters<typeof adapter.findMany>[0];
+    const [items, total] = await Promise.all([
+      adapter.findMany(query, options),
+      adapter.count(query),
+    ]);
+    return { items, total };
   }
   async get(collection: PlanningCollection, tenantId: string, id: string) {
     return await (await this.adapter(collection)).findOne({ tenantId, _id: id });

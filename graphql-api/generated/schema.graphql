@@ -2690,6 +2690,15 @@ input AssessmentDefinitionFilterInput {
   campusId: ID
   classId: ID
 }
+input AssessmentDefinitionPageInput {
+  academicYearId: ID!
+  campusId: ID
+  classId: ID
+  status: AssessmentDefinitionStatus
+  search: String
+  page: Int = 1
+  pageSize: Int = 25
+}
 input SaveAssessmentDefinitionInput {
   id: ID
   campusId: ID!
@@ -2790,6 +2799,13 @@ type AssessmentDefinition {
   createdAt: AWSDateTime!
   updatedBy: ID!
   updatedAt: AWSDateTime!
+}
+type AssessmentDefinitionPage {
+  items: [AssessmentDefinition!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
 }
 type AssessmentGradeBand {
   code: String!
@@ -5200,6 +5216,7 @@ type Query {
   teacherLeadershipWorkspace(input: TeacherDepartmentWorkspaceInput!): TeacherDepartmentWorkspace!
   teacherAttendanceWorkspace(input: TeacherAttendanceWorkspaceInput!): TeacherAttendanceWorkspace!
   assessmentDefinitions(input: AssessmentDefinitionFilterInput!): [AssessmentDefinition!]!
+  assessmentDefinitionPage(input: AssessmentDefinitionPageInput!): AssessmentDefinitionPage!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
   marksModerationQueue(input: MarksModerationQueueInput!): MarksModerationQueue!
   teacherDailyStudentUpdates(input: DailyStudentUpdatePageInput!): DailyStudentUpdatePage!

@@ -169,6 +169,7 @@ import {
   getTeacherMarksWorkspace,
   getMarksModerationQueue,
   listAssessmentDefinitions,
+  listAssessmentDefinitionPage,
   saveAssessmentDefinition,
   saveTeacherMarks,
   moderateMarksSheet,
@@ -464,6 +465,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return getTeacherAttendanceWorkspace(input(args), ctx);
     case "assessmentDefinitions":
       return listAssessmentDefinitions(input(args), ctx);
+    case "assessmentDefinitionPage":
+      return listAssessmentDefinitionPage(input(args), ctx);
     case "teacherMarksWorkspace":
       return getTeacherMarksWorkspace(input(args), ctx);
     case "marksModerationQueue":
