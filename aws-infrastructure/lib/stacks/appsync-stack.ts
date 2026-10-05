@@ -299,6 +299,7 @@ export class AppSyncStack extends Stack {
       "teacherLeadershipWorkspace",
       "teacherAttendanceWorkspace",
       "assessmentDefinitions",
+      "assessmentDefinitionPage",
       "teacherMarksWorkspace",
       "marksModerationQueue",
       "teacherDailyStudentUpdates",
