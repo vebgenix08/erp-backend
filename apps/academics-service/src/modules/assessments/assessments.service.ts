@@ -293,7 +293,11 @@ export async function listAssessmentDefinitionPage(
   deps: AssessmentServiceDependencies = {},
 ): Promise<AssessmentDefinitionPage> {
   const input = assessmentDefinitionPageInput(value);
-  return (deps.repository ?? assessmentRepository()).listDefinitionPage(tenant(context), input);
+  const result = await (deps.repository ?? assessmentRepository()).listDefinitionPage(
+    tenant(context),
+    input,
+  );
+  return { ...result, items: result.items.map(normalizedAssessment) };
 }
 
 function assessmentDefinitionPageInput(value: unknown) {

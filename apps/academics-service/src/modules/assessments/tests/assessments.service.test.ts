@@ -226,7 +226,7 @@ test("assessment setup pages definitions on the server and retains all-class ass
       attendanceWindowStart: "2026-08-01",
       attendanceWindowEnd: "2026-08-19",
       maximumMarks: 25,
-      passMarks: 9,
+      passMarks: record.id === "assessment-global" ? (undefined as never) : 9,
       weightage: 100,
       decimalPlaces: 0,
       scoringMode: "MARKS",
@@ -254,6 +254,7 @@ test("assessment setup pages definitions on the server and retains all-class ass
     page.items.map((item) => item.id),
     ["assessment-global"],
   );
+  assert.equal(page.items[0]?.passMarks, 0);
 });
 
 test("teacher marks workspace stays inside the selected campus", async () => {
