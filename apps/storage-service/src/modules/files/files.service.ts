@@ -118,6 +118,24 @@ function isTenantBrandingImage(record: Pick<FileRecord, "metadata">): boolean {
   return record.metadata?.category === "institution_logo";
 }
 
+const managedImageContentTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const maximumManagedImageBytes = 5 * 1024 * 1024;
+
+function validateManagedImage(input: FileCreateUploadInput): void {
+  const category = input.metadata?.category;
+  if (category !== "staff_profile" && category !== "institution_logo") return;
+  if (!managedImageContentTypes.has(input.contentType.toLowerCase())) {
+    throw new BadRequestError("profile and institution images must be PNG, JPEG, or WebP");
+  }
+  if (
+    typeof input.sizeBytes !== "number" ||
+    input.sizeBytes <= 0 ||
+    input.sizeBytes > maximumManagedImageBytes
+  ) {
+    throw new BadRequestError("profile and institution images must be 5 MB or smaller");
+  }
+}
+
 function isOwnedStaffProfilePhoto(
   record: Pick<FileRecord, "metadata" | "createdBy">,
   context: RequestContext | FileServiceContext,
@@ -176,6 +194,7 @@ export async function createFileUploadUrl(
   deps?: StorageServiceDeps,
 ): Promise<FileUploadUrlResponse> {
   const payload = validateFileCreateUploadInput(input);
+  validateManagedImage(payload);
   const canManageFiles = hasPermission(context, filePermissions.create);
   if (!canManageFiles && !isSelfServiceProfilePhotoUpload(payload)) {
     throw new BadRequestError("permission denied");

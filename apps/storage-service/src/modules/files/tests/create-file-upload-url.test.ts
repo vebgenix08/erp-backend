@@ -91,6 +91,28 @@ test("profile photo self service rejects oversized images", async () => {
       staffContext,
       { repository },
     ),
-    /permission denied/,
+    /5 MB or smaller/,
   );
+});
+
+test("managed profile and institution images reject unsafe content types", async () => {
+  const repository = new InMemoryFileRepository();
+  const context = createStorageContext();
+
+  for (const category of ["staff_profile", "institution_logo"]) {
+    await assert.rejects(
+      createFileUploadUrlUseCase(
+        {
+          fileName: "image.svg",
+          contentType: "image/svg+xml",
+          sizeBytes: 2048,
+          scopeType: "TENANT",
+          metadata: { category },
+        },
+        context,
+        { repository },
+      ),
+      /PNG, JPEG, or WebP/,
+    );
+  }
 });
