@@ -60,3 +60,52 @@ jobs:
           fi
           printf 'DEV_API_BASE_URL=%s\n' "$value" >> "$GITHUB_ENV"
       - run: pnpm smoke:dev
+      - name: Repair and verify assessment defaults
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          MONGODB_SECRET_NAME: mongodb-dev
+          STAGE: dev
+        shell: bash
+        run: |
+          pnpm --filter @school-erp/academics-service migrate:assessment-defaults
+          APPLY_MIGRATION=true pnpm --filter @school-erp/academics-service migrate:assessment-defaults
+      - name: Verify development email infrastructure
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          verified=$(aws sesv2 get-email-identity \
+            --email-identity sun-strom.in \
+            --query 'VerifiedForSendingStatus' \
+            --output text)
+          if [[ "$verified" != "True" ]]; then
+            echo "SES identity sun-strom.in is not verified for sending" >&2
+            exit 1
+          fi
+
+          queue_url=$(aws sqs get-queue-url \
+            --queue-name email-events-dev \
+            --query 'QueueUrl' \
+            --output text)
+          dlq_url=$(aws sqs get-queue-url \
+            --queue-name email-events-dev-dlq \
+            --query 'QueueUrl' \
+            --output text)
+          [[ -n "$queue_url" && "$queue_url" != "None" ]]
+          [[ -n "$dlq_url" && "$dlq_url" != "None" ]]
+
+          aws lambda get-function \
+            --function-name comms-email-events-dev \
+            --query 'Configuration.FunctionName' \
+            --output text >/dev/null
+
+          enabled_mappings=$(aws lambda list-event-source-mappings \
+            --function-name comms-email-events-dev \
+            --query "length(EventSourceMappings[?State=='Enabled'])" \
+            --output text)
+          if [[ "$enabled_mappings" -lt 1 ]]; then
+            echo "No enabled event source mapping exists for comms-email-events-dev" >&2
+            exit 1
+          fi
+
+          echo "Development email infrastructure is configured and connected."
