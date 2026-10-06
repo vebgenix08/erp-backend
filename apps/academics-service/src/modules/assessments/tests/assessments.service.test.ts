@@ -7,6 +7,7 @@ import { InMemoryStudentRepository } from "../../students/students.repository";
 import type { TeacherWorkloadWorkspace } from "../../teacher-workload/teacher-workload.model";
 import { PlanningAssessmentRepository } from "../assessments.repository";
 import {
+  deleteAssessmentDefinition,
   getMarksModerationQueue,
   getTeacherMarksWorkspace,
   listAssessmentDefinitionPage,
@@ -206,6 +207,65 @@ test("teacher marks workspace uses assigned offering, active roster and submitte
   assert.deepEqual(
     result.students.map((student) => student.attendanceAttended),
     [1, 0],
+  );
+});
+
+test("tenant admin can delete only a draft assessment definition", async () => {
+  const store = new InMemoryPlanningStore();
+  const repository = new PlanningAssessmentRepository(store);
+  const deps = { repository, now: () => new Date("2026-08-20T10:00:00.000Z") };
+  const draft = await saveAssessmentDefinition(
+    {
+      campusId: "campus-main",
+      academicYearId,
+      classId: "class-eight",
+      name: "Temporary verification test",
+      assessmentDate: "2026-08-20",
+      attendanceWindowStart: "2026-08-01",
+      attendanceWindowEnd: "2026-08-19",
+      maximumMarks: 25,
+      sequence: 1,
+    },
+    context("TENANT_ADMIN"),
+    deps,
+  );
+
+  assert.equal(
+    await deleteAssessmentDefinition(
+      { id: draft.id, expectedVersion: draft.version },
+      context("TENANT_ADMIN"),
+      deps,
+    ),
+    true,
+  );
+  assert.equal(await repository.getDefinition(tenantId, draft.id), null);
+
+  const openedDraft = await saveAssessmentDefinition(
+    {
+      campusId: "campus-main",
+      academicYearId,
+      name: "Published verification test",
+      assessmentDate: "2026-08-21",
+      attendanceWindowStart: "2026-08-01",
+      attendanceWindowEnd: "2026-08-20",
+      maximumMarks: 25,
+      sequence: 2,
+    },
+    context("TENANT_ADMIN"),
+    deps,
+  );
+  const opened = await setAssessmentDefinitionStatus(
+    { id: openedDraft.id, status: "OPEN", expectedVersion: openedDraft.version },
+    context("TENANT_ADMIN"),
+    deps,
+  );
+  await assert.rejects(
+    deleteAssessmentDefinition(
+      { id: opened.id, expectedVersion: opened.version },
+      context("TENANT_ADMIN"),
+      deps,
+    ),
+    /only a draft examination or test can be deleted/,
   );
 });
 

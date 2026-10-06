@@ -203,6 +203,57 @@ async function getTeacherScopeBootstrap(
   };
 }
 
+/**
+ * Tenant administrators need the same campus academic summary that leadership sees,
+ * but they are not required to have an employee/teacher record. Build the report
+ * scope directly from tenant settings instead of failing teacher bootstrap.
+ */
+async function getTenantAdministratorScopeBootstrap(
+  input: ReturnType<typeof validateTeacherDepartmentInput>,
+  context: RequestContext,
+  deps: TeacherDepartmentDependencies,
+): Promise<TeacherScopeBootstrap> {
+  const tenantId = tenant(context);
+  const repository = storeFor(deps);
+  const references =
+    deps.referenceReader ??
+    deps.references ??
+    (!deps.planning && !deps.store ? refsFor(deps) : undefined);
+  const [academicYear, campuses] = await Promise.all([
+    input.academicYearId
+      ? references
+        ? references.getAcademicYear(tenantId, input.academicYearId)
+        : repository.get("settings_academic_years", tenantId, input.academicYearId)
+      : references
+        ? references
+            .listAcademicYears(tenantId)
+            .then((records) => records.find((record) => record.status === "ACTIVE") ?? records[0])
+        : repository
+            .list("settings_academic_years", tenantId)
+            .then((records) => records.find((record) => record.status === "ACTIVE") ?? records[0]),
+    references ? references.listCampuses(tenantId) : repository.list("settings_campuses", tenantId),
+  ]);
+  if (!academicYear) throw new NotFoundError("academic year was not found");
+  const activeCampuses = campuses.filter((campus) => campus.status !== "INACTIVE");
+  return {
+    teacher: {
+      id: context.authContext?.user?.id ?? "tenant-administrator",
+      primaryCampusId: text(activeCampuses[0]?.id),
+      campusIds: activeCampuses.map((campus) => text(campus.id)).filter(Boolean),
+      status: "ACTIVE",
+    } as TeacherScopeBootstrap["teacher"],
+    academicYear: academicYear as unknown as TeacherScopeBootstrap["academicYear"],
+    responsibilities: [],
+    campusBreakdown: activeCampuses.map((campus) => ({
+      campusId: text(campus.id),
+      campusName: text(campus.name) || "Campus",
+      requiredPeriods: 0,
+      scheduledPeriods: 0,
+      actualPeriods: 0,
+    })),
+  };
+}
+
 async function buildTeacherAcademicScopeWorkspace(
   value: unknown,
   context: RequestContext,
@@ -210,13 +261,16 @@ async function buildTeacherAcademicScopeWorkspace(
   responsibilityType: "HOD" | "PROGRAM_COORDINATOR" | "LEADERSHIP",
 ): Promise<TeacherDepartmentWorkspace> {
   const input = validateTeacherDepartmentInput(value);
-  const workspace = await getTeacherScopeBootstrap(input, context, deps);
   const tenantId = tenant(context);
   const planning = storeFor(deps);
+  const role = context.authContext?.user?.role;
+  const tenantAdministrator = responsibilityType === "LEADERSHIP" && role === "TENANT_ADMIN";
+  const workspace = tenantAdministrator
+    ? await getTenantAdministratorScopeBootstrap(input, context, deps)
+    : await getTeacherScopeBootstrap(input, context, deps);
   let scopes: AcademicScope[];
   if (responsibilityType === "LEADERSHIP") {
-    const role = context.authContext?.user?.role;
-    if (!["PRINCIPAL", "DEAN", "VICE_PRINCIPAL"].includes(role ?? "")) {
+    if (!["TENANT_ADMIN", "PRINCIPAL", "DEAN", "VICE_PRINCIPAL"].includes(role ?? "")) {
       throw new ForbiddenError("an academic leadership role is required");
     }
     const campusIds = [

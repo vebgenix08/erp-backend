@@ -1735,6 +1735,10 @@ input SetAssessmentDefinitionStatusInput {
   status: AssessmentDefinitionStatus!
   expectedVersion: Int!
 }
+input DeleteAssessmentDefinitionInput {
+  id: ID!
+  expectedVersion: Int!
+}
 input TeacherMarksWorkspaceInput {
   academicYearId: ID
   campusId: ID

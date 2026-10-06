@@ -28,6 +28,7 @@ import type {
 } from "./assessments.model";
 import {
   validateAssessmentDefinitionInput,
+  validateDeleteAssessmentDefinition,
   validateAssessmentStatus,
   validateMarksModerationInput,
   validateMarksModerationQueueInput,
@@ -423,6 +424,29 @@ export async function setAssessmentDefinitionStatus(
     },
     existing.version,
   );
+}
+
+export async function deleteAssessmentDefinition(
+  value: unknown,
+  context: RequestContext,
+  deps: AssessmentServiceDependencies = {},
+) {
+  requireAssessmentManager(context);
+  const input = validateDeleteAssessmentDefinition(value);
+  const repository = deps.repository ?? assessmentRepository();
+  const tenantId = tenant(context);
+  const stored = await repository.getDefinition(tenantId, input.id);
+  if (!stored) throw new NotFoundError("assessment definition was not found");
+  const existing = normalizedAssessment(stored);
+  if (existing.status !== "DRAFT") {
+    throw new ConflictError("only a draft examination or test can be deleted");
+  }
+  if (existing.version !== input.expectedVersion) {
+    throw new ConflictError("assessment definition version is stale");
+  }
+  const deleted = await repository.deleteDefinition(tenantId, existing.id, existing.version);
+  if (!deleted) throw new ConflictError("assessment definition version is stale");
+  return true;
 }
 
 async function marksWorkspace(

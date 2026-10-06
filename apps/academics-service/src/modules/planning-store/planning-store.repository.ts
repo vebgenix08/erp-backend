@@ -90,6 +90,12 @@ export interface PlanningStore {
     expectedVersion: number,
     document: PlanningDocument,
   ): Promise<PlanningDocument | null>;
+  delete(
+    collection: PlanningCollection,
+    tenantId: string,
+    id: string,
+    expectedVersion: number,
+  ): Promise<boolean>;
 }
 
 function matchesInMemoryFilter(document: PlanningDocument, filter: Record<string, unknown>) {
@@ -189,6 +195,16 @@ export class InMemoryPlanningStore implements PlanningStore {
     this.collection(collection).set(id, structuredClone(document));
     return structuredClone(document);
   }
+  async delete(
+    collection: PlanningCollection,
+    tenantId: string,
+    id: string,
+    expectedVersion: number,
+  ) {
+    const current = await this.get(collection, tenantId, id);
+    if (!current || current.version !== expectedVersion) return false;
+    return this.collection(collection).delete(id);
+  }
 }
 
 class MongoPlanningStore implements PlanningStore {
@@ -271,6 +287,16 @@ class MongoPlanningStore implements PlanningStore {
     return await (
       await this.adapter(collection)
     ).replaceOne({ tenantId, _id: id, version: expectedVersion }, document);
+  }
+  async delete(
+    collection: PlanningCollection,
+    tenantId: string,
+    id: string,
+    expectedVersion: number,
+  ) {
+    return await (
+      await this.adapter(collection)
+    ).deleteOne({ tenantId, _id: id, version: expectedVersion });
   }
 }
 const env = (): MongoEnvLike =>

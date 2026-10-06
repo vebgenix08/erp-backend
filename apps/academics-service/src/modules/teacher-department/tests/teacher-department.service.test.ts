@@ -696,6 +696,25 @@ test("academic leadership is restricted to the employee campus scope", async () 
   );
 });
 
+test("tenant administrator can generate the institution academic aggregate without a teacher record", async () => {
+  const deps = await dependencies();
+  const adminContext = context();
+  const adminUser = adminContext.authContext?.user;
+  if (!adminUser) throw new Error("test tenant administrator auth context is required");
+  adminUser.role = "TENANT_ADMIN";
+  adminUser.id = "tenant-admin-user";
+
+  const result = await getTeacherLeadershipWorkspace(
+    { academicYearId: "year-2026", campusId: "campus-main" },
+    adminContext,
+    deps,
+  );
+
+  assert.equal(result.scope.campusId, "campus-main");
+  assert.equal(result.scope.campusName, "Greenfield Campus");
+  assert.equal(result.summary.classes, 2);
+});
+
 test("non-leadership role cannot open the leadership aggregate", async () => {
   const deps = await dependencies();
   await assert.rejects(

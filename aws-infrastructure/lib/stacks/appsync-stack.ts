@@ -425,6 +425,7 @@ export class AppSyncStack extends Stack {
       "saveTeacherWorkloadPolicy",
       "saveTeacherAttendance",
       "saveAssessmentDefinition",
+      "deleteAssessmentDefinition",
       "setAssessmentDefinitionStatus",
       "saveTeacherMarks",
       "moderateMarksSheet",

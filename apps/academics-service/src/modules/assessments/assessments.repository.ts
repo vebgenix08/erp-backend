@@ -45,6 +45,7 @@ export interface AssessmentRepository {
     record: AssessmentDefinitionRecord,
     expectedVersion?: number,
   ): Promise<AssessmentDefinitionRecord>;
+  deleteDefinition(tenantId: string, id: string, expectedVersion: number): Promise<boolean>;
   findSheet(
     tenantId: string,
     employeeId: string,
@@ -107,6 +108,10 @@ export class PlanningAssessmentRepository implements AssessmentRepository {
 
   async saveDefinition(record: AssessmentDefinitionRecord, expectedVersion?: number) {
     return this.save("assessment_definitions", record, expectedVersion, "assessment definition");
+  }
+
+  async deleteDefinition(tenantId: string, id: string, expectedVersion: number) {
+    return this.store.delete("assessment_definitions", tenantId, id, expectedVersion);
   }
 
   async findSheet(

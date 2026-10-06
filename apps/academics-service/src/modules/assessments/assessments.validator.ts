@@ -252,6 +252,14 @@ export function validateAssessmentStatus(value: unknown) {
   };
 }
 
+export function validateDeleteAssessmentDefinition(value: unknown) {
+  const input = object(value);
+  return {
+    id: text(input.id, "id"),
+    expectedVersion: Math.trunc(positive(input.expectedVersion, "expectedVersion")),
+  };
+}
+
 export function validateTeacherMarksWorkspaceInput(value: unknown) {
   const input = object(value);
   return {

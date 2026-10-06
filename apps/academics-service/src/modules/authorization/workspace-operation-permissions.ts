@@ -26,6 +26,7 @@ const workspaceOperationPermissions: Readonly<Record<string, string>> = {
   teacherAcademicDoubts: "academics.teacher-content.read",
   saveTeacherAttendance: "academics.attendance.mark",
   saveAssessmentDefinition: "academics.assessment.manage",
+  deleteAssessmentDefinition: "academics.assessment.manage",
   setAssessmentDefinitionStatus: "academics.assessment.manage",
   saveTeacherMarks: "academics.marks.record",
   moderateMarksSheet: "academics.marks.approve",

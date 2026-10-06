@@ -2777,6 +2777,10 @@ input SetAssessmentDefinitionStatusInput {
   status: AssessmentDefinitionStatus!
   expectedVersion: Int!
 }
+input DeleteAssessmentDefinitionInput {
+  id: ID!
+  expectedVersion: Int!
+}
 input TeacherMarksWorkspaceInput {
   academicYearId: ID
   campusId: ID
@@ -5419,6 +5423,7 @@ type Mutation {
   saveTeacherWorkloadPolicy(input: SaveTeacherWorkloadPolicyInput!): TeacherWorkloadPolicy!
   saveTeacherAttendance(input: SaveTeacherAttendanceInput!): AttendanceSession!
   saveAssessmentDefinition(input: SaveAssessmentDefinitionInput!): AssessmentDefinition!
+  deleteAssessmentDefinition(input: DeleteAssessmentDefinitionInput!): Boolean!
   setAssessmentDefinitionStatus(input: SetAssessmentDefinitionStatusInput!): AssessmentDefinition!
   saveTeacherMarks(input: SaveTeacherMarksInput!): MarksSheet!
   moderateMarksSheet(input: ModerateMarksSheetInput!): MarksSheet!

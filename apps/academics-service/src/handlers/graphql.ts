@@ -170,6 +170,7 @@ import {
   getMarksModerationQueue,
   listAssessmentDefinitions,
   listAssessmentDefinitionPage,
+  deleteAssessmentDefinition,
   saveAssessmentDefinition,
   saveTeacherMarks,
   moderateMarksSheet,
@@ -687,6 +688,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return saveTeacherAttendance(input(args), ctx);
     case "saveAssessmentDefinition":
       return saveAssessmentDefinition(input(args), ctx);
+    case "deleteAssessmentDefinition":
+      return deleteAssessmentDefinition(input(args), ctx);
     case "setAssessmentDefinitionStatus":
       return setAssessmentDefinitionStatus(input(args), ctx);
     case "saveTeacherMarks":
