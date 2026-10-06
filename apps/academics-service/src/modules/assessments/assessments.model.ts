@@ -1,5 +1,7 @@
 export type AssessmentDefinitionStatus = "DRAFT" | "OPEN" | "CLOSED";
 export type AssessmentScoringMode = "MARKS" | "RUBRIC";
+export type AssessmentDeliveryMode = "ONLINE" | "OFFLINE" | "EXTERNAL";
+export type AssessmentKind = "EXAMINATION" | "INSTITUTION_TEST";
 export type MarksSheetStatus = "DRAFT" | "SUBMITTED" | "CHANGES_REQUESTED" | "APPROVED" | "LOCKED";
 export type StudentMarkStatus = "NOT_RECORDED" | "RECORDED" | "ABSENT";
 
@@ -30,6 +32,7 @@ export interface AssessmentDefinitionRecord {
   academicYearId: string;
   classId?: string;
   name: string;
+  assessmentKind: AssessmentKind;
   assessmentDate: string;
   attendanceWindowStart: string;
   attendanceWindowEnd: string;
@@ -37,6 +40,7 @@ export interface AssessmentDefinitionRecord {
   passMarks: number;
   weightage: number;
   decimalPlaces: number;
+  deliveryMode: AssessmentDeliveryMode;
   scoringMode: AssessmentScoringMode;
   commentsEnabled: boolean;
   moderationRequired: boolean;

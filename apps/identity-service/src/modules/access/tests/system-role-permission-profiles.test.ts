@@ -59,3 +59,18 @@ test("accountant recommendation excludes access administration and gateway secre
   assert.ok(!accountant.includes("finance.payment-gateway.manage"));
   assert.ok(!accountant.includes("finance.setup.manage"));
 });
+
+test("institution examinations are configured only by administrative exam roles", () => {
+  const admin = SYSTEM_ROLE_PERMISSION_PROFILES.ADMIN ?? [];
+  const examCoordinator = SYSTEM_ROLE_PERMISSION_PROFILES.EXAM_COORDINATOR ?? [];
+  const hod = SYSTEM_ROLE_PERMISSION_PROFILES.HOD ?? [];
+  const teacher = SYSTEM_ROLE_PERMISSION_PROFILES.TEACHER ?? [];
+
+  assert.ok(admin.includes("academics.assessment.manage"));
+  assert.ok(examCoordinator.includes("academics.assessment.manage"));
+  assert.ok(!hod.includes("academics.assessment.manage"));
+  assert.ok(!teacher.includes("academics.assessment.manage"));
+  assert.ok(hod.includes("academics.assessment.read"));
+  assert.ok(teacher.includes("academics.assessment.read"));
+  assert.ok(teacher.includes("academics.teacher-content.manage"));
+});

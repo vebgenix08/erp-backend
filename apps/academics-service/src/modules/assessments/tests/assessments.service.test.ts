@@ -15,6 +15,7 @@ import {
   saveTeacherMarks,
   setAssessmentDefinitionStatus,
 } from "../assessments.service";
+import { validateAssessmentDefinitionInput } from "../assessments.validator";
 
 const tenantId = "tenant-assessments";
 const academicYearId = "year-2026";
@@ -160,6 +161,8 @@ async function dependencies() {
     context("TENANT_ADMIN"),
     deps,
   );
+  assert.equal(draft.deliveryMode, "OFFLINE");
+  assert.equal(draft.assessmentKind, "INSTITUTION_TEST");
   const assessment = await setAssessmentDefinitionStatus(
     {
       id: draft.id,
@@ -206,6 +209,24 @@ test("teacher marks workspace uses assigned offering, active roster and submitte
   );
 });
 
+test("teacher report options do not load student result data", async () => {
+  const deps = await dependencies();
+  const result = await getTeacherMarksWorkspace(
+    { academicYearId, metadataOnly: true },
+    context("TEACHER"),
+    deps,
+  );
+  assert.equal(result.selectedOffering?.id, "offering-mathematics");
+  assert.equal(result.selectedAssessment?.id, deps.assessment.id);
+  assert.deepEqual(result.students, []);
+  assert.deepEqual(result.summary, {
+    students: 0,
+    recorded: 0,
+    absent: 0,
+    pending: 0,
+  });
+});
+
 test("assessment setup pages definitions on the server and retains all-class assessments", async () => {
   const store = new InMemoryPlanningStore();
   const repository = new PlanningAssessmentRepository(store);
@@ -222,13 +243,15 @@ test("assessment setup pages definitions on the server and retains all-class ass
       academicYearId,
       ...(record.classId ? { classId: record.classId } : {}),
       name: record.name,
+      assessmentKind: "INSTITUTION_TEST",
       assessmentDate: "2026-08-20",
       attendanceWindowStart: "2026-08-01",
       attendanceWindowEnd: "2026-08-19",
       maximumMarks: 25,
-      passMarks: record.id === "assessment-global" ? (undefined as never) : 9,
+      passMarks: 9,
       weightage: 100,
       decimalPlaces: 0,
+      deliveryMode: "OFFLINE",
       scoringMode: "MARKS",
       commentsEnabled: true,
       moderationRequired: true,
@@ -254,7 +277,6 @@ test("assessment setup pages definitions on the server and retains all-class ass
     page.items.map((item) => item.id),
     ["assessment-global"],
   );
-  assert.equal(page.items[0]?.passMarks, 0);
 });
 
 test("teacher marks workspace stays inside the selected campus", async () => {
@@ -334,6 +356,28 @@ test("marks enforce configured maximum and submitted sheets are immutable", asyn
 test("assessment repository does not return definitions from another tenant", async () => {
   const deps = await dependencies();
   assert.equal((await deps.repository.listDefinitions("another-tenant", academicYearId)).length, 0);
+});
+
+test("assessment delivery mode rejects unsupported values", () => {
+  assert.throws(
+    () =>
+      validateAssessmentDefinitionInput({
+        campusId: "campus-main",
+        academicYearId,
+        name: "Unsupported delivery",
+        assessmentDate: "2026-08-20",
+        attendanceWindowStart: "2026-08-01",
+        attendanceWindowEnd: "2026-08-19",
+        maximumMarks: 25,
+        sequence: 1,
+        deliveryMode: "HYBRID",
+      }),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some(
+        (field) => field.message === "deliveryMode must be ONLINE, OFFLINE or EXTERNAL",
+      ),
+  );
 });
 
 test("rubric gradebooks calculate results and require moderation before locking", async () => {

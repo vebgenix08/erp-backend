@@ -1661,6 +1661,15 @@ enum AssessmentScoringMode {
   MARKS
   RUBRIC
 }
+enum AssessmentDeliveryMode {
+  ONLINE
+  OFFLINE
+  EXTERNAL
+}
+enum AssessmentKind {
+  EXAMINATION
+  INSTITUTION_TEST
+}
 enum MarksModerationAction {
   APPROVE
   RETURN
@@ -1691,6 +1700,7 @@ input SaveAssessmentDefinitionInput {
   academicYearId: ID!
   classId: ID
   name: String!
+  assessmentKind: AssessmentKind
   assessmentDate: AWSDate!
   attendanceWindowStart: AWSDate!
   attendanceWindowEnd: AWSDate!
@@ -1698,6 +1708,7 @@ input SaveAssessmentDefinitionInput {
   passMarks: Float
   weightage: Float
   decimalPlaces: Int
+  deliveryMode: AssessmentDeliveryMode
   scoringMode: AssessmentScoringMode
   commentsEnabled: Boolean
   moderationRequired: Boolean
@@ -1729,6 +1740,7 @@ input TeacherMarksWorkspaceInput {
   campusId: ID
   subjectOfferingId: ID
   assessmentId: ID
+  metadataOnly: Boolean = false
 }
 input TeacherMarkStudentInput {
   studentId: ID!
@@ -1766,6 +1778,7 @@ type AssessmentDefinition {
   academicYearId: ID!
   classId: ID
   name: String!
+  assessmentKind: AssessmentKind!
   assessmentDate: AWSDate!
   attendanceWindowStart: AWSDate!
   attendanceWindowEnd: AWSDate!
@@ -1773,6 +1786,7 @@ type AssessmentDefinition {
   passMarks: Float!
   weightage: Float!
   decimalPlaces: Int!
+  deliveryMode: AssessmentDeliveryMode!
   scoringMode: AssessmentScoringMode!
   commentsEnabled: Boolean!
   moderationRequired: Boolean!

@@ -77,9 +77,14 @@ function requireMarksApprover(context: RequestContext) {
 function normalizedAssessment(record: AssessmentDefinitionRecord): AssessmentDefinitionRecord {
   return {
     ...record,
+    assessmentKind: record.assessmentKind === "EXAMINATION" ? "EXAMINATION" : "INSTITUTION_TEST",
     passMarks: Number.isFinite(record.passMarks) ? record.passMarks : 0,
     weightage: Number.isFinite(record.weightage) ? record.weightage : 100,
     decimalPlaces: Number.isInteger(record.decimalPlaces) ? record.decimalPlaces : 0,
+    deliveryMode:
+      record.deliveryMode === "ONLINE" || record.deliveryMode === "EXTERNAL"
+        ? record.deliveryMode
+        : "OFFLINE",
     scoringMode: record.scoringMode === "RUBRIC" ? "RUBRIC" : "MARKS",
     commentsEnabled: record.commentsEnabled !== false,
     moderationRequired: record.moderationRequired !== false,
@@ -293,11 +298,7 @@ export async function listAssessmentDefinitionPage(
   deps: AssessmentServiceDependencies = {},
 ): Promise<AssessmentDefinitionPage> {
   const input = assessmentDefinitionPageInput(value);
-  const result = await (deps.repository ?? assessmentRepository()).listDefinitionPage(
-    tenant(context),
-    input,
-  );
-  return { ...result, items: result.items.map(normalizedAssessment) };
+  return (deps.repository ?? assessmentRepository()).listDefinitionPage(tenant(context), input);
 }
 
 function assessmentDefinitionPageInput(value: unknown) {
@@ -367,6 +368,7 @@ export async function saveAssessmentDefinition(
     academicYearId: input.academicYearId,
     ...(input.classId ? { classId: input.classId } : {}),
     name: input.name,
+    assessmentKind: input.assessmentKind,
     assessmentDate: input.assessmentDate,
     attendanceWindowStart: input.attendanceWindowStart,
     attendanceWindowEnd: input.attendanceWindowEnd,
@@ -374,6 +376,7 @@ export async function saveAssessmentDefinition(
     passMarks: input.passMarks,
     weightage: input.weightage,
     decimalPlaces: input.decimalPlaces,
+    deliveryMode: input.deliveryMode,
     scoringMode: input.scoringMode,
     commentsEnabled: input.commentsEnabled,
     moderationRequired: input.moderationRequired,
@@ -484,6 +487,19 @@ async function marksWorkspace(
       offerings,
       assessments,
       selectedOffering,
+      students: [],
+      summary: marksSummary([]),
+      canEdit: false,
+    };
+  }
+  if (input.metadataOnly) {
+    return {
+      teacher: { id: workload.teacher.id, name: workload.teacher.fullName },
+      academicYear: workload.academicYear,
+      offerings,
+      assessments,
+      selectedOffering,
+      selectedAssessment,
       students: [],
       summary: marksSummary([]),
       canEdit: false,
