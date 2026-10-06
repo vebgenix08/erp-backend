@@ -983,6 +983,7 @@ type NotificationEventPolicy {
   audience: NotificationAudience!
   email: Boolean!
   sms: Boolean!
+  push: Boolean!
 }
 type NotificationPolicy {
   id: ID!
@@ -991,6 +992,7 @@ type NotificationPolicy {
   replyToEmail: AWSEmail
   emailEnabled: Boolean!
   smsEnabled: Boolean!
+  pushEnabled: Boolean!
   timezone: String!
   events: [NotificationEventPolicy!]!
   createdAt: AWSDateTime!
@@ -1001,14 +1003,40 @@ input NotificationEventPolicyInput {
   audience: NotificationAudience!
   email: Boolean!
   sms: Boolean!
+  push: Boolean!
 }
 input UpdateNotificationPolicyInput {
   adminEmail: AWSEmail
   replyToEmail: AWSEmail
   emailEnabled: Boolean!
   smsEnabled: Boolean!
+  pushEnabled: Boolean!
   timezone: String!
   events: [NotificationEventPolicyInput!]!
+}
+
+input PushSubscriptionKeysInput {
+  p256dh: String!
+  auth: String!
+}
+
+input RegisterPushSubscriptionInput {
+  endpoint: String!
+  keys: PushSubscriptionKeysInput!
+  expirationTime: AWSDateTime
+}
+
+type PushNotificationStatus {
+  configured: Boolean!
+  subscribed: Boolean!
+  deviceCount: Int!
+  publicKey: String
+}
+
+type PushNotificationDeliveryResult {
+  delivered: Int!
+  failed: Int!
+  removed: Int!
 }
 
 
@@ -5164,6 +5192,7 @@ type Query {
   tenantEntitlements(tenantId: ID): [TenantEntitlement!]!
   platformIntegrations: [PlatformIntegration!]!
   inviteDeliveryEvents(email: AWSEmail!): [EmailDeliveryEvent!]!
+  pushNotificationStatus: PushNotificationStatus!
   institutionBranding: InstitutionBranding
   institutionProfile: InstitutionProfile
   campuses(status: CampusStatus, search: String): [Campus!]!
@@ -5301,6 +5330,9 @@ type Mutation {
   completeFirstAdminBootstrap(tenantId: ID!, inviteId: ID): FirstAdminBootstrap!
   setTenantEntitlement(input: SetTenantEntitlementInput!): TenantEntitlement!
   setPlatformIntegration(input: SetPlatformIntegrationInput!): PlatformIntegration!
+  registerPushSubscription(input: RegisterPushSubscriptionInput!): PushNotificationStatus!
+  removePushSubscription(endpoint: String!): PushNotificationStatus!
+  sendTestPushNotification(endpoint: String!): PushNotificationDeliveryResult!
   updateInstitutionProfile(input: UpdateInstitutionProfileInput!): InstitutionProfile!
   createCampus(input: CreateCampusInput!): Campus!
   createCampusSetup(input: CreateCampusSetupInput!): CampusSetupPayload!

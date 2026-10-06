@@ -50,6 +50,10 @@ jobs:
           S3_BUCKET_PREFIX: ${{ vars.S3_BUCKET_PREFIX }}
           COGNITO_DOMAIN_PREFIX: ${{ vars.COGNITO_DOMAIN_PREFIX }}
         run: pnpm deploy:dev
+      - name: Ensure development browser push keys
+        env:
+          WEB_PUSH_SECRET_NAME: web-push-dev
+        run: node apps/comms-service/src/modules/push-notifications/ensure-vapid-secret.mjs
       - name: Resolve API URL
         shell: bash
         run: |

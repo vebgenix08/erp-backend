@@ -20,7 +20,14 @@ export interface NotificationPolicyRepository {
 function clone(record: NotificationPolicyRecord): NotificationPolicyRecord {
   return {
     ...record,
-    events: record.events.map((event) => ({ ...event })),
+    pushEnabled: record.pushEnabled !== false,
+    events: record.events.map((event) => ({
+      ...event,
+      push:
+        event.push === true ||
+        (event.push === undefined &&
+          DEFAULT_NOTIFICATION_EVENTS.find((item) => item.event === event.event)?.push === true),
+    })),
     createdAt: new Date(record.createdAt),
     updatedAt: new Date(record.updatedAt),
   };
@@ -32,6 +39,7 @@ export function defaultNotificationPolicy(tenantId: string): NotificationPolicyR
     tenantId,
     emailEnabled: true,
     smsEnabled: false,
+    pushEnabled: true,
     timezone: "Asia/Kolkata",
     events: DEFAULT_NOTIFICATION_EVENTS.map((event) => ({ ...event })),
     createdAt: now,

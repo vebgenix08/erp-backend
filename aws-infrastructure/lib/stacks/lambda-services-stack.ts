@@ -41,8 +41,10 @@ export interface LambdaServicesStackProps extends StackProps {
   secretNames: {
     mongodb: string;
     razorpay: string;
+    webPush: string;
   };
   mongodbSecretArn: string;
+  webPushSecretArn: string;
   emailEventsQueue: sqs.IQueue;
 }
 
@@ -495,6 +497,7 @@ export class LambdaServicesStack extends Stack {
         STAGE: props.config.environment,
         SERVICE_NAME: "comms-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
+        WEB_PUSH_SECRET_NAME: props.secretNames.webPush,
         SES_FROM_EMAIL: props.config.sesFromEmail,
         SES_CONFIGURATION_SET_NAME: props.config.sesConfigurationSetName,
       },
@@ -503,6 +506,11 @@ export class LambdaServicesStack extends Stack {
       this,
       "CommsGraphqlMongoSecretReference",
       props.mongodbSecretArn,
+    ).grantRead(this.commsGraphqlFunction);
+    secretsmanager.Secret.fromSecretCompleteArn(
+      this,
+      "CommsGraphqlWebPushSecretReference",
+      props.webPushSecretArn,
     ).grantRead(this.commsGraphqlFunction);
     this.commsGraphqlFunction.addToRolePolicy(
       new iam.PolicyStatement({ actions: ["ses:SendEmail"], resources: ["*"] }),

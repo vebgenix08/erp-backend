@@ -75,6 +75,7 @@ const lambdaServicesStack = new LambdaServicesStack(app, `lambda-services-${conf
   cognitoUserPoolClientId: cognitoStack.userPoolClientId,
   secretNames: config.secretNames,
   mongodbSecretArn: secretsStack.mongodbSecret.attrId,
+  webPushSecretArn: secretsStack.webPushSecret.attrId,
   emailEventsQueue: emailEventsStack.eventQueue,
 });
 

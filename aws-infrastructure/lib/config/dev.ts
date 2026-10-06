@@ -35,6 +35,7 @@ export function buildDevConfig(inputs: EnvironmentInputs): EnvironmentConfig {
       mongodb: "mongodb-dev",
       razorpay: "razorpay-dev",
       cognito: "cognito-dev",
+      webPush: "web-push-dev",
     },
     logRetentionDays: RetentionDays.ONE_WEEK,
     lambdaTimeout: Duration.seconds(25),

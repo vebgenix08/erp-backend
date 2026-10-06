@@ -138,6 +138,20 @@ export class AppSyncStack extends Stack {
       typeName: "Query",
       fieldName: "inviteDeliveryEvents",
     });
+    commsDataSource.createResolver("CommsQueryPushNotificationStatus", {
+      typeName: "Query",
+      fieldName: "pushNotificationStatus",
+    });
+    for (const fieldName of [
+      "registerPushSubscription",
+      "removePushSubscription",
+      "sendTestPushNotification",
+    ]) {
+      commsDataSource.createResolver(`CommsMutation${fieldName}`, {
+        typeName: "Mutation",
+        fieldName,
+      });
+    }
     for (const fieldName of [
       "currentTenantSummary",
       "tenants",

@@ -5,10 +5,11 @@ import {
   InMemoryNotificationPolicyRepository,
   defaultNotificationPolicy,
 } from "../notification-policy.repository";
-test("default policy enables email but not sms", () => {
+test("default policy enables email and browser push but not sms", () => {
   const policy = defaultNotificationPolicy("tenant_1");
   assert.equal(policy.emailEnabled, true);
   assert.equal(policy.smsEnabled, false);
+  assert.equal(policy.pushEnabled, true);
   assert.equal(policy.events.length, 6);
 });
 test("notification policy remains tenant isolated", async () => {
@@ -16,6 +17,7 @@ test("notification policy remains tenant isolated", async () => {
   await repository.save("tenant_1", {
     emailEnabled: true,
     smsEnabled: false,
+    pushEnabled: true,
     timezone: "Asia/Kolkata",
     adminEmail: "admin@example.com",
     events: DEFAULT_NOTIFICATION_EVENTS,

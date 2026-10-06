@@ -10,6 +10,7 @@ export class SecretsStack extends Stack {
   public readonly mongodbSecret: secretsmanager.CfnSecret;
   public readonly razorpaySecret: secretsmanager.CfnSecret;
   public readonly cognitoSecret: secretsmanager.CfnSecret;
+  public readonly webPushSecret: secretsmanager.CfnSecret;
 
   constructor(scope: Construct, id: string, props: SecretsStackProps) {
     super(scope, id, props);
@@ -29,8 +30,14 @@ export class SecretsStack extends Stack {
       description: "Placeholder secret for Cognito integration values",
     });
 
+    this.webPushSecret = new secretsmanager.CfnSecret(this, "WebPushSecret", {
+      name: props.config.secretNames.webPush,
+      description: "VAPID key pair used for signed browser push notifications",
+    });
+
     new CfnOutput(this, "MongoDbSecretName", { value: props.config.secretNames.mongodb });
     new CfnOutput(this, "RazorpaySecretName", { value: props.config.secretNames.razorpay });
     new CfnOutput(this, "CognitoSecretName", { value: props.config.secretNames.cognito });
+    new CfnOutput(this, "WebPushSecretName", { value: props.config.secretNames.webPush });
   }
 }

@@ -20,6 +20,7 @@ export interface NotificationEventPolicy {
   audience: NotificationAudience;
   email: boolean;
   sms: boolean;
+  push: boolean;
 }
 
 export interface NotificationPolicyRecord {
@@ -29,6 +30,7 @@ export interface NotificationPolicyRecord {
   replyToEmail?: string | undefined;
   emailEnabled: boolean;
   smsEnabled: boolean;
+  pushEnabled: boolean;
   timezone: string;
   events: NotificationEventPolicy[];
   createdAt: Date;
@@ -40,6 +42,7 @@ export interface NotificationPolicyInput {
   replyToEmail?: string | undefined;
   emailEnabled: boolean;
   smsEnabled: boolean;
+  pushEnabled: boolean;
   timezone: string;
   events: NotificationEventPolicy[];
 }
@@ -63,6 +66,7 @@ export const DEFAULT_NOTIFICATION_EVENTS: NotificationEventPolicy[] = [
     audience: "TENANT_ADMINS",
     email: true,
     sms: false,
+    push: true,
   },
   {
     event: "APPLICATION_SUBMITTED",
@@ -70,6 +74,7 @@ export const DEFAULT_NOTIFICATION_EVENTS: NotificationEventPolicy[] = [
     audience: "TENANT_ADMINS",
     email: true,
     sms: false,
+    push: true,
   },
   {
     event: "APPLICATION_APPROVED",
@@ -77,6 +82,7 @@ export const DEFAULT_NOTIFICATION_EVENTS: NotificationEventPolicy[] = [
     audience: "APPLICANT",
     email: true,
     sms: false,
+    push: false,
   },
   {
     event: "APPLICATION_REJECTED",
@@ -84,6 +90,7 @@ export const DEFAULT_NOTIFICATION_EVENTS: NotificationEventPolicy[] = [
     audience: "APPLICANT",
     email: true,
     sms: false,
+    push: false,
   },
   {
     event: "FEE_PAID",
@@ -91,6 +98,7 @@ export const DEFAULT_NOTIFICATION_EVENTS: NotificationEventPolicy[] = [
     audience: "PARENT_STUDENT",
     email: true,
     sms: false,
+    push: true,
   },
   {
     event: "STAFF_INVITED",
@@ -98,5 +106,6 @@ export const DEFAULT_NOTIFICATION_EVENTS: NotificationEventPolicy[] = [
     audience: "STAFF_MEMBER",
     email: true,
     sms: false,
+    push: false,
   },
 ];

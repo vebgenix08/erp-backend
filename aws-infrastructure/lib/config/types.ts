@@ -41,6 +41,7 @@ export interface EnvironmentConfig {
     mongodb: string;
     razorpay: string;
     cognito: string;
+    webPush: string;
   };
   logRetentionDays: RetentionDays;
   lambdaTimeout: Duration;

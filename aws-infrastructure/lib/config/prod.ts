@@ -35,6 +35,7 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
       mongodb: "mongodb-prod",
       razorpay: "razorpay-prod",
       cognito: "cognito-prod",
+      webPush: "web-push-prod",
     },
     logRetentionDays: RetentionDays.ONE_MONTH,
     lambdaTimeout: Duration.seconds(25),

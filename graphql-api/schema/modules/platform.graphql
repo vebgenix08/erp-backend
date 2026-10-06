@@ -261,6 +261,7 @@ type Query {
   tenantEntitlements(tenantId: ID): [TenantEntitlement!]!
   platformIntegrations: [PlatformIntegration!]!
   inviteDeliveryEvents(email: AWSEmail!): [EmailDeliveryEvent!]!
+  pushNotificationStatus: PushNotificationStatus!
   institutionBranding: InstitutionBranding
   institutionProfile: InstitutionProfile
   campuses(status: CampusStatus, search: String): [Campus!]!
@@ -398,6 +399,9 @@ type Mutation {
   completeFirstAdminBootstrap(tenantId: ID!, inviteId: ID): FirstAdminBootstrap!
   setTenantEntitlement(input: SetTenantEntitlementInput!): TenantEntitlement!
   setPlatformIntegration(input: SetPlatformIntegrationInput!): PlatformIntegration!
+  registerPushSubscription(input: RegisterPushSubscriptionInput!): PushNotificationStatus!
+  removePushSubscription(endpoint: String!): PushNotificationStatus!
+  sendTestPushNotification(endpoint: String!): PushNotificationDeliveryResult!
   updateInstitutionProfile(input: UpdateInstitutionProfileInput!): InstitutionProfile!
   createCampus(input: CreateCampusInput!): Campus!
   createCampusSetup(input: CreateCampusSetupInput!): CampusSetupPayload!
