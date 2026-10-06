@@ -100,6 +100,20 @@ export class GithubOidcRole extends Construct {
       );
       this.role.addToPolicy(
         new iam.PolicyStatement({
+          sid: "ManageDevelopmentWebPushSecret",
+          actions: [
+            "secretsmanager:CreateSecret",
+            "secretsmanager:DescribeSecret",
+            "secretsmanager:GetSecretValue",
+            "secretsmanager:PutSecretValue",
+          ],
+          resources: [
+            `arn:aws:secretsmanager:${props.config.region}:${props.config.accountId}:secret:${props.config.secretNames.webPush}-*`,
+          ],
+        }),
+      );
+      this.role.addToPolicy(
+        new iam.PolicyStatement({
           sid: "VerifyDevelopmentEmailInfrastructure",
           actions: ["ses:GetEmailIdentity", "sqs:GetQueueUrl", "lambda:GetFunction"],
           resources: [
