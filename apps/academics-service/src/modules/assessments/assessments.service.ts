@@ -325,11 +325,41 @@ function assessmentDefinitionPageInput(value: unknown) {
   const campusId = optionalText("campusId");
   const classId = optionalText("classId");
   const search = optionalText("search");
+  const optionalDate = (key: "dateFrom" | "dateTo") => {
+    if (input[key] === undefined || input[key] === null || input[key] === "") return undefined;
+    if (typeof input[key] !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input[key])) {
+      throw new ValidationError([{ field: key, message: `${key} must be a valid date` }]);
+    }
+    return input[key];
+  };
+  const dateFrom = optionalDate("dateFrom");
+  const dateTo = optionalDate("dateTo");
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    throw new ValidationError([
+      { field: "dateTo", message: "dateTo must be on or after dateFrom" },
+    ]);
+  }
   let status: AssessmentDefinitionStatus | undefined;
   if (input.status === "DRAFT" || input.status === "OPEN" || input.status === "CLOSED") {
     status = input.status;
   } else if (input.status !== undefined) {
     throw new ValidationError([{ field: "status", message: "status is invalid" }]);
+  }
+  let assessmentKind: "EXAMINATION" | "INSTITUTION_TEST" | undefined;
+  if (input.assessmentKind === "EXAMINATION" || input.assessmentKind === "INSTITUTION_TEST") {
+    assessmentKind = input.assessmentKind;
+  } else if (input.assessmentKind !== undefined) {
+    throw new ValidationError([{ field: "assessmentKind", message: "assessmentKind is invalid" }]);
+  }
+  let deliveryMode: "ONLINE" | "OFFLINE" | "EXTERNAL" | undefined;
+  if (
+    input.deliveryMode === "ONLINE" ||
+    input.deliveryMode === "OFFLINE" ||
+    input.deliveryMode === "EXTERNAL"
+  ) {
+    deliveryMode = input.deliveryMode;
+  } else if (input.deliveryMode !== undefined) {
+    throw new ValidationError([{ field: "deliveryMode", message: "deliveryMode is invalid" }]);
   }
   return {
     academicYearId,
@@ -337,6 +367,10 @@ function assessmentDefinitionPageInput(value: unknown) {
     ...(classId ? { classId } : {}),
     ...(search ? { search } : {}),
     ...(status ? { status } : {}),
+    ...(assessmentKind ? { assessmentKind } : {}),
+    ...(deliveryMode ? { deliveryMode } : {}),
+    ...(dateFrom ? { dateFrom } : {}),
+    ...(dateTo ? { dateTo } : {}),
     page: integer("page", 1, 100_000),
     pageSize: integer("pageSize", 25, 100),
   };

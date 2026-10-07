@@ -293,7 +293,15 @@ test("assessment setup pages definitions on the server and retains all-class ass
   const records = [
     { id: "assessment-one", name: "Unit Test 1", classId: "class-eight", sequence: 1 },
     { id: "assessment-global", name: "General Assignment", classId: undefined, sequence: 2 },
-    { id: "assessment-two", name: "Unit Test 2", classId: "class-eight", sequence: 3 },
+    {
+      id: "assessment-two",
+      name: "Semester Examination",
+      classId: "class-eight",
+      sequence: 3,
+      assessmentKind: "EXAMINATION" as const,
+      deliveryMode: "ONLINE" as const,
+      assessmentDate: "2026-09-15",
+    },
   ];
   for (const record of records) {
     await repository.saveDefinition({
@@ -303,15 +311,15 @@ test("assessment setup pages definitions on the server and retains all-class ass
       academicYearId,
       ...(record.classId ? { classId: record.classId } : {}),
       name: record.name,
-      assessmentKind: "INSTITUTION_TEST",
-      assessmentDate: "2026-08-20",
+      assessmentKind: record.assessmentKind ?? "INSTITUTION_TEST",
+      assessmentDate: record.assessmentDate ?? "2026-08-20",
       attendanceWindowStart: "2026-08-01",
       attendanceWindowEnd: "2026-08-19",
       maximumMarks: 25,
       passMarks: 9,
       weightage: 100,
       decimalPlaces: 0,
-      deliveryMode: "OFFLINE",
+      deliveryMode: record.deliveryMode ?? "OFFLINE",
       scoringMode: "MARKS",
       commentsEnabled: true,
       moderationRequired: true,
@@ -336,6 +344,25 @@ test("assessment setup pages definitions on the server and retains all-class ass
   assert.deepEqual(
     page.items.map((item) => item.id),
     ["assessment-global"],
+  );
+  const filtered = await listAssessmentDefinitionPage(
+    {
+      academicYearId,
+      campusId: "campus-main",
+      assessmentKind: "EXAMINATION",
+      deliveryMode: "ONLINE",
+      dateFrom: "2026-09-01",
+      dateTo: "2026-09-30",
+      page: 1,
+      pageSize: 25,
+    },
+    context("TENANT_ADMIN"),
+    { repository },
+  );
+  assert.equal(filtered.total, 1);
+  assert.deepEqual(
+    filtered.items.map((item) => item.id),
+    ["assessment-two"],
   );
 });
 

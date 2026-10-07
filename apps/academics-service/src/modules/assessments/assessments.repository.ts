@@ -6,6 +6,8 @@ import {
 } from "../planning-store/planning-store.repository";
 import type {
   AssessmentDefinitionPage,
+  AssessmentDeliveryMode,
+  AssessmentKind,
   AssessmentDefinitionRecord,
   AssessmentDefinitionStatus,
   MarksSheetRecord,
@@ -16,6 +18,10 @@ export interface AssessmentDefinitionPageFilter {
   campusId?: string;
   classId?: string;
   status?: AssessmentDefinitionStatus;
+  assessmentKind?: AssessmentKind;
+  deliveryMode?: AssessmentDeliveryMode;
+  dateFrom?: string;
+  dateTo?: string;
   search?: string;
   page: number;
   pageSize: number;
@@ -80,6 +86,16 @@ export class PlanningAssessmentRepository implements AssessmentRepository {
       academicYearId: filter.academicYearId,
       ...(filter.campusId ? { campusId: filter.campusId } : {}),
       ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.assessmentKind ? { assessmentKind: filter.assessmentKind } : {}),
+      ...(filter.deliveryMode ? { deliveryMode: filter.deliveryMode } : {}),
+      ...(filter.dateFrom || filter.dateTo
+        ? {
+            assessmentDate: {
+              ...(filter.dateFrom ? { $gte: filter.dateFrom } : {}),
+              ...(filter.dateTo ? { $lte: filter.dateTo } : {}),
+            },
+          }
+        : {}),
       ...(filter.classId
         ? { $or: [{ classId: filter.classId }, { classId: { $exists: false } }] }
         : {}),

@@ -239,6 +239,14 @@ class MongoPlanningStore implements PlanningStore {
               sequence: 1,
               assessmentDate: 1,
             }),
+            collection.createIndex({
+              tenantId: 1,
+              academicYearId: 1,
+              campusId: 1,
+              assessmentKind: 1,
+              deliveryMode: 1,
+              assessmentDate: 1,
+            }),
           ]);
         }
         return createMongoCollectionAdapter(collection);

@@ -2732,6 +2732,10 @@ input AssessmentDefinitionPageInput {
   campusId: ID
   classId: ID
   status: AssessmentDefinitionStatus
+  assessmentKind: AssessmentKind
+  deliveryMode: AssessmentDeliveryMode
+  dateFrom: AWSDate
+  dateTo: AWSDate
   search: String
   page: Int = 1
   pageSize: Int = 25
