@@ -17,6 +17,7 @@ export function validateFeeOrderFilter(value: unknown): FeeOrderFilter {
     "studentId",
     "classId",
     "sectionId",
+    "sourceId",
     "search",
   ] as const) {
     if (input[key] !== undefined) {

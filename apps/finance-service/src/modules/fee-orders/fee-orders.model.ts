@@ -64,6 +64,7 @@ export interface FeeOrderFilter {
   sectionId?: string;
   status?: FeeOrderStatus;
   sourceType?: FeeOrderSourceType;
+  sourceId?: string;
   payableOnly?: boolean;
   search?: string;
   limit?: number;
