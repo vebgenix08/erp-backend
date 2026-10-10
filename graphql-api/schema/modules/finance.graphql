@@ -175,6 +175,7 @@ input FeeOrderFilter {
   sectionId: ID
   status: FeeOrderStatus
   sourceType: FeeOrderSourceType
+  sourceId: ID
   payableOnly: Boolean
   search: String
   limit: Int
