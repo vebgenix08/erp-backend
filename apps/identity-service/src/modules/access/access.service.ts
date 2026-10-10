@@ -16,6 +16,7 @@ import { accessPermissions } from "./access.permissions";
 import { accessRepository, type AccessRepository } from "./access.repository";
 import { validatePermissions, validateScope } from "./access.validator";
 import { identityAuditRepository, type IdentityAuditRepository } from "./identity-audit.repository";
+import { recommendedSystemRolePermissions } from "./system-role-permission-profiles";
 
 function tenant(context: RequestContext) {
   requireAuth(context.authContext);
@@ -122,6 +123,9 @@ export async function getAccessSnapshot(
     permissions: PERMISSION_CATALOG,
     assignments: [],
     rolePermissions: await repository.listRolePermissions(tenantId),
+    recommendedRolePermissions: recommendedSystemRolePermissions(
+      PERMISSION_CATALOG.map((permission) => permission.code),
+    ),
   };
 }
 export async function getAssignmentPage(

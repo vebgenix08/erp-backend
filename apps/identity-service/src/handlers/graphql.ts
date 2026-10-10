@@ -34,6 +34,15 @@ import {
 } from "../modules/employees/employees.service";
 import { employeeRepository } from "../modules/employees/employees.repository";
 import { resolvePrincipalAuthorization } from "../modules/access/authorization.service";
+import { CognitoPortalIdentityGateway } from "./cognito-portal-identity";
+import { studentAccessPermissions } from "../modules/student-access/student-access.permissions";
+import {
+  configureInstitutionAccess,
+  getInstitutionAccessSettings,
+  getStudentPortalAccess,
+  provisionPortalAccount,
+  resetPortalPassword,
+} from "../modules/student-access/student-access.service";
 import { readIdentityDashboardSlice } from "../modules/admin-dashboard/admin-dashboard-slice.repository";
 import {
   handleIdentitySessionHttp,
@@ -61,6 +70,7 @@ const TENANT_ADMIN_PERMISSIONS = [
   ...Object.values(rolePermissions),
   ...Object.values(accessPermissions),
   ...Object.values(employeePermissions),
+  ...Object.values(studentAccessPermissions),
 ];
 
 function claim(claims: Record<string, unknown>, ...names: string[]): string | undefined {
@@ -146,9 +156,19 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
     (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process
       ?.env ?? {};
   const userPoolId = runtime.COGNITO_USER_POOL_ID?.trim();
+  const academicsFunctionName =
+    runtime.ACADEMICS_FUNCTION_NAME?.trim() ||
+    (runtime.STAGE?.trim() ? `academics-service-graphql-${runtime.STAGE.trim()}` : undefined);
   const employeeDeps = userPoolId
     ? { identityGateway: new CognitoStaffIdentityGateway(userPoolId, runtime.AWS_REGION) }
     : {};
+  const portalDeps =
+    userPoolId && academicsFunctionName
+      ? {
+          identityGateway: new CognitoPortalIdentityGateway(userPoolId, runtime.AWS_REGION),
+          academicsFunctionName,
+        }
+      : null;
   switch (event.info.fieldName) {
     case "identityUsers":
       requirePermission(context.authContext, userPermissions.list);
@@ -178,6 +198,12 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
       return listEmployeeInviteAttempts(requiredId(args), context, employeeDeps);
     case "employeeInviteDeliveryEvents":
       return listEmployeeInviteDeliveryEvents(requiredId(args), context, employeeDeps);
+    case "institutionAccessSettings":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return getInstitutionAccessSettings(context, portalDeps);
+    case "studentPortalAccess":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return getStudentPortalAccess(requiredId(args), context, portalDeps);
     case "createEmployee": {
       const payload = input(args);
       if (typeof payload.customFields === "string") {
@@ -210,6 +236,15 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
       return deactivateEmployee(requiredId(args), context, employeeDeps);
     case "reactivateEmployee":
       return reactivateEmployee(requiredId(args), context, employeeDeps);
+    case "configureInstitutionAccess":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return configureInstitutionAccess(input(args), context, portalDeps);
+    case "provisionPortalAccount":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return provisionPortalAccount(input(args), context, portalDeps);
+    case "resetPortalPassword":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return resetPortalPassword(requiredId(args), context, portalDeps);
     case "createIdentityRole": {
       requirePermission(context.authContext, rolePermissions.create);
       const result = await createRole(context.tenantContext, input(args));
@@ -355,6 +390,17 @@ export async function handler(event: IdentityGraphqlEvent | unknown): Promise<un
       errorMessage: error instanceof Error ? error.message : String(error),
       ...(error instanceof Error && error.stack ? { errorStack: error.stack } : {}),
     });
-    throw toGraphqlError(error, traceId);
+    const graphqlError = toGraphqlError(error, traceId);
+    const runtime =
+      (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process
+        ?.env ?? {};
+    if (
+      runtime.STAGE === "dev" &&
+      graphqlError.name === "INTERNAL_SERVER_ERROR" &&
+      error instanceof Error
+    ) {
+      graphqlError.message = error.message;
+    }
+    throw graphqlError;
   }
 }

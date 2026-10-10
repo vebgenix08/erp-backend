@@ -46,6 +46,7 @@ export function validateNotificationPolicy(input: unknown): NotificationPolicyIn
       audience,
       email: eventValue.email === true,
       sms: eventValue.sms === true,
+      push: eventValue.push === true,
     };
   });
   if (mapped.length !== DEFAULT_NOTIFICATION_EVENTS.length)
@@ -55,6 +56,7 @@ export function validateNotificationPolicy(input: unknown): NotificationPolicyIn
     replyToEmail: optionalEmail(value.replyToEmail, "replyToEmail"),
     emailEnabled: value.emailEnabled !== false,
     smsEnabled: value.smsEnabled === true,
+    pushEnabled: value.pushEnabled !== false,
     timezone,
     events: mapped,
   };

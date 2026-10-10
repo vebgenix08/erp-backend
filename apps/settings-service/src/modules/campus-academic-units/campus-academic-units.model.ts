@@ -1,4 +1,4 @@
-export type AcademicUnitType = "SCHOOL" | "PU" | "DEGREE";
+export type AcademicUnitType = "SCHOOL" | "PU" | "DEGREE" | "DIPLOMA" | "OTHER";
 export type AcademicUnitStatus = "ACTIVE" | "INACTIVE";
 
 export interface CampusAcademicUnitRecord {

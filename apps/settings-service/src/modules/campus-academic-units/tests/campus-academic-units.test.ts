@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { InMemoryCampusAcademicUnitRepository } from "../campus-academic-units.repository";
+import { validateAcademicUnitCreateInput } from "../campus-academic-units.validator";
 
 test("academic units are separate tenant and campus scoped records", async () => {
   const repository = new InMemoryCampusAcademicUnitRepository();
@@ -43,5 +44,24 @@ test("one campus can have two school units with different curricula", async () =
         curriculumOrAffiliationId: "CBSE",
       }),
     /already exists/,
+  );
+});
+
+test("diploma and other academic unit types are accepted", () => {
+  assert.equal(
+    validateAcademicUnitCreateInput({
+      name: "Polytechnic",
+      type: "DIPLOMA",
+      curriculumOrAffiliationId: "STATE_TECHNICAL_BOARD",
+    }).type,
+    "DIPLOMA",
+  );
+  assert.equal(
+    validateAcademicUnitCreateInput({
+      name: "Vocational Centre",
+      type: "OTHER",
+      curriculumOrAffiliationId: "INDEPENDENT",
+    }).type,
+    "OTHER",
   );
 });

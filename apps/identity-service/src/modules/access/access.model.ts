@@ -66,6 +66,7 @@ export interface ResolvedAuthorizationSnapshot {
   roles: ResolvedAuthorizationRole[];
   permissions: string[];
   scopes: ResolvedAuthorizationScope[];
+  capabilities: import("@school-erp/types").TenantCapabilityAccess;
 }
 export interface PermissionCatalogItem {
   code: string;
@@ -97,6 +98,14 @@ const PERMISSION_ROWS = [
   ["identity.user.update", "Identity", "Users", "Update"],
   ["identity.user.deactivate", "Identity", "Users", "Deactivate"],
   ["identity.user.invite", "Identity", "Users", "Invite"],
+  ["identity.student-access.read", "Identity", "Student and parent access", "Read"],
+  ["identity.student-access.manage", "Identity", "Student and parent access", "Manage"],
+  [
+    "identity.student-access.reset-password",
+    "Identity",
+    "Student and parent access",
+    "Reset password",
+  ],
   ["identity.role.read", "Identity", "Roles", "Read"],
   ["identity.role.create", "Identity", "Roles", "Create"],
   ["identity.role.update", "Identity", "Roles", "Update"],
@@ -128,6 +137,7 @@ const PERMISSION_ROWS = [
   ["finance.setup.manage", "Finance", "Fee setup", "Manage"],
   ["finance.payment.read", "Finance", "Payments", "Read"],
   ["finance.payment.collect", "Finance", "Payments", "Collect"],
+  ["finance.payment-gateway.manage", "Finance", "Online payments", "Manage gateway"],
   ["finance.payment.void", "Finance", "Payments", "Void incorrect payment"],
   ["finance.payment.refund", "Finance", "Payments", "Refund eligible payment"],
   ["finance.payment-adjustment.read", "Finance", "Payment adjustments", "Read"],

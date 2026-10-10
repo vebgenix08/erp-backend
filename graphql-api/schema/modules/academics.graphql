@@ -1661,6 +1661,15 @@ enum AssessmentScoringMode {
   MARKS
   RUBRIC
 }
+enum AssessmentDeliveryMode {
+  ONLINE
+  OFFLINE
+  EXTERNAL
+}
+enum AssessmentKind {
+  EXAMINATION
+  INSTITUTION_TEST
+}
 enum MarksModerationAction {
   APPROVE
   RETURN
@@ -1676,12 +1685,26 @@ input AssessmentDefinitionFilterInput {
   campusId: ID
   classId: ID
 }
+input AssessmentDefinitionPageInput {
+  academicYearId: ID!
+  campusId: ID
+  classId: ID
+  status: AssessmentDefinitionStatus
+  assessmentKind: AssessmentKind
+  deliveryMode: AssessmentDeliveryMode
+  dateFrom: AWSDate
+  dateTo: AWSDate
+  search: String
+  page: Int = 1
+  pageSize: Int = 25
+}
 input SaveAssessmentDefinitionInput {
   id: ID
   campusId: ID!
   academicYearId: ID!
   classId: ID
   name: String!
+  assessmentKind: AssessmentKind
   assessmentDate: AWSDate!
   attendanceWindowStart: AWSDate!
   attendanceWindowEnd: AWSDate!
@@ -1689,6 +1712,7 @@ input SaveAssessmentDefinitionInput {
   passMarks: Float
   weightage: Float
   decimalPlaces: Int
+  deliveryMode: AssessmentDeliveryMode
   scoringMode: AssessmentScoringMode
   commentsEnabled: Boolean
   moderationRequired: Boolean
@@ -1715,11 +1739,16 @@ input SetAssessmentDefinitionStatusInput {
   status: AssessmentDefinitionStatus!
   expectedVersion: Int!
 }
+input DeleteAssessmentDefinitionInput {
+  id: ID!
+  expectedVersion: Int!
+}
 input TeacherMarksWorkspaceInput {
   academicYearId: ID
   campusId: ID
   subjectOfferingId: ID
   assessmentId: ID
+  metadataOnly: Boolean = false
 }
 input TeacherMarkStudentInput {
   studentId: ID!
@@ -1757,6 +1786,7 @@ type AssessmentDefinition {
   academicYearId: ID!
   classId: ID
   name: String!
+  assessmentKind: AssessmentKind!
   assessmentDate: AWSDate!
   attendanceWindowStart: AWSDate!
   attendanceWindowEnd: AWSDate!
@@ -1764,6 +1794,7 @@ type AssessmentDefinition {
   passMarks: Float!
   weightage: Float!
   decimalPlaces: Int!
+  deliveryMode: AssessmentDeliveryMode!
   scoringMode: AssessmentScoringMode!
   commentsEnabled: Boolean!
   moderationRequired: Boolean!
@@ -1776,6 +1807,13 @@ type AssessmentDefinition {
   createdAt: AWSDateTime!
   updatedBy: ID!
   updatedAt: AWSDateTime!
+}
+type AssessmentDefinitionPage {
+  items: [AssessmentDefinition!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
 }
 type AssessmentGradeBand {
   code: String!

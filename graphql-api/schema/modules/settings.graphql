@@ -361,6 +361,7 @@ type NotificationEventPolicy {
   audience: NotificationAudience!
   email: Boolean!
   sms: Boolean!
+  push: Boolean!
 }
 type NotificationPolicy {
   id: ID!
@@ -369,6 +370,7 @@ type NotificationPolicy {
   replyToEmail: AWSEmail
   emailEnabled: Boolean!
   smsEnabled: Boolean!
+  pushEnabled: Boolean!
   timezone: String!
   events: [NotificationEventPolicy!]!
   createdAt: AWSDateTime!
@@ -379,12 +381,38 @@ input NotificationEventPolicyInput {
   audience: NotificationAudience!
   email: Boolean!
   sms: Boolean!
+  push: Boolean!
 }
 input UpdateNotificationPolicyInput {
   adminEmail: AWSEmail
   replyToEmail: AWSEmail
   emailEnabled: Boolean!
   smsEnabled: Boolean!
+  pushEnabled: Boolean!
   timezone: String!
   events: [NotificationEventPolicyInput!]!
+}
+
+input PushSubscriptionKeysInput {
+  p256dh: String!
+  auth: String!
+}
+
+input RegisterPushSubscriptionInput {
+  endpoint: String!
+  keys: PushSubscriptionKeysInput!
+  expirationTime: AWSDateTime
+}
+
+type PushNotificationStatus {
+  configured: Boolean!
+  subscribed: Boolean!
+  deviceCount: Int!
+  publicKey: String
+}
+
+type PushNotificationDeliveryResult {
+  delivered: Int!
+  failed: Int!
+  removed: Int!
 }

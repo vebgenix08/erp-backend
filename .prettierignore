@@ -5,7 +5,6 @@ dist-tests
 coverage
 cdk.out
 frontend/.vite
-tools/graphify/repo-graph
 pnpm-lock.yaml
 backend/graphql-api/generated/schema.graphql
 graphql-api/generated/schema.graphql

@@ -16,7 +16,6 @@ const services = [
   "academics-service",
   "finance-service",
   "comms-service",
-  "results-service",
   "storage-service",
 ];
 const root = baseUrl.replace(/\/+$/, "");

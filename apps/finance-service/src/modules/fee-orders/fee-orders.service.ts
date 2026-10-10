@@ -8,7 +8,6 @@ import {
 } from "../fee-configuration/fee-configuration.repository";
 import type {
   FeeMappingRecord,
-  FeeScheduleRecord,
   FeeStructureRecord,
 } from "../fee-configuration/fee-configuration.model";
 import { toFeeOrderView } from "./fee-orders.mapper";
@@ -66,7 +65,6 @@ function selectMapping(
 
 function buildCharges(
   structure: FeeStructureRecord,
-  schedule: FeeScheduleRecord,
   heads: Map<string, { code: string; name: string; refundable: boolean }>,
 ): FeeOrderCharge[] {
   return structure.components.map((component, index) => {
@@ -170,7 +168,7 @@ export async function generateFeeOrderFromEnrollment(
       .filter((item) => item.status === "ACTIVE")
       .map((item) => [item.id, { code: item.code, name: item.name, refundable: item.refundable }]),
   );
-  const baseCharges = buildCharges(structure, schedule, heads);
+  const baseCharges = buildCharges(structure, heads);
   const appliedTransferCreditMinor = Math.min(transferCreditMinor, structure.totalAmountMinor);
   const residualTransferCreditMinor = Math.max(0, transferCreditMinor - structure.totalAmountMinor);
   const charges = applyTransferCredit(baseCharges, appliedTransferCreditMinor);

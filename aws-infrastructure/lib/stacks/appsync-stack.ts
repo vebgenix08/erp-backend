@@ -138,6 +138,20 @@ export class AppSyncStack extends Stack {
       typeName: "Query",
       fieldName: "inviteDeliveryEvents",
     });
+    commsDataSource.createResolver("CommsQueryPushNotificationStatus", {
+      typeName: "Query",
+      fieldName: "pushNotificationStatus",
+    });
+    for (const fieldName of [
+      "registerPushSubscription",
+      "removePushSubscription",
+      "sendTestPushNotification",
+    ]) {
+      commsDataSource.createResolver(`CommsMutation${fieldName}`, {
+        typeName: "Mutation",
+        fieldName,
+      });
+    }
     for (const fieldName of [
       "currentTenantSummary",
       "tenants",
@@ -188,6 +202,8 @@ export class AppSyncStack extends Stack {
       "employee",
       "employeeInviteAttempts",
       "employeeInviteDeliveryEvents",
+      "institutionAccessSettings",
+      "studentPortalAccess",
     ]) {
       identityDataSource.createResolver(`IdentityQuery${fieldName}`, {
         typeName: "Query",
@@ -206,6 +222,9 @@ export class AppSyncStack extends Stack {
       "resendEmployeeInvite",
       "deactivateEmployee",
       "reactivateEmployee",
+      "configureInstitutionAccess",
+      "provisionPortalAccount",
+      "resetPortalPassword",
     ]) {
       identityDataSource.createResolver(`IdentityMutation${fieldName}`, {
         typeName: "Mutation",
@@ -294,6 +313,7 @@ export class AppSyncStack extends Stack {
       "teacherLeadershipWorkspace",
       "teacherAttendanceWorkspace",
       "assessmentDefinitions",
+      "assessmentDefinitionPage",
       "teacherMarksWorkspace",
       "marksModerationQueue",
       "teacherDailyStudentUpdates",
@@ -405,6 +425,7 @@ export class AppSyncStack extends Stack {
       "saveTeacherWorkloadPolicy",
       "saveTeacherAttendance",
       "saveAssessmentDefinition",
+      "deleteAssessmentDefinition",
       "setAssessmentDefinitionStatus",
       "saveTeacherMarks",
       "moderateMarksSheet",
@@ -515,6 +536,18 @@ export class AppSyncStack extends Stack {
       typeName: "Query",
       fieldName: "feeOrder",
     });
+    financeDataSource.createResolver("FinanceQueryRazorpayGatewayConfig", {
+      typeName: "Query",
+      fieldName: "razorpayGatewayConfig",
+    });
+    financeDataSource.createResolver("FinanceQueryRazorpayPaymentAttempts", {
+      typeName: "Query",
+      fieldName: "razorpayPaymentAttempts",
+    });
+    financeDataSource.createResolver("FinanceQueryRazorpayPaymentAttemptPage", {
+      typeName: "Query",
+      fieldName: "razorpayPaymentAttemptPage",
+    });
     for (const fieldName of [
       "createFeeHead",
       "updateFeeHead",
@@ -552,6 +585,18 @@ export class AppSyncStack extends Stack {
       typeName: "Mutation",
       fieldName: "retryFeeOrderRecovery",
     });
+    for (const fieldName of [
+      "saveRazorpayGatewayConfig",
+      "testRazorpayGatewayConnection",
+      "createRazorpayOrder",
+      "verifyRazorpayPayment",
+      "recordRazorpayCheckoutOutcome",
+    ]) {
+      financeDataSource.createResolver(`FinanceMutation${fieldName}`, {
+        typeName: "Mutation",
+        fieldName,
+      });
+    }
 
     new CfnOutput(this, "GraphqlUrl", { value: this.api.graphqlUrl });
     new CfnOutput(this, "GraphqlApiId", { value: this.api.apiId });

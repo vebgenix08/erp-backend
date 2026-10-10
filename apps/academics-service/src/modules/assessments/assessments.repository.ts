@@ -4,7 +4,28 @@ import {
   type PlanningDocument,
   type PlanningStore,
 } from "../planning-store/planning-store.repository";
-import type { AssessmentDefinitionRecord, MarksSheetRecord } from "./assessments.model";
+import type {
+  AssessmentDefinitionPage,
+  AssessmentDeliveryMode,
+  AssessmentKind,
+  AssessmentDefinitionRecord,
+  AssessmentDefinitionStatus,
+  MarksSheetRecord,
+} from "./assessments.model";
+
+export interface AssessmentDefinitionPageFilter {
+  academicYearId: string;
+  campusId?: string;
+  classId?: string;
+  status?: AssessmentDefinitionStatus;
+  assessmentKind?: AssessmentKind;
+  deliveryMode?: AssessmentDeliveryMode;
+  dateFrom?: string;
+  dateTo?: string;
+  search?: string;
+  page: number;
+  pageSize: number;
+}
 
 const toDocument = <RecordType extends { id: string; tenantId: string }>(
   record: RecordType,
@@ -21,11 +42,16 @@ const fromDocument = <RecordType>(document: PlanningDocument): RecordType => {
 
 export interface AssessmentRepository {
   listDefinitions(tenantId: string, academicYearId: string): Promise<AssessmentDefinitionRecord[]>;
+  listDefinitionPage(
+    tenantId: string,
+    filter: AssessmentDefinitionPageFilter,
+  ): Promise<AssessmentDefinitionPage>;
   getDefinition(tenantId: string, id: string): Promise<AssessmentDefinitionRecord | null>;
   saveDefinition(
     record: AssessmentDefinitionRecord,
     expectedVersion?: number,
   ): Promise<AssessmentDefinitionRecord>;
+  deleteDefinition(tenantId: string, id: string, expectedVersion: number): Promise<boolean>;
   findSheet(
     tenantId: string,
     employeeId: string,
@@ -55,6 +81,42 @@ export class PlanningAssessmentRepository implements AssessmentRepository {
       );
   }
 
+  async listDefinitionPage(tenantId: string, filter: AssessmentDefinitionPageFilter) {
+    const query: Record<string, unknown> = {
+      academicYearId: filter.academicYearId,
+      ...(filter.campusId ? { campusId: filter.campusId } : {}),
+      ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.assessmentKind ? { assessmentKind: filter.assessmentKind } : {}),
+      ...(filter.deliveryMode ? { deliveryMode: filter.deliveryMode } : {}),
+      ...(filter.dateFrom || filter.dateTo
+        ? {
+            assessmentDate: {
+              ...(filter.dateFrom ? { $gte: filter.dateFrom } : {}),
+              ...(filter.dateTo ? { $lte: filter.dateTo } : {}),
+            },
+          }
+        : {}),
+      ...(filter.classId
+        ? { $or: [{ classId: filter.classId }, { classId: { $exists: false } }] }
+        : {}),
+      ...(filter.search
+        ? { name: { $regex: filter.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } }
+        : {}),
+    };
+    const { items, total } = await this.store.listPage("assessment_definitions", tenantId, query, {
+      sort: { sequence: 1, assessmentDate: 1, _id: 1 },
+      skip: (filter.page - 1) * filter.pageSize,
+      limit: filter.pageSize,
+    });
+    return {
+      items: items.map((row) => fromDocument<AssessmentDefinitionRecord>(row)),
+      page: filter.page,
+      pageSize: filter.pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / filter.pageSize)),
+    };
+  }
+
   async getDefinition(tenantId: string, id: string) {
     const row = await this.store.get("assessment_definitions", tenantId, id);
     return row ? fromDocument<AssessmentDefinitionRecord>(row) : null;
@@ -62,6 +124,10 @@ export class PlanningAssessmentRepository implements AssessmentRepository {
 
   async saveDefinition(record: AssessmentDefinitionRecord, expectedVersion?: number) {
     return this.save("assessment_definitions", record, expectedVersion, "assessment definition");
+  }
+
+  async deleteDefinition(tenantId: string, id: string, expectedVersion: number) {
+    return this.store.delete("assessment_definitions", tenantId, id, expectedVersion);
   }
 
   async findSheet(

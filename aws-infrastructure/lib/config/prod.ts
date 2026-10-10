@@ -15,7 +15,6 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     ],
     githubEnvironments: inputs.githubEnvironments ?? ["production"],
     cognitoDomainPrefix: inputs.cognitoDomainPrefix ?? "erp-prod",
-    apiName: "api-prod",
     httpApiName: "http-api-prod",
     restApiName: "rest-api-prod",
     graphqlApiName: "graphql-api-prod",
@@ -36,6 +35,7 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
       mongodb: "mongodb-prod",
       razorpay: "razorpay-prod",
       cognito: "cognito-prod",
+      webPush: "web-push-prod",
     },
     logRetentionDays: RetentionDays.ONE_MONTH,
     lambdaTimeout: Duration.seconds(25),
@@ -46,19 +46,6 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     cdkEnvironment: {
       account: inputs.accountId,
       region: inputs.region,
-    },
-    appConfig: {
-      environment: "prod",
-      services: [
-        "platform-service",
-        "identity-service",
-        "admissions-service",
-        "academics-service",
-        "finance-service",
-        "comms-service",
-        "results-service",
-        "storage-service",
-      ],
     },
   };
 }

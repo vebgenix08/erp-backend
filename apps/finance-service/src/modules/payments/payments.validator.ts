@@ -83,10 +83,6 @@ export function validateCollectPayment(input: unknown): CollectPaymentInput {
       throw new BadRequestError("note cannot exceed 500 characters");
     result.note = value.note.trim();
   }
-  if (method !== "CASH" && !result.reference)
-    throw new BadRequestError(
-      `reference is required for ${method.toLowerCase().replaceAll("_", " ")} payments`,
-    );
   if (typeof value.paidAt === "string" && value.paidAt.trim()) {
     if (Number.isNaN(Date.parse(value.paidAt))) throw new BadRequestError("paidAt is invalid");
     result.paidAt = value.paidAt;

@@ -12,7 +12,6 @@
     "@school-erp/mongodb": "workspace:*",
     "@school-erp/numbering": "workspace:*",
     "@school-erp/service-client": "workspace:*",
-    "@school-erp/test-utils": "workspace:*",
     "@school-erp/types": "workspace:*",
     "@school-erp/validation": "workspace:*",
     "mongodb": "^6.19.0",
@@ -27,6 +26,10 @@
     "migrate:subject-planning": "node scripts/migrations/002-subject-planning-and-timetable.mjs",
     "migrate:reconcile-draft-timetables": "node scripts/migrations/003-reconcile-draft-timetables.mjs",
     "migrate:assign-program-academic-units": "node scripts/migrations/004-assign-program-academic-units.mjs",
-    "migrate:planning-indexes": "node scripts/migrations/005-planning-query-indexes.mjs"
+    "migrate:planning-indexes": "node scripts/migrations/005-planning-query-indexes.mjs",
+    "migrate:assessment-defaults": "node scripts/migrations/006-assessment-definition-defaults.mjs"
+  },
+  "devDependencies": {
+    "@school-erp/test-utils": "workspace:*"
   }
 }

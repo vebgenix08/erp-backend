@@ -362,6 +362,7 @@ test("retry reconciles Cognito success after ERP identity write failure", async 
     listPage: (...args) => realUsers.listPage(...args),
     getById: (...args) => realUsers.getById(...args),
     getByEmail: (...args) => realUsers.getByEmail(...args),
+    getByLoginId: (...args) => realUsers.getByLoginId(...args),
     getByAuthUserId: (...args) => realUsers.getByAuthUserId(...args),
     create: async (...args) => {
       if (failCreate) {

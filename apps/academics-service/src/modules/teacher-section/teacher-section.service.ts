@@ -73,10 +73,7 @@ async function scopedSection(
     deps,
   );
   const available = workspace.responsibilities.filter(
-    (item) =>
-      ["CLASS_TEACHER", "SECTION_INCHARGE"].includes(item.responsibilityType) &&
-      item.sectionId &&
-      item.classId,
+    (item) => item.responsibilityType === "CLASS_TEACHER" && item.sectionId && item.classId,
   );
   const selected = input.sectionId
     ? available.find((item) => item.sectionId === input.sectionId)

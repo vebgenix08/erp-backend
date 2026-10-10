@@ -1,0 +1,62 @@
+name: backend-development-email-verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: backend-development-email-verification
+  cancel-in-progress: false
+
+jobs:
+  verify-email-infrastructure:
+    runs-on: ubuntu-latest
+    environment: development
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_OIDC_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Verify SES identity and event processing
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          verified=$(aws sesv2 get-email-identity \
+            --email-identity sun-strom.in \
+            --query 'VerifiedForSendingStatus' \
+            --output text)
+          if [[ "$verified" != "True" ]]; then
+            echo "SES identity sun-strom.in is not verified for sending" >&2
+            exit 1
+          fi
+
+          queue_url=$(aws sqs get-queue-url \
+            --queue-name email-events-dev \
+            --query 'QueueUrl' \
+            --output text)
+          dlq_url=$(aws sqs get-queue-url \
+            --queue-name email-events-dev-dlq \
+            --query 'QueueUrl' \
+            --output text)
+          [[ -n "$queue_url" && "$queue_url" != "None" ]]
+          [[ -n "$dlq_url" && "$dlq_url" != "None" ]]
+
+          aws lambda get-function \
+            --function-name comms-email-events-dev \
+            --query 'Configuration.FunctionName' \
+            --output text >/dev/null
+
+          enabled_mappings=$(aws lambda list-event-source-mappings \
+            --function-name comms-email-events-dev \
+            --query "length(EventSourceMappings[?State=='Enabled'])" \
+            --output text)
+          if [[ "$enabled_mappings" -lt 1 ]]; then
+            echo "No enabled event source mapping exists for comms-email-events-dev" >&2
+            exit 1
+          fi
+
+          echo "Development email infrastructure is configured and connected."

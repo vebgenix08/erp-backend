@@ -1,7 +1,9 @@
 import { ValidationError } from "@school-erp/errors";
 import type {
+  AssessmentDeliveryMode,
   AssessmentDefinitionStatus,
   AssessmentGradeBand,
+  AssessmentKind,
   AssessmentRubricCriterion,
   AssessmentScoringMode,
   StudentMarkStatus,
@@ -120,6 +122,44 @@ function rubricCriteria(value: unknown): AssessmentRubricCriterion[] {
 
 export function validateAssessmentDefinitionInput(value: unknown) {
   const input = object(value);
+  let assessmentKind: AssessmentKind = "INSTITUTION_TEST";
+  if (
+    input.assessmentKind !== undefined &&
+    input.assessmentKind !== null &&
+    input.assessmentKind !== ""
+  ) {
+    if (
+      !(<const>["EXAMINATION", "INSTITUTION_TEST"]).includes(input.assessmentKind as AssessmentKind)
+    ) {
+      throw new ValidationError([
+        {
+          field: "assessmentKind",
+          message: "assessmentKind must be EXAMINATION or INSTITUTION_TEST",
+        },
+      ]);
+    }
+    assessmentKind = input.assessmentKind as AssessmentKind;
+  }
+  let deliveryMode: AssessmentDeliveryMode = "OFFLINE";
+  if (
+    input.deliveryMode !== undefined &&
+    input.deliveryMode !== null &&
+    input.deliveryMode !== ""
+  ) {
+    if (
+      !(<const>["ONLINE", "OFFLINE", "EXTERNAL"]).includes(
+        input.deliveryMode as AssessmentDeliveryMode,
+      )
+    ) {
+      throw new ValidationError([
+        {
+          field: "deliveryMode",
+          message: "deliveryMode must be ONLINE, OFFLINE or EXTERNAL",
+        },
+      ]);
+    }
+    deliveryMode = input.deliveryMode as AssessmentDeliveryMode;
+  }
   const attendanceWindowStart = date(input.attendanceWindowStart, "attendanceWindowStart");
   const attendanceWindowEnd = date(input.attendanceWindowEnd, "attendanceWindowEnd");
   const assessmentDate = date(input.assessmentDate, "assessmentDate");
@@ -176,6 +216,7 @@ export function validateAssessmentDefinitionInput(value: unknown) {
     academicYearId: text(input.academicYearId, "academicYearId"),
     ...(optionalText(input.classId) ? { classId: optionalText(input.classId)! } : {}),
     name: text(input.name, "name"),
+    assessmentKind,
     assessmentDate,
     attendanceWindowStart,
     attendanceWindowEnd,
@@ -183,6 +224,7 @@ export function validateAssessmentDefinitionInput(value: unknown) {
     passMarks,
     weightage,
     decimalPlaces,
+    deliveryMode,
     scoringMode,
     commentsEnabled: input.commentsEnabled !== false,
     moderationRequired: input.moderationRequired !== false,
@@ -210,6 +252,14 @@ export function validateAssessmentStatus(value: unknown) {
   };
 }
 
+export function validateDeleteAssessmentDefinition(value: unknown) {
+  const input = object(value);
+  return {
+    id: text(input.id, "id"),
+    expectedVersion: Math.trunc(positive(input.expectedVersion, "expectedVersion")),
+  };
+}
+
 export function validateTeacherMarksWorkspaceInput(value: unknown) {
   const input = object(value);
   return {
@@ -223,6 +273,7 @@ export function validateTeacherMarksWorkspaceInput(value: unknown) {
     ...(optionalText(input.assessmentId)
       ? { assessmentId: optionalText(input.assessmentId)! }
       : {}),
+    metadataOnly: input.metadataOnly === true,
   };
 }
 

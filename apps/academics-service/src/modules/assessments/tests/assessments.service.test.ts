@@ -7,13 +7,16 @@ import { InMemoryStudentRepository } from "../../students/students.repository";
 import type { TeacherWorkloadWorkspace } from "../../teacher-workload/teacher-workload.model";
 import { PlanningAssessmentRepository } from "../assessments.repository";
 import {
+  deleteAssessmentDefinition,
   getMarksModerationQueue,
   getTeacherMarksWorkspace,
+  listAssessmentDefinitionPage,
   moderateMarksSheet,
   saveAssessmentDefinition,
   saveTeacherMarks,
   setAssessmentDefinitionStatus,
 } from "../assessments.service";
+import { validateAssessmentDefinitionInput } from "../assessments.validator";
 
 const tenantId = "tenant-assessments";
 const academicYearId = "year-2026";
@@ -159,6 +162,8 @@ async function dependencies() {
     context("TENANT_ADMIN"),
     deps,
   );
+  assert.equal(draft.deliveryMode, "OFFLINE");
+  assert.equal(draft.assessmentKind, "INSTITUTION_TEST");
   const assessment = await setAssessmentDefinitionStatus(
     {
       id: draft.id,
@@ -202,6 +207,162 @@ test("teacher marks workspace uses assigned offering, active roster and submitte
   assert.deepEqual(
     result.students.map((student) => student.attendanceAttended),
     [1, 0],
+  );
+});
+
+test("tenant admin can delete only a draft assessment definition", async () => {
+  const store = new InMemoryPlanningStore();
+  const repository = new PlanningAssessmentRepository(store);
+  const deps = { repository, now: () => new Date("2026-08-20T10:00:00.000Z") };
+  const draft = await saveAssessmentDefinition(
+    {
+      campusId: "campus-main",
+      academicYearId,
+      classId: "class-eight",
+      name: "Temporary verification test",
+      assessmentDate: "2026-08-20",
+      attendanceWindowStart: "2026-08-01",
+      attendanceWindowEnd: "2026-08-19",
+      maximumMarks: 25,
+      sequence: 1,
+    },
+    context("TENANT_ADMIN"),
+    deps,
+  );
+
+  assert.equal(
+    await deleteAssessmentDefinition(
+      { id: draft.id, expectedVersion: draft.version },
+      context("TENANT_ADMIN"),
+      deps,
+    ),
+    true,
+  );
+  assert.equal(await repository.getDefinition(tenantId, draft.id), null);
+
+  const openedDraft = await saveAssessmentDefinition(
+    {
+      campusId: "campus-main",
+      academicYearId,
+      name: "Published verification test",
+      assessmentDate: "2026-08-21",
+      attendanceWindowStart: "2026-08-01",
+      attendanceWindowEnd: "2026-08-20",
+      maximumMarks: 25,
+      sequence: 2,
+    },
+    context("TENANT_ADMIN"),
+    deps,
+  );
+  const opened = await setAssessmentDefinitionStatus(
+    { id: openedDraft.id, status: "OPEN", expectedVersion: openedDraft.version },
+    context("TENANT_ADMIN"),
+    deps,
+  );
+  await assert.rejects(
+    deleteAssessmentDefinition(
+      { id: opened.id, expectedVersion: opened.version },
+      context("TENANT_ADMIN"),
+      deps,
+    ),
+    /only a draft examination or test can be deleted/,
+  );
+});
+
+test("teacher report options do not load student result data", async () => {
+  const deps = await dependencies();
+  const result = await getTeacherMarksWorkspace(
+    { academicYearId, metadataOnly: true },
+    context("TEACHER"),
+    deps,
+  );
+  assert.equal(result.selectedOffering?.id, "offering-mathematics");
+  assert.equal(result.selectedAssessment?.id, deps.assessment.id);
+  assert.deepEqual(result.students, []);
+  assert.deepEqual(result.summary, {
+    students: 0,
+    recorded: 0,
+    absent: 0,
+    pending: 0,
+  });
+});
+
+test("assessment setup pages definitions on the server and retains all-class assessments", async () => {
+  const store = new InMemoryPlanningStore();
+  const repository = new PlanningAssessmentRepository(store);
+  const records = [
+    { id: "assessment-one", name: "Unit Test 1", classId: "class-eight", sequence: 1 },
+    { id: "assessment-global", name: "General Assignment", classId: undefined, sequence: 2 },
+    {
+      id: "assessment-two",
+      name: "Semester Examination",
+      classId: "class-eight",
+      sequence: 3,
+      assessmentKind: "EXAMINATION" as const,
+      deliveryMode: "ONLINE" as const,
+      assessmentDate: "2026-09-15",
+    },
+  ];
+  for (const record of records) {
+    await repository.saveDefinition({
+      id: record.id,
+      tenantId,
+      campusId: "campus-main",
+      academicYearId,
+      ...(record.classId ? { classId: record.classId } : {}),
+      name: record.name,
+      assessmentKind: record.assessmentKind ?? "INSTITUTION_TEST",
+      assessmentDate: record.assessmentDate ?? "2026-08-20",
+      attendanceWindowStart: "2026-08-01",
+      attendanceWindowEnd: "2026-08-19",
+      maximumMarks: 25,
+      passMarks: 9,
+      weightage: 100,
+      decimalPlaces: 0,
+      deliveryMode: record.deliveryMode ?? "OFFLINE",
+      scoringMode: "MARKS",
+      commentsEnabled: true,
+      moderationRequired: true,
+      gradeScale: [],
+      rubricCriteria: [],
+      sequence: record.sequence,
+      status: "DRAFT",
+      version: 1,
+      createdBy: "admin",
+      createdAt: "2026-08-01T00:00:00.000Z",
+      updatedBy: "admin",
+      updatedAt: "2026-08-01T00:00:00.000Z",
+    });
+  }
+  const page = await listAssessmentDefinitionPage(
+    { academicYearId, campusId: "campus-main", classId: "class-eight", page: 2, pageSize: 1 },
+    context("TENANT_ADMIN"),
+    { repository },
+  );
+  assert.equal(page.total, 3);
+  assert.equal(page.totalPages, 3);
+  assert.deepEqual(
+    page.items.map((item) => item.id),
+    ["assessment-global"],
+  );
+  const filtered = await listAssessmentDefinitionPage(
+    {
+      academicYearId,
+      campusId: "campus-main",
+      assessmentKind: "EXAMINATION",
+      deliveryMode: "ONLINE",
+      dateFrom: "2026-09-01",
+      dateTo: "2026-09-30",
+      page: 1,
+      pageSize: 25,
+    },
+    context("TENANT_ADMIN"),
+    { repository },
+  );
+  assert.equal(filtered.total, 1);
+  assert.deepEqual(
+    filtered.items.map((item) => item.id),
+    ["assessment-two"],
   );
 });
 
@@ -282,6 +443,28 @@ test("marks enforce configured maximum and submitted sheets are immutable", asyn
 test("assessment repository does not return definitions from another tenant", async () => {
   const deps = await dependencies();
   assert.equal((await deps.repository.listDefinitions("another-tenant", academicYearId)).length, 0);
+});
+
+test("assessment delivery mode rejects unsupported values", () => {
+  assert.throws(
+    () =>
+      validateAssessmentDefinitionInput({
+        campusId: "campus-main",
+        academicYearId,
+        name: "Unsupported delivery",
+        assessmentDate: "2026-08-20",
+        attendanceWindowStart: "2026-08-01",
+        attendanceWindowEnd: "2026-08-19",
+        maximumMarks: 25,
+        sequence: 1,
+        deliveryMode: "HYBRID",
+      }),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some(
+        (field) => field.message === "deliveryMode must be ONLINE, OFFLINE or EXTERNAL",
+      ),
+  );
 });
 
 test("rubric gradebooks calculate results and require moderation before locking", async () => {

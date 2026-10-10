@@ -7,13 +7,20 @@ import type {
   SessionUserSnapshot,
 } from "./session.model";
 import type { Permission } from "@school-erp/auth";
+import type { TenantCapabilityAccess } from "@school-erp/types";
+import { TENANT_CAPABILITY_CODES } from "../access/tenant-capability-access.repository";
 
 export interface ResolvedSessionAuthorization {
   role?: string | undefined;
   roles: SessionRoleSnapshot[];
   permissions: Permission[];
   scopes: SessionScopeSnapshot[];
+  capabilities: TenantCapabilityAccess;
 }
+
+const defaultCapabilities = Object.fromEntries(
+  TENANT_CAPABILITY_CODES.map((code) => [code, true]),
+) as TenantCapabilityAccess;
 
 export function toSessionUserSnapshot(
   context: SessionAuthContext,
@@ -56,6 +63,7 @@ export function toSessionPayload(
     user: toSessionUserSnapshot(context, authorization),
     tenant: toSessionTenantSnapshot(context.tenant),
     selectedTenant,
+    capabilities: authorization?.capabilities ?? defaultCapabilities,
     authenticatedAt: context.authenticatedAt.toISOString(),
   };
 }

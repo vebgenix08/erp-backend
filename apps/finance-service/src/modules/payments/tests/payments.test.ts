@@ -368,14 +368,13 @@ test("receipt lookup is tenant isolated", async () => {
   );
 });
 
-test("requires a traceable reference for non-cash payments", async () => {
+test("allows non-cash collection without a transaction reference", async () => {
   const { order, payments } = await repositories();
   const payment = input(order.id);
   delete (payment as Partial<typeof payment>).reference;
-  await assert.rejects(
-    () => collectPayment(payment, context(), { repository: payments }),
-    /reference is required for upi payments/,
-  );
+  const collected = await collectPayment(payment, context(), { repository: payments });
+  assert.equal(collected.method, "UPI");
+  assert.equal(collected.reference, undefined);
 });
 
 test("allows cash collection without a transaction reference", async () => {
@@ -387,4 +386,18 @@ test("allows cash collection without a transaction reference", async () => {
   });
   assert.equal(collected.method, "CASH");
   assert.equal(collected.reference, undefined);
+});
+
+test("rejects direct online collection outside the verified gateway flow", async () => {
+  const { order, payments } = await repositories();
+  await assert.rejects(
+    () =>
+      collectPayment(
+        { ...input(order.id), method: "ONLINE", reference: "unverified-payment" },
+        context(),
+        { repository: payments },
+      ),
+    /must be completed through Razorpay Checkout/,
+  );
+  assert.equal((await payments.list("tenant_one")).length, 0);
 });

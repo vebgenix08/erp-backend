@@ -65,6 +65,7 @@ function matches(record: FeeOrderRecord, filter: FeeOrderFilter) {
   if (filter.sectionId && record.sectionId !== filter.sectionId) return false;
   if (filter.status && record.status !== filter.status) return false;
   if (filter.sourceType && (record.sourceType ?? "ANNUAL") !== filter.sourceType) return false;
+  if (filter.sourceId && record.sourceId !== filter.sourceId) return false;
   if (
     filter.payableOnly &&
     (record.balanceMinor <= 0 || ["PAID", "CLOSED", "CANCELLED"].includes(record.status))
@@ -175,10 +176,7 @@ export class InMemoryFeeOrderRepository implements FeeOrderRepository {
 }
 
 class MongoFeeOrderRepository implements FeeOrderRepository {
-  constructor(
-    private readonly orders: CollectionAdapter<FeeOrderDocument>,
-    private readonly env: MongoEnvLike,
-  ) {}
+  constructor(private readonly orders: CollectionAdapter<FeeOrderDocument>) {}
   async create(tenantId: string, input: FeeOrderCreateInput) {
     const normalizedTenant = tenant(tenantId);
     const existing = await this.getBySourceStudent(
@@ -273,6 +271,7 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     if (filter.sectionId) query["record.sectionId"] = filter.sectionId;
     if (filter.status) query["record.status"] = filter.status;
     if (filter.sourceType) query["record.sourceType"] = filter.sourceType;
+    if (filter.sourceId) query["record.sourceId"] = filter.sourceId;
     if (filter.payableOnly) {
       query["record.balanceMinor"] = { $gt: 0 };
       if (!filter.status) query["record.status"] = { $in: ["OPEN", "PARTIALLY_PAID"] };
@@ -296,6 +295,7 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     if (filter.sectionId) query["record.sectionId"] = filter.sectionId;
     if (filter.status) query["record.status"] = filter.status;
     if (filter.sourceType) query["record.sourceType"] = filter.sourceType;
+    if (filter.sourceId) query["record.sourceId"] = filter.sourceId;
     if (filter.payableOnly) {
       query["record.balanceMinor"] = { $gt: 0 };
       if (!filter.status) query["record.status"] = { $in: ["OPEN", "PARTIALLY_PAID"] };
@@ -372,7 +372,7 @@ export async function createFeeOrderRepository(
     "record.campusId": 1,
     "record.status": 1,
   });
-  return new MongoFeeOrderRepository(createMongoCollectionAdapter(orders), env);
+  return new MongoFeeOrderRepository(createMongoCollectionAdapter(orders));
 }
 let singleton: Promise<FeeOrderRepository> | undefined;
 export function feeOrderRepository() {

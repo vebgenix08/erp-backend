@@ -106,6 +106,28 @@ test("student enrollment retries do not duplicate fee liability", async () => {
   assert.equal((await deps.orders.list(tenantId)).length, 1);
 });
 
+test("filters fee orders to the selected additional-fee assignment", async () => {
+  const deps = await configuredRepositories();
+  const annualOrder = await generateFeeOrderFromEnrollment(student, tenantId, deps);
+  const { closedAt: _closedAt, ...annualOrderInput } = annualOrder;
+  const createInput = (sourceId: string) =>
+    ({
+      ...annualOrderInput,
+      sourceType: "GENERAL",
+      sourceId,
+    }) as unknown as Parameters<typeof deps.orders.create>[1];
+  await deps.orders.create(tenantId, createInput("additional_fee_library"));
+  await deps.orders.create(tenantId, createInput("additional_fee_trip"));
+
+  const result = await deps.orders.listPage(tenantId, {
+    sourceType: "GENERAL",
+    sourceId: "additional_fee_library",
+  });
+
+  assert.equal(result.total, 1);
+  assert.equal(result.items[0]?.sourceId, "additional_fee_library");
+});
+
 test("class or section reassignment does not duplicate annual fee liability", async () => {
   const deps = await configuredRepositories();
   const first = await generateFeeOrderFromEnrollment(student, tenantId, deps);

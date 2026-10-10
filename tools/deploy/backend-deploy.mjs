@@ -64,9 +64,13 @@ const infrastructureStackByPath = new Map([
 for (const file of changed.filter((value) => value.startsWith("aws-infrastructure/"))) {
   if (
     file.endsWith("/lib/constructs/github-oidc-role.ts") ||
-    file.endsWith("/lib/stacks/github-oidc-provider-stack.ts") ||
     file.endsWith("/lib/stacks/github-oidc-role-stack.ts")
   ) {
+    stacks.add(stack("github-oidc-role"));
+    continue;
+  }
+  if (file.endsWith("/lib/stacks/github-oidc-provider-stack.ts")) {
+    stacks.add("github-oidc-provider");
     continue;
   }
 

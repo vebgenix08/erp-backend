@@ -50,6 +50,17 @@ import {
 } from "../modules/general-charges/general-charges.service";
 import { readFinanceDashboardSlice } from "../modules/admin-dashboard/admin-dashboard-slice.repository";
 import { hydrateConfiguredAuthorization } from "@school-erp/service-client";
+import { razorpayGatewayPermissions } from "../modules/razorpay-gateway/razorpay-gateway.permissions";
+import {
+  createRazorpayOrder,
+  getRazorpayGatewayConfig,
+  saveRazorpayGatewayConfig,
+  testRazorpayGatewayConnection,
+  verifyRazorpayPayment,
+  listRazorpayPaymentAttempts,
+  listRazorpayPaymentAttemptPage,
+  recordRazorpayCheckoutOutcome,
+} from "../modules/razorpay-gateway/razorpay-gateway.service";
 
 interface Event {
   info: { fieldName: string };
@@ -69,6 +80,7 @@ const adminPermissions = [
   ...Object.values(paymentAdjustmentPermissions),
   ...Object.values(feeOrderRecoveryPermissions),
   ...Object.values(receiptTemplatePermissions),
+  ...Object.values(razorpayGatewayPermissions),
 ];
 function claim(claims: Record<string, unknown>, ...names: string[]) {
   for (const name of names) {
@@ -151,6 +163,12 @@ export async function handleFinanceGraphql(event: Event) {
       return listFeeOrderPage(args.filter, ctx);
     case "generalCharges":
       return listGeneralCharges(args.filter, ctx);
+    case "razorpayGatewayConfig":
+      return getRazorpayGatewayConfig(ctx);
+    case "razorpayPaymentAttempts":
+      return listRazorpayPaymentAttempts(args.limit, ctx);
+    case "razorpayPaymentAttemptPage":
+      return listRazorpayPaymentAttemptPage(args.limit, args.offset, ctx);
     case "feeOrder":
       return getFeeOrder(requiredText(args, "id"), ctx);
     case "createFeeHead":
@@ -182,6 +200,16 @@ export async function handleFinanceGraphql(event: Event) {
       return createPaymentAdjustment(requiredObject(args, "input"), ctx);
     case "retryFeeOrderRecovery":
       return retryFeeOrderRecovery(requiredText(args, "id"), ctx);
+    case "saveRazorpayGatewayConfig":
+      return saveRazorpayGatewayConfig(requiredObject(args, "input"), ctx);
+    case "testRazorpayGatewayConnection":
+      return testRazorpayGatewayConnection(ctx);
+    case "createRazorpayOrder":
+      return createRazorpayOrder(requiredObject(args, "input"), ctx);
+    case "verifyRazorpayPayment":
+      return verifyRazorpayPayment(requiredObject(args, "input"), ctx);
+    case "recordRazorpayCheckoutOutcome":
+      return recordRazorpayCheckoutOutcome(requiredObject(args, "input"), ctx);
     default:
       throw new NotFoundError(`unsupported finance GraphQL field: ${event.info.fieldName}`);
   }

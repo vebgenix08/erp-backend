@@ -64,7 +64,7 @@ export const TENANT_CAPABILITY_CATALOG: readonly TenantCapabilityDefinition[] = 
     code: "EXAMS_RESULTS",
     name: "Exams and results",
     description: "Exam setup, marks, calculations, publication and report cards.",
-    owner: "results-service",
+    owner: "academics-service",
     designSections: [31, 32, 33],
     dependencies: ["ACADEMICS", "STUDENT_MANAGEMENT"],
   },

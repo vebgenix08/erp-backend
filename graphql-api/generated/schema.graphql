@@ -34,7 +34,10 @@ enum IdentityUserStatus {
 }
 type IdentityUser {
   id: ID!
-  email: AWSEmail!
+  email: AWSEmail
+  loginId: String
+  principalType: String
+  principalId: ID
   name: String!
   status: IdentityUserStatus!
   createdAt: AWSDateTime!
@@ -134,6 +137,11 @@ type IdentityAccessSnapshot {
   permissions: [PermissionCatalogItem!]!
   assignments: [UserRoleAssignment!]!
   rolePermissions: [RolePermissionBinding!]!
+  recommendedRolePermissions: [RecommendedRolePermissionProfile!]!
+}
+type RecommendedRolePermissionProfile {
+  roleCode: String!
+  permissions: [String!]!
 }
 input CreateIdentityRoleInput {
   code: String!
@@ -315,6 +323,57 @@ input UpdateEmployeeInput {
   externalHrCode: String
   profilePhotoFileId: ID
   customFields: AWSJSON
+}
+
+enum PortalAccountType {
+  STUDENT
+  PARENT
+}
+enum PortalAccountStatus {
+  INVITED
+  ACTIVE
+  DISABLED
+}
+type InstitutionAccessSettings {
+  id: ID!
+  institutionCode: String!
+  createdAt: AWSDateTime!
+  updatedAt: AWSDateTime!
+}
+type PortalAccount {
+  id: ID!
+  userId: ID!
+  accountType: PortalAccountType!
+  loginId: String!
+  email: AWSEmail
+  displayName: String!
+  studentIds: [ID!]!
+  status: PortalAccountStatus!
+  createdAt: AWSDateTime!
+  updatedAt: AWSDateTime!
+  passwordResetAt: AWSDateTime
+}
+type StudentPortalAccess {
+  studentAccount: PortalAccount
+  parentAccount: PortalAccount
+}
+input ConfigureInstitutionAccessInput {
+  institutionCode: String!
+}
+input ProvisionPortalAccountInput {
+  studentId: ID!
+  accountType: PortalAccountType!
+  email: AWSEmail
+  displayName: String
+}
+type ProvisionPortalAccountPayload {
+  account: PortalAccount!
+  temporaryPassword: String
+  created: Boolean!
+}
+type ResetPortalPasswordPayload {
+  account: PortalAccount!
+  temporaryPassword: String!
 }
 
 
@@ -924,6 +983,7 @@ type NotificationEventPolicy {
   audience: NotificationAudience!
   email: Boolean!
   sms: Boolean!
+  push: Boolean!
 }
 type NotificationPolicy {
   id: ID!
@@ -932,6 +992,7 @@ type NotificationPolicy {
   replyToEmail: AWSEmail
   emailEnabled: Boolean!
   smsEnabled: Boolean!
+  pushEnabled: Boolean!
   timezone: String!
   events: [NotificationEventPolicy!]!
   createdAt: AWSDateTime!
@@ -942,14 +1003,40 @@ input NotificationEventPolicyInput {
   audience: NotificationAudience!
   email: Boolean!
   sms: Boolean!
+  push: Boolean!
 }
 input UpdateNotificationPolicyInput {
   adminEmail: AWSEmail
   replyToEmail: AWSEmail
   emailEnabled: Boolean!
   smsEnabled: Boolean!
+  pushEnabled: Boolean!
   timezone: String!
   events: [NotificationEventPolicyInput!]!
+}
+
+input PushSubscriptionKeysInput {
+  p256dh: String!
+  auth: String!
+}
+
+input RegisterPushSubscriptionInput {
+  endpoint: String!
+  keys: PushSubscriptionKeysInput!
+  expirationTime: AWSDateTime
+}
+
+type PushNotificationStatus {
+  configured: Boolean!
+  subscribed: Boolean!
+  deviceCount: Int!
+  publicKey: String
+}
+
+type PushNotificationDeliveryResult {
+  delivered: Int!
+  failed: Int!
+  removed: Int!
 }
 
 
@@ -2616,6 +2703,15 @@ enum AssessmentScoringMode {
   MARKS
   RUBRIC
 }
+enum AssessmentDeliveryMode {
+  ONLINE
+  OFFLINE
+  EXTERNAL
+}
+enum AssessmentKind {
+  EXAMINATION
+  INSTITUTION_TEST
+}
 enum MarksModerationAction {
   APPROVE
   RETURN
@@ -2631,12 +2727,26 @@ input AssessmentDefinitionFilterInput {
   campusId: ID
   classId: ID
 }
+input AssessmentDefinitionPageInput {
+  academicYearId: ID!
+  campusId: ID
+  classId: ID
+  status: AssessmentDefinitionStatus
+  assessmentKind: AssessmentKind
+  deliveryMode: AssessmentDeliveryMode
+  dateFrom: AWSDate
+  dateTo: AWSDate
+  search: String
+  page: Int = 1
+  pageSize: Int = 25
+}
 input SaveAssessmentDefinitionInput {
   id: ID
   campusId: ID!
   academicYearId: ID!
   classId: ID
   name: String!
+  assessmentKind: AssessmentKind
   assessmentDate: AWSDate!
   attendanceWindowStart: AWSDate!
   attendanceWindowEnd: AWSDate!
@@ -2644,6 +2754,7 @@ input SaveAssessmentDefinitionInput {
   passMarks: Float
   weightage: Float
   decimalPlaces: Int
+  deliveryMode: AssessmentDeliveryMode
   scoringMode: AssessmentScoringMode
   commentsEnabled: Boolean
   moderationRequired: Boolean
@@ -2670,11 +2781,16 @@ input SetAssessmentDefinitionStatusInput {
   status: AssessmentDefinitionStatus!
   expectedVersion: Int!
 }
+input DeleteAssessmentDefinitionInput {
+  id: ID!
+  expectedVersion: Int!
+}
 input TeacherMarksWorkspaceInput {
   academicYearId: ID
   campusId: ID
   subjectOfferingId: ID
   assessmentId: ID
+  metadataOnly: Boolean = false
 }
 input TeacherMarkStudentInput {
   studentId: ID!
@@ -2712,6 +2828,7 @@ type AssessmentDefinition {
   academicYearId: ID!
   classId: ID
   name: String!
+  assessmentKind: AssessmentKind!
   assessmentDate: AWSDate!
   attendanceWindowStart: AWSDate!
   attendanceWindowEnd: AWSDate!
@@ -2719,6 +2836,7 @@ type AssessmentDefinition {
   passMarks: Float!
   weightage: Float!
   decimalPlaces: Int!
+  deliveryMode: AssessmentDeliveryMode!
   scoringMode: AssessmentScoringMode!
   commentsEnabled: Boolean!
   moderationRequired: Boolean!
@@ -2731,6 +2849,13 @@ type AssessmentDefinition {
   createdAt: AWSDateTime!
   updatedBy: ID!
   updatedAt: AWSDateTime!
+}
+type AssessmentDefinitionPage {
+  items: [AssessmentDefinition!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
 }
 type AssessmentGradeBand {
   code: String!
@@ -4406,6 +4531,7 @@ input FeeOrderFilter {
   sectionId: ID
   status: FeeOrderStatus
   sourceType: FeeOrderSourceType
+  sourceId: ID
   payableOnly: Boolean
   search: String
   limit: Int
@@ -4656,6 +4782,105 @@ input CollectPaymentInput {
   allocations: [PaymentAllocationInput!]!
   idempotencyKey: ID!
   paidAt: AWSDateTime
+}
+
+enum RazorpayMode {
+  TEST
+  LIVE
+}
+type RazorpayGatewayConfig {
+  enabled: Boolean!
+  mode: RazorpayMode!
+  keyIdLast4: String
+  credentialsConfigured: Boolean!
+  webhookPath: String!
+  updatedBy: ID
+  updatedAt: AWSDateTime
+}
+input SaveRazorpayGatewayConfigInput {
+  enabled: Boolean!
+  mode: RazorpayMode!
+  keyId: String
+  keySecret: String
+  webhookSecret: String
+}
+input CreateRazorpayOrderInput {
+  studentId: ID!
+  allocations: [PaymentAllocationInput!]!
+  note: String
+  idempotencyKey: ID!
+}
+type RazorpayCheckoutOrder {
+  id: ID!
+  gatewayOrderId: String!
+  keyId: String!
+  amountMinor: Int!
+  currency: String!
+  studentName: String!
+  description: String!
+  status: String!
+}
+input VerifyRazorpayPaymentInput {
+  gatewayOrderId: String!
+  gatewayPaymentId: String!
+  signature: String!
+}
+enum RazorpayPaymentAttemptStatus {
+  ORDER_CREATED
+  FAILED
+  CANCELLED
+  CAPTURED
+}
+enum RazorpayPaymentAttemptSource {
+  ORDER
+  CHECKOUT
+  VERIFICATION
+  WEBHOOK
+  RECONCILIATION
+}
+type RazorpayPaymentAttempt {
+  id: ID!
+  internalOrderId: ID!
+  gatewayOrderId: String!
+  gatewayPaymentId: String
+  studentId: ID!
+  studentName: String!
+  campusId: ID!
+  academicYearId: ID!
+  amountMinor: Int!
+  currency: String!
+  status: RazorpayPaymentAttemptStatus!
+  source: RazorpayPaymentAttemptSource!
+  paymentMethod: String
+  errorCode: String
+  errorDescription: String
+  errorSource: String
+  errorStep: String
+  errorReason: String
+  actorId: ID!
+  occurredAt: AWSDateTime!
+}
+type RazorpayPaymentAttemptPage {
+  items: [RazorpayPaymentAttempt!]!
+  total: Int!
+  limit: Int!
+  offset: Int!
+}
+input RecordRazorpayCheckoutOutcomeInput {
+  gatewayOrderId: String!
+  clientAttemptId: ID!
+  status: RazorpayPaymentAttemptStatus!
+  gatewayPaymentId: String
+  paymentMethod: String
+  errorCode: String
+  errorDescription: String
+  errorSource: String
+  errorStep: String
+  errorReason: String
+}
+type RazorpayConnectionCheck {
+  ok: Boolean!
+  checkedAt: AWSDateTime!
 }
 
 enum PaymentAdjustmentType {
@@ -4990,6 +5215,7 @@ type Query {
   tenantEntitlements(tenantId: ID): [TenantEntitlement!]!
   platformIntegrations: [PlatformIntegration!]!
   inviteDeliveryEvents(email: AWSEmail!): [EmailDeliveryEvent!]!
+  pushNotificationStatus: PushNotificationStatus!
   institutionBranding: InstitutionBranding
   institutionProfile: InstitutionProfile
   campuses(status: CampusStatus, search: String): [Campus!]!
@@ -5042,6 +5268,7 @@ type Query {
   teacherLeadershipWorkspace(input: TeacherDepartmentWorkspaceInput!): TeacherDepartmentWorkspace!
   teacherAttendanceWorkspace(input: TeacherAttendanceWorkspaceInput!): TeacherAttendanceWorkspace!
   assessmentDefinitions(input: AssessmentDefinitionFilterInput!): [AssessmentDefinition!]!
+  assessmentDefinitionPage(input: AssessmentDefinitionPageInput!): AssessmentDefinitionPage!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
   marksModerationQueue(input: MarksModerationQueueInput!): MarksModerationQueue!
   teacherDailyStudentUpdates(input: DailyStudentUpdatePageInput!): DailyStudentUpdatePage!
@@ -5085,6 +5312,8 @@ type Query {
   employee(id: ID!): Employee!
   employeeInviteAttempts(id: ID!): [EmployeeInviteAttempt!]!
   employeeInviteDeliveryEvents(id: ID!): [EmailDeliveryEvent!]!
+  institutionAccessSettings: InstitutionAccessSettings
+  studentPortalAccess(id: ID!): StudentPortalAccess!
   enquiries(filter: EnquiryFilter): [Enquiry!]!
   enquiryPage(filter: EnquiryFilter): EnquiryPage!
   enquiry(id: ID!): Enquiry!
@@ -5104,6 +5333,9 @@ type Query {
   financePaymentPage(filter: PaymentFilter): FinancePaymentPage!
   financePaymentAdjustments(filter: PaymentAdjustmentFilter): [FinancePaymentAdjustment!]!
   feeOrderRecoveries(filter: FeeOrderRecoveryFilter): [FeeOrderRecovery!]!
+  razorpayGatewayConfig: RazorpayGatewayConfig!
+  razorpayPaymentAttempts(limit: Int = 50): [RazorpayPaymentAttempt!]!
+  razorpayPaymentAttemptPage(limit: Int = 25, offset: Int = 0): RazorpayPaymentAttemptPage!
 }
 
 type Mutation {
@@ -5121,6 +5353,9 @@ type Mutation {
   completeFirstAdminBootstrap(tenantId: ID!, inviteId: ID): FirstAdminBootstrap!
   setTenantEntitlement(input: SetTenantEntitlementInput!): TenantEntitlement!
   setPlatformIntegration(input: SetPlatformIntegrationInput!): PlatformIntegration!
+  registerPushSubscription(input: RegisterPushSubscriptionInput!): PushNotificationStatus!
+  removePushSubscription(endpoint: String!): PushNotificationStatus!
+  sendTestPushNotification(endpoint: String!): PushNotificationDeliveryResult!
   updateInstitutionProfile(input: UpdateInstitutionProfileInput!): InstitutionProfile!
   createCampus(input: CreateCampusInput!): Campus!
   createCampusSetup(input: CreateCampusSetupInput!): CampusSetupPayload!
@@ -5193,6 +5428,7 @@ type Mutation {
   saveTeacherWorkloadPolicy(input: SaveTeacherWorkloadPolicyInput!): TeacherWorkloadPolicy!
   saveTeacherAttendance(input: SaveTeacherAttendanceInput!): AttendanceSession!
   saveAssessmentDefinition(input: SaveAssessmentDefinitionInput!): AssessmentDefinition!
+  deleteAssessmentDefinition(input: DeleteAssessmentDefinitionInput!): Boolean!
   setAssessmentDefinitionStatus(input: SetAssessmentDefinitionStatusInput!): AssessmentDefinition!
   saveTeacherMarks(input: SaveTeacherMarksInput!): MarksSheet!
   moderateMarksSheet(input: ModerateMarksSheetInput!): MarksSheet!
@@ -5263,6 +5499,9 @@ type Mutation {
   deactivateEmployee(id: ID!): Employee!
   reactivateEmployee(id: ID!): Employee!
   resendEmployeeInvite(id: ID!): Employee!
+  configureInstitutionAccess(input: ConfigureInstitutionAccessInput!): InstitutionAccessSettings!
+  provisionPortalAccount(input: ProvisionPortalAccountInput!): ProvisionPortalAccountPayload!
+  resetPortalPassword(id: ID!): ResetPortalPasswordPayload!
   createEnquiry(input: CreateEnquiryInput!): Enquiry!
   updateEnquiry(id: ID!, input: UpdateEnquiryInput!): Enquiry!
   closeEnquiry(id: ID!): Enquiry!
@@ -5289,4 +5528,9 @@ type Mutation {
   saveFinanceReceiptTemplate(input: SaveFinanceReceiptTemplateInput!): FinanceReceiptTemplate!
   createFinancePaymentAdjustment(input: CreatePaymentAdjustmentInput!): FinancePaymentAdjustment!
   retryFeeOrderRecovery(id: ID!): FeeOrderRecovery!
+  saveRazorpayGatewayConfig(input: SaveRazorpayGatewayConfigInput!): RazorpayGatewayConfig!
+  testRazorpayGatewayConnection: RazorpayConnectionCheck!
+  createRazorpayOrder(input: CreateRazorpayOrderInput!): RazorpayCheckoutOrder!
+  verifyRazorpayPayment(input: VerifyRazorpayPaymentInput!): FinancePayment!
+  recordRazorpayCheckoutOutcome(input: RecordRazorpayCheckoutOutcomeInput!): RazorpayPaymentAttempt!
 }

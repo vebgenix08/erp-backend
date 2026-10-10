@@ -175,6 +175,7 @@ input FeeOrderFilter {
   sectionId: ID
   status: FeeOrderStatus
   sourceType: FeeOrderSourceType
+  sourceId: ID
   payableOnly: Boolean
   search: String
   limit: Int
@@ -425,6 +426,105 @@ input CollectPaymentInput {
   allocations: [PaymentAllocationInput!]!
   idempotencyKey: ID!
   paidAt: AWSDateTime
+}
+
+enum RazorpayMode {
+  TEST
+  LIVE
+}
+type RazorpayGatewayConfig {
+  enabled: Boolean!
+  mode: RazorpayMode!
+  keyIdLast4: String
+  credentialsConfigured: Boolean!
+  webhookPath: String!
+  updatedBy: ID
+  updatedAt: AWSDateTime
+}
+input SaveRazorpayGatewayConfigInput {
+  enabled: Boolean!
+  mode: RazorpayMode!
+  keyId: String
+  keySecret: String
+  webhookSecret: String
+}
+input CreateRazorpayOrderInput {
+  studentId: ID!
+  allocations: [PaymentAllocationInput!]!
+  note: String
+  idempotencyKey: ID!
+}
+type RazorpayCheckoutOrder {
+  id: ID!
+  gatewayOrderId: String!
+  keyId: String!
+  amountMinor: Int!
+  currency: String!
+  studentName: String!
+  description: String!
+  status: String!
+}
+input VerifyRazorpayPaymentInput {
+  gatewayOrderId: String!
+  gatewayPaymentId: String!
+  signature: String!
+}
+enum RazorpayPaymentAttemptStatus {
+  ORDER_CREATED
+  FAILED
+  CANCELLED
+  CAPTURED
+}
+enum RazorpayPaymentAttemptSource {
+  ORDER
+  CHECKOUT
+  VERIFICATION
+  WEBHOOK
+  RECONCILIATION
+}
+type RazorpayPaymentAttempt {
+  id: ID!
+  internalOrderId: ID!
+  gatewayOrderId: String!
+  gatewayPaymentId: String
+  studentId: ID!
+  studentName: String!
+  campusId: ID!
+  academicYearId: ID!
+  amountMinor: Int!
+  currency: String!
+  status: RazorpayPaymentAttemptStatus!
+  source: RazorpayPaymentAttemptSource!
+  paymentMethod: String
+  errorCode: String
+  errorDescription: String
+  errorSource: String
+  errorStep: String
+  errorReason: String
+  actorId: ID!
+  occurredAt: AWSDateTime!
+}
+type RazorpayPaymentAttemptPage {
+  items: [RazorpayPaymentAttempt!]!
+  total: Int!
+  limit: Int!
+  offset: Int!
+}
+input RecordRazorpayCheckoutOutcomeInput {
+  gatewayOrderId: String!
+  clientAttemptId: ID!
+  status: RazorpayPaymentAttemptStatus!
+  gatewayPaymentId: String
+  paymentMethod: String
+  errorCode: String
+  errorDescription: String
+  errorSource: String
+  errorStep: String
+  errorReason: String
+}
+type RazorpayConnectionCheck {
+  ok: Boolean!
+  checkedAt: AWSDateTime!
 }
 
 enum PaymentAdjustmentType {

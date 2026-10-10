@@ -169,6 +169,8 @@ import {
   getTeacherMarksWorkspace,
   getMarksModerationQueue,
   listAssessmentDefinitions,
+  listAssessmentDefinitionPage,
+  deleteAssessmentDefinition,
   saveAssessmentDefinition,
   saveTeacherMarks,
   moderateMarksSheet,
@@ -216,6 +218,7 @@ import { classRepository } from "../modules/classes/classes.repository";
 import { sectionRepository } from "../modules/sections/sections.repository";
 import { readAcademicsDashboardSlice } from "../modules/admin-dashboard/admin-dashboard-slice.repository";
 import { hydrateConfiguredAuthorization } from "@school-erp/service-client";
+import { requireWorkspaceOperationPermission } from "../modules/authorization/workspace-operation-permissions";
 
 interface Event {
   info: { fieldName: string };
@@ -315,6 +318,7 @@ function campusTransferOrchestrator() {
 export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
   const ctx = context(event);
   await hydrateConfiguredAuthorization(ctx);
+  requireWorkspaceOperationPermission(event.info.fieldName, ctx);
   const args = event.arguments ?? {};
   switch (event.info.fieldName) {
     case "curricula":
@@ -462,6 +466,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return getTeacherAttendanceWorkspace(input(args), ctx);
     case "assessmentDefinitions":
       return listAssessmentDefinitions(input(args), ctx);
+    case "assessmentDefinitionPage":
+      return listAssessmentDefinitionPage(input(args), ctx);
     case "teacherMarksWorkspace":
       return getTeacherMarksWorkspace(input(args), ctx);
     case "marksModerationQueue":
@@ -682,6 +688,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return saveTeacherAttendance(input(args), ctx);
     case "saveAssessmentDefinition":
       return saveAssessmentDefinition(input(args), ctx);
+    case "deleteAssessmentDefinition":
+      return deleteAssessmentDefinition(input(args), ctx);
     case "setAssessmentDefinitionStatus":
       return setAssessmentDefinitionStatus(input(args), ctx);
     case "saveTeacherMarks":
@@ -833,6 +841,32 @@ export async function handler(event: Event): Promise<unknown> {
           admissionNumber: record.student.admissionNumber,
           className: academicClass?.name,
           sectionName: section?.name,
+        },
+      };
+    }
+    if (event.source === "erp.internal" && event.operation === "GET_STUDENT_ACCESS_CONTEXT") {
+      const tenantId = event.payload?.tenantId;
+      const studentId = event.payload?.studentId;
+      if (typeof tenantId !== "string" || typeof studentId !== "string") {
+        throw new ValidationError([
+          { field: "context", message: "tenantId and studentId are required" },
+        ]);
+      }
+      const students = await studentRepository();
+      const record = await students.getById(tenantId.trim(), studentId.trim());
+      if (!record) throw new NotFoundError("student was not found");
+      return {
+        result: {
+          studentId: record.student.id,
+          name: record.student.name,
+          ...(record.student.email ? { email: record.student.email } : {}),
+          admissionNumber: record.student.admissionNumber,
+          registrationNumber: record.student.registrationNumber,
+          campusId: record.enrollment.campusId,
+          academicYearId: record.enrollment.academicYearId,
+          classId: record.enrollment.classId,
+          ...(record.enrollment.sectionId ? { sectionId: record.enrollment.sectionId } : {}),
+          guardian: record.student.guardian,
         },
       };
     }

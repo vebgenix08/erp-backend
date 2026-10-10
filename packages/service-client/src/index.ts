@@ -1,5 +1,5 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import type { RequestContext } from "@school-erp/api";
+import type { ApiMiddleware, RequestContext } from "@school-erp/api";
 import type { AuthRoleAssignment, Permission } from "@school-erp/auth";
 import type { NumberingContext, NumberingGateway } from "@school-erp/numbering";
 
@@ -105,6 +105,13 @@ export async function hydrateConfiguredAuthorization(
       }
     : { ...user, role: undefined, roles: [], scopes: [], permissions: [] };
   return context;
+}
+
+export function configuredAuthorizationMiddleware(): ApiMiddleware {
+  return async (context, next) => {
+    await hydrateConfiguredAuthorization(context);
+    return next();
+  };
 }
 
 export class ServiceNumberingGateway implements NumberingGateway {

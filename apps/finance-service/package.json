@@ -19,5 +19,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsc -p tsconfig.test.json && node scripts/run-tests.mjs",
     "migrate:remove-due-contract": "node scripts/migrations/001-remove-due-contract.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.14"
   }
 }

@@ -44,8 +44,11 @@ function validateInput(input: unknown): TeachingAssignmentInput {
     throw new BadRequestError("input is required");
   const value = input as Record<string, unknown>;
   const role = required(value.role, "role") as TeachingAssignmentRole;
-  if (!["SUBJECT_TEACHER", "SECTION_INCHARGE"].includes(role))
-    throw new BadRequestError("role is invalid");
+  if (role === "SECTION_INCHARGE")
+    throw new BadRequestError(
+      "section incharge is a student class representative and cannot be assigned to staff",
+    );
+  if (role !== "SUBJECT_TEACHER") throw new BadRequestError("role is invalid");
   const subjectId =
     typeof value.subjectId === "string" && value.subjectId.trim()
       ? value.subjectId.trim()

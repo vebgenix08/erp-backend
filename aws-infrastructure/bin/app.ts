@@ -75,6 +75,7 @@ const lambdaServicesStack = new LambdaServicesStack(app, `lambda-services-${conf
   cognitoUserPoolClientId: cognitoStack.userPoolClientId,
   secretNames: config.secretNames,
   mongodbSecretArn: secretsStack.mongodbSecret.attrId,
+  webPushSecretArn: secretsStack.webPushSecret.attrId,
   emailEventsQueue: emailEventsStack.eventQueue,
 });
 
@@ -94,9 +95,10 @@ new AppSyncStack(app, `appsync-${config.environment}`, {
 new ApiGatewayHttpStack(app, `http-api-${config.environment}`, {
   env: config.cdkEnvironment,
   config: runtimeConfig,
-  healthFunctions: lambdaServicesStack.services,
+  healthFunction: lambdaServicesStack.healthFunction,
   storageFunction: lambdaServicesStack.storageOperationalFunction,
   financeReceiptFunction: lambdaServicesStack.financeReceiptFunction,
+  financeRazorpayWebhookFunction: lambdaServicesStack.financeRazorpayWebhookFunction,
   academicsDocumentFunction: lambdaServicesStack.academicsDocumentFunction,
   identitySessionFunction: lambdaServicesStack.identityGraphqlFunction,
   cognitoUserPoolId: cognitoStack.userPoolId,

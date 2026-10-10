@@ -20,9 +20,8 @@ import {
 import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { Construct } from "constructs";
 import type { EnvironmentConfig } from "../config";
-import { ServiceLambda } from "../constructs/service-lambda";
 
-const SERVICE_NAMES = [
+export const SERVICE_NAMES = [
   "platform-service",
   "identity-service",
   "settings-service",
@@ -30,11 +29,8 @@ const SERVICE_NAMES = [
   "academics-service",
   "finance-service",
   "comms-service",
-  "results-service",
   "storage-service",
 ] as const;
-
-export type ServiceName = (typeof SERVICE_NAMES)[number];
 
 export interface LambdaServicesStackProps extends StackProps {
   config: EnvironmentConfig;
@@ -45,14 +41,15 @@ export interface LambdaServicesStackProps extends StackProps {
   secretNames: {
     mongodb: string;
     razorpay: string;
-    cognito: string;
+    webPush: string;
   };
   mongodbSecretArn: string;
+  webPushSecretArn: string;
   emailEventsQueue: sqs.IQueue;
 }
 
 export class LambdaServicesStack extends Stack {
-  public readonly services: Record<ServiceName, lambda.Function>;
+  public readonly healthFunction: lambda.Function;
   public readonly platformGraphqlFunction: lambda.Function;
   public readonly identityGraphqlFunction: lambda.Function;
   public readonly settingsGraphqlFunction: lambda.Function;
@@ -60,6 +57,7 @@ export class LambdaServicesStack extends Stack {
   public readonly admissionsGraphqlFunction: lambda.Function;
   public readonly financeGraphqlFunction: lambda.Function;
   public readonly financeReceiptFunction: lambda.Function;
+  public readonly financeRazorpayWebhookFunction: lambda.Function;
   public readonly academicsDocumentFunction: lambda.Function;
   public readonly commsGraphqlFunction: lambda.Function;
   public readonly storageOperationalFunction: lambda.Function;
@@ -68,33 +66,28 @@ export class LambdaServicesStack extends Stack {
   constructor(scope: Construct, id: string, props: LambdaServicesStackProps) {
     super(scope, id, props);
 
-    this.services = Object.fromEntries(
-      SERVICE_NAMES.map((serviceName) => {
-        const service = new ServiceLambda(this, `${serviceName}Lambda`, {
-          serviceName,
-          config: props.config,
-          environmentVariables: {
-            DOCUMENTS_BUCKET_NAME: props.documentsBucketName,
-            EVENT_BUS_NAME: props.eventBusName,
-            COGNITO_USER_POOL_ID: props.cognitoUserPoolId,
-            COGNITO_USER_POOL_CLIENT_ID: props.cognitoUserPoolClientId,
-            MONGODB_SECRET_NAME: props.secretNames.mongodb,
-            RAZORPAY_SECRET_NAME: props.secretNames.razorpay,
-            COGNITO_SECRET_NAME: props.secretNames.cognito,
-          },
-        });
-
-        new logs.LogRetention(this, `${serviceName}LogRetention`, {
-          logGroupName: `/aws/lambda/${service.function.functionName}`,
-          retention: props.config.logRetentionDays,
-        });
-
-        new CfnOutput(this, `${serviceName}FunctionName`, {
-          value: service.function.functionName,
-        });
-        return [serviceName, service.function];
-      }),
-    ) as Record<ServiceName, lambda.Function>;
+    this.healthFunction = new NodejsFunction(this, "BackendHealthFunction", {
+      functionName: `backend-health-${props.config.environment}`,
+      description: "Shared backend liveness endpoint",
+      runtime: lambda.Runtime.NODEJS_24_X,
+      entry: path.resolve(process.cwd(), "runtime", "health", "index.ts"),
+      handler: "handler",
+      depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
+      memorySize: 128,
+      timeout: Duration.seconds(5),
+      environment: {
+        STAGE: props.config.environment,
+        DEPLOY_REGION: props.config.region,
+        HEALTH_SERVICE_NAMES: SERVICE_NAMES.join(","),
+      },
+    });
+    new logs.LogRetention(this, "BackendHealthLogRetention", {
+      logGroupName: `/aws/lambda/${this.healthFunction.functionName}`,
+      retention: props.config.logRetentionDays,
+    });
+    new CfnOutput(this, "BackendHealthFunctionName", {
+      value: this.healthFunction.functionName,
+    });
 
     this.storageOperationalFunction = new NodejsFunction(this, "StorageOperationalFunction", {
       functionName: `storage-service-files-${props.config.environment}`,
@@ -354,6 +347,7 @@ export class LambdaServicesStack extends Stack {
         STAGE: props.config.environment,
         SERVICE_NAME: "finance-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
+        RAZORPAY_SECRET_NAME: props.secretNames.razorpay,
         DOCUMENTS_BUCKET_NAME: props.documentsBucketName,
       },
     });
@@ -382,6 +376,78 @@ export class LambdaServicesStack extends Stack {
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
         DOCUMENTS_BUCKET_NAME: props.documentsBucketName,
       },
+    });
+    this.financeRazorpayWebhookFunction = new NodejsFunction(
+      this,
+      "FinanceRazorpayWebhookFunction",
+      {
+        functionName: `finance-service-razorpay-webhook-${props.config.environment}`,
+        description: "Public Razorpay webhook with raw-body signature validation",
+        runtime: lambda.Runtime.NODEJS_24_X,
+        entry: path.resolve(
+          process.cwd(),
+          "..",
+          "apps",
+          "finance-service",
+          "src",
+          "handlers",
+          "razorpay-webhook.ts",
+        ),
+        handler: "handler",
+        depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
+        memorySize: props.config.lambdaMemorySize,
+        timeout: props.config.lambdaTimeout,
+        bundling: { externalModules: ["@aws-sdk/client-secrets-manager"] },
+        environment: {
+          environment: props.config.environment,
+          STAGE: props.config.environment,
+          SERVICE_NAME: "finance-service",
+          MONGODB_SECRET_NAME: props.secretNames.mongodb,
+          RAZORPAY_SECRET_NAME: props.secretNames.razorpay,
+        },
+      },
+    );
+    const financeRazorpayReconciliationFunction = new NodejsFunction(
+      this,
+      "FinanceRazorpayReconciliationFunction",
+      {
+        functionName: `finance-service-razorpay-reconciliation-${props.config.environment}`,
+        description: "Reconciles stale Razorpay orders after browser or webhook timeouts",
+        runtime: lambda.Runtime.NODEJS_24_X,
+        entry: path.resolve(
+          process.cwd(),
+          "..",
+          "apps",
+          "finance-service",
+          "src",
+          "handlers",
+          "razorpay-reconciliation.ts",
+        ),
+        handler: "handler",
+        depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
+        memorySize: props.config.lambdaMemorySize,
+        timeout: props.config.lambdaTimeout,
+        bundling: { externalModules: ["@aws-sdk/client-secrets-manager"] },
+        environment: {
+          environment: props.config.environment,
+          STAGE: props.config.environment,
+          SERVICE_NAME: "finance-service",
+          MONGODB_SECRET_NAME: props.secretNames.mongodb,
+          RAZORPAY_SECRET_NAME: props.secretNames.razorpay,
+          RAZORPAY_RECONCILIATION_AGE_MINUTES: "10",
+          RAZORPAY_ORDER_EXPIRY_HOURS: "24",
+        },
+      },
+    );
+    new events.Rule(this, "FinanceRazorpayReconciliationSchedule", {
+      ruleName: `finance-razorpay-reconciliation-${props.config.environment}`,
+      description: "Checks stale Razorpay orders every 15 minutes",
+      schedule: events.Schedule.rate(Duration.minutes(15)),
+      targets: [
+        new eventTargets.LambdaFunction(financeRazorpayReconciliationFunction, {
+          retryAttempts: 2,
+        }),
+      ],
     });
     this.academicsDocumentFunction = new NodejsFunction(this, "AcademicsDocumentFunction", {
       functionName: `academics-service-documents-${props.config.environment}`,
@@ -431,6 +497,7 @@ export class LambdaServicesStack extends Stack {
         STAGE: props.config.environment,
         SERVICE_NAME: "comms-service",
         MONGODB_SECRET_NAME: props.secretNames.mongodb,
+        WEB_PUSH_SECRET_NAME: props.secretNames.webPush,
         SES_FROM_EMAIL: props.config.sesFromEmail,
         SES_CONFIGURATION_SET_NAME: props.config.sesConfigurationSetName,
       },
@@ -439,6 +506,11 @@ export class LambdaServicesStack extends Stack {
       this,
       "CommsGraphqlMongoSecretReference",
       props.mongodbSecretArn,
+    ).grantRead(this.commsGraphqlFunction);
+    secretsmanager.Secret.fromSecretCompleteArn(
+      this,
+      "CommsGraphqlWebPushSecretReference",
+      props.webPushSecretArn,
     ).grantRead(this.commsGraphqlFunction);
     this.commsGraphqlFunction.addToRolePolicy(
       new iam.PolicyStatement({ actions: ["ses:SendEmail"], resources: ["*"] }),
@@ -458,6 +530,7 @@ export class LambdaServicesStack extends Stack {
       this.commsGraphqlFunction,
       this.storageOperationalFunction,
       this.financeReceiptFunction,
+      this.financeRazorpayWebhookFunction,
       this.academicsDocumentFunction,
     ];
     for (const [index, interactiveFunction] of interactiveFunctions.entries()) {
@@ -489,6 +562,8 @@ export class LambdaServicesStack extends Stack {
           "cognito-idp:AdminGetUser",
           "cognito-idp:AdminDisableUser",
           "cognito-idp:AdminEnableUser",
+          "cognito-idp:AdminSetUserPassword",
+          "cognito-idp:AdminDeleteUser",
         ],
         resources: [
           `arn:aws:cognito-idp:${props.config.region}:${props.config.accountId}:userpool/${props.cognitoUserPoolId}`,
@@ -531,6 +606,48 @@ export class LambdaServicesStack extends Stack {
       "FinanceReceiptMongoSecretReference",
       props.mongodbSecretArn,
     ).grantRead(this.financeReceiptFunction);
+    secretsmanager.Secret.fromSecretCompleteArn(
+      this,
+      "FinanceRazorpayWebhookMongoSecretReference",
+      props.mongodbSecretArn,
+    ).grantRead(this.financeRazorpayWebhookFunction);
+    secretsmanager.Secret.fromSecretCompleteArn(
+      this,
+      "FinanceRazorpayReconciliationMongoSecretReference",
+      props.mongodbSecretArn,
+    ).grantRead(financeRazorpayReconciliationFunction);
+    const razorpayTenantSecretArn = Stack.of(this).formatArn({
+      service: "secretsmanager",
+      resource: "secret",
+      resourceName: `${props.secretNames.razorpay}/*`,
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+    });
+    this.financeGraphqlFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:PutSecretValue",
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:TagResource",
+        ],
+        resources: [razorpayTenantSecretArn],
+      }),
+    );
+    this.financeGraphqlFunction.addToRolePolicy(
+      new iam.PolicyStatement({ actions: ["secretsmanager:CreateSecret"], resources: ["*"] }),
+    );
+    this.financeRazorpayWebhookFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
+        resources: [razorpayTenantSecretArn],
+      }),
+    );
+    financeRazorpayReconciliationFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
+        resources: [razorpayTenantSecretArn],
+      }),
+    );
     secretsmanager.Secret.fromSecretCompleteArn(
       this,
       "AcademicsDocumentMongoSecretReference",
@@ -640,6 +757,14 @@ export class LambdaServicesStack extends Stack {
     });
     new logs.LogRetention(this, "FinanceReceiptLogRetention", {
       logGroupName: `/aws/lambda/${this.financeReceiptFunction.functionName}`,
+      retention: props.config.logRetentionDays,
+    });
+    new logs.LogRetention(this, "FinanceRazorpayWebhookLogRetention", {
+      logGroupName: `/aws/lambda/${this.financeRazorpayWebhookFunction.functionName}`,
+      retention: props.config.logRetentionDays,
+    });
+    new logs.LogRetention(this, "FinanceRazorpayReconciliationLogRetention", {
+      logGroupName: `/aws/lambda/${financeRazorpayReconciliationFunction.functionName}`,
       retention: props.config.logRetentionDays,
     });
     new logs.LogRetention(this, "AcademicsDocumentLogRetention", {
@@ -1021,6 +1146,11 @@ export class LambdaServicesStack extends Stack {
       "COMMS_FUNCTION_NAME",
       functionName("comms-service-graphql"),
     );
+    addInternalTarget(
+      this.identityGraphqlFunction,
+      "ACADEMICS_FUNCTION_NAME",
+      functionName("academics-service-graphql"),
+    );
 
     for (const caller of [
       this.settingsGraphqlFunction,
@@ -1105,9 +1235,5 @@ export class LambdaServicesStack extends Stack {
       datapointsToAlarm: 2,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
-  }
-
-  public getFunction(serviceName: ServiceName): lambda.Function {
-    return this.services[serviceName];
   }
 }

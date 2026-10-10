@@ -261,6 +261,7 @@ type Query {
   tenantEntitlements(tenantId: ID): [TenantEntitlement!]!
   platformIntegrations: [PlatformIntegration!]!
   inviteDeliveryEvents(email: AWSEmail!): [EmailDeliveryEvent!]!
+  pushNotificationStatus: PushNotificationStatus!
   institutionBranding: InstitutionBranding
   institutionProfile: InstitutionProfile
   campuses(status: CampusStatus, search: String): [Campus!]!
@@ -313,6 +314,7 @@ type Query {
   teacherLeadershipWorkspace(input: TeacherDepartmentWorkspaceInput!): TeacherDepartmentWorkspace!
   teacherAttendanceWorkspace(input: TeacherAttendanceWorkspaceInput!): TeacherAttendanceWorkspace!
   assessmentDefinitions(input: AssessmentDefinitionFilterInput!): [AssessmentDefinition!]!
+  assessmentDefinitionPage(input: AssessmentDefinitionPageInput!): AssessmentDefinitionPage!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
   marksModerationQueue(input: MarksModerationQueueInput!): MarksModerationQueue!
   teacherDailyStudentUpdates(input: DailyStudentUpdatePageInput!): DailyStudentUpdatePage!
@@ -356,6 +358,8 @@ type Query {
   employee(id: ID!): Employee!
   employeeInviteAttempts(id: ID!): [EmployeeInviteAttempt!]!
   employeeInviteDeliveryEvents(id: ID!): [EmailDeliveryEvent!]!
+  institutionAccessSettings: InstitutionAccessSettings
+  studentPortalAccess(id: ID!): StudentPortalAccess!
   enquiries(filter: EnquiryFilter): [Enquiry!]!
   enquiryPage(filter: EnquiryFilter): EnquiryPage!
   enquiry(id: ID!): Enquiry!
@@ -375,6 +379,9 @@ type Query {
   financePaymentPage(filter: PaymentFilter): FinancePaymentPage!
   financePaymentAdjustments(filter: PaymentAdjustmentFilter): [FinancePaymentAdjustment!]!
   feeOrderRecoveries(filter: FeeOrderRecoveryFilter): [FeeOrderRecovery!]!
+  razorpayGatewayConfig: RazorpayGatewayConfig!
+  razorpayPaymentAttempts(limit: Int = 50): [RazorpayPaymentAttempt!]!
+  razorpayPaymentAttemptPage(limit: Int = 25, offset: Int = 0): RazorpayPaymentAttemptPage!
 }
 
 type Mutation {
@@ -392,6 +399,9 @@ type Mutation {
   completeFirstAdminBootstrap(tenantId: ID!, inviteId: ID): FirstAdminBootstrap!
   setTenantEntitlement(input: SetTenantEntitlementInput!): TenantEntitlement!
   setPlatformIntegration(input: SetPlatformIntegrationInput!): PlatformIntegration!
+  registerPushSubscription(input: RegisterPushSubscriptionInput!): PushNotificationStatus!
+  removePushSubscription(endpoint: String!): PushNotificationStatus!
+  sendTestPushNotification(endpoint: String!): PushNotificationDeliveryResult!
   updateInstitutionProfile(input: UpdateInstitutionProfileInput!): InstitutionProfile!
   createCampus(input: CreateCampusInput!): Campus!
   createCampusSetup(input: CreateCampusSetupInput!): CampusSetupPayload!
@@ -464,6 +474,7 @@ type Mutation {
   saveTeacherWorkloadPolicy(input: SaveTeacherWorkloadPolicyInput!): TeacherWorkloadPolicy!
   saveTeacherAttendance(input: SaveTeacherAttendanceInput!): AttendanceSession!
   saveAssessmentDefinition(input: SaveAssessmentDefinitionInput!): AssessmentDefinition!
+  deleteAssessmentDefinition(input: DeleteAssessmentDefinitionInput!): Boolean!
   setAssessmentDefinitionStatus(input: SetAssessmentDefinitionStatusInput!): AssessmentDefinition!
   saveTeacherMarks(input: SaveTeacherMarksInput!): MarksSheet!
   moderateMarksSheet(input: ModerateMarksSheetInput!): MarksSheet!
@@ -534,6 +545,9 @@ type Mutation {
   deactivateEmployee(id: ID!): Employee!
   reactivateEmployee(id: ID!): Employee!
   resendEmployeeInvite(id: ID!): Employee!
+  configureInstitutionAccess(input: ConfigureInstitutionAccessInput!): InstitutionAccessSettings!
+  provisionPortalAccount(input: ProvisionPortalAccountInput!): ProvisionPortalAccountPayload!
+  resetPortalPassword(id: ID!): ResetPortalPasswordPayload!
   createEnquiry(input: CreateEnquiryInput!): Enquiry!
   updateEnquiry(id: ID!, input: UpdateEnquiryInput!): Enquiry!
   closeEnquiry(id: ID!): Enquiry!
@@ -560,4 +574,9 @@ type Mutation {
   saveFinanceReceiptTemplate(input: SaveFinanceReceiptTemplateInput!): FinanceReceiptTemplate!
   createFinancePaymentAdjustment(input: CreatePaymentAdjustmentInput!): FinancePaymentAdjustment!
   retryFeeOrderRecovery(id: ID!): FeeOrderRecovery!
+  saveRazorpayGatewayConfig(input: SaveRazorpayGatewayConfigInput!): RazorpayGatewayConfig!
+  testRazorpayGatewayConnection: RazorpayConnectionCheck!
+  createRazorpayOrder(input: CreateRazorpayOrderInput!): RazorpayCheckoutOrder!
+  verifyRazorpayPayment(input: VerifyRazorpayPaymentInput!): FinancePayment!
+  recordRazorpayCheckoutOutcome(input: RecordRazorpayCheckoutOutcomeInput!): RazorpayPaymentAttempt!
 }

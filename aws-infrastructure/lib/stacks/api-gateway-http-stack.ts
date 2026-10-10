@@ -9,13 +9,13 @@ import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations
 import { HttpJwtAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { Construct } from "constructs";
 import type { EnvironmentConfig } from "../config";
-import type { ServiceName } from "./lambda-services-stack";
 
 export interface ApiGatewayHttpStackProps extends StackProps {
   config: EnvironmentConfig;
-  healthFunctions: Record<ServiceName, lambda.IFunction>;
+  healthFunction: lambda.IFunction;
   storageFunction: lambda.IFunction;
   financeReceiptFunction: lambda.IFunction;
+  financeRazorpayWebhookFunction: lambda.IFunction;
   academicsDocumentFunction: lambda.IFunction;
   identitySessionFunction: lambda.IFunction;
   cognitoUserPoolId: string;
@@ -53,15 +53,11 @@ export class ApiGatewayHttpStack extends Stack {
       };
     }
 
-    for (const [serviceName, serviceFunction] of Object.entries(props.healthFunctions) as Array<
-      [ServiceName, lambda.IFunction]
-    >) {
-      this.api.addRoutes({
-        path: `/health/${serviceName}`,
-        methods: [apigatewayv2.HttpMethod.GET],
-        integration: new HttpLambdaIntegration(`${serviceName}Health`, serviceFunction),
-      });
-    }
+    this.api.addRoutes({
+      path: "/health/{service}",
+      methods: [apigatewayv2.HttpMethod.GET],
+      integration: new HttpLambdaIntegration("BackendHealth", props.healthFunction),
+    });
     const storageIntegration = new HttpLambdaIntegration(
       "StorageFilesIntegration",
       props.storageFunction,
@@ -107,6 +103,14 @@ export class ApiGatewayHttpStack extends Stack {
         props.financeReceiptFunction,
       ),
       authorizer,
+    });
+    this.api.addRoutes({
+      path: "/v1/payments/razorpay/webhook/{webhookKey}",
+      methods: [apigatewayv2.HttpMethod.POST],
+      integration: new HttpLambdaIntegration(
+        "FinanceRazorpayWebhookIntegration",
+        props.financeRazorpayWebhookFunction,
+      ),
     });
     this.api.addRoutes({
       path: "/v1/student-documents/{documentId}/pdf",

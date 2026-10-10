@@ -14,6 +14,7 @@ export interface UserRepository {
   listPage(tenantId: string, filter?: UserPageFilter): Promise<UserPage>;
   getById(tenantId: string, id: string): Promise<UserRecord | null>;
   getByEmail(tenantId: string, email: string): Promise<UserRecord | null>;
+  getByLoginId(tenantId: string, loginId: string): Promise<UserRecord | null>;
   getByAuthUserId(tenantId: string, authUserId: string): Promise<UserRecord | null>;
   create(tenantId: string, input: UserCreateInput): Promise<UserRecord>;
   update(tenantId: string, id: string, input: UserUpdateInput): Promise<UserRecord | null>;
@@ -67,7 +68,10 @@ function toUserRecord(tenantId: string, input: UserCreateInput, id = generateUse
     id,
     tenantId,
     authUserId: input.authUserId,
-    email: normalizeEmail(input.email),
+    ...(input.email ? { email: normalizeEmail(input.email) } : {}),
+    ...(input.loginId ? { loginId: input.loginId.trim().toUpperCase() } : {}),
+    ...(input.principalType ? { principalType: input.principalType } : {}),
+    ...(input.principalId ? { principalId: input.principalId } : {}),
     name: input.name.trim(),
     status: input.status ?? "ACTIVE",
     createdAt: timestamp,
@@ -81,6 +85,9 @@ function mergeUser(existing: UserRecord, input: UserUpdateInput): UserRecord {
     ...existing,
     authUserId: input.authUserId ?? existing.authUserId,
     email: input.email ? normalizeEmail(input.email) : existing.email,
+    loginId: input.loginId ? input.loginId.trim().toUpperCase() : existing.loginId,
+    principalType: input.principalType ?? existing.principalType,
+    principalId: input.principalId ?? existing.principalId,
     name: input.name ? input.name.trim() : existing.name,
     status: nextStatus,
     updatedAt: now(),
@@ -116,7 +123,10 @@ class InMemoryUserRepository implements UserRepository {
       rows = (await this.list(tenantId)).filter(
         (item) =>
           (!filter.status || item.status === filter.status) &&
-          (!search || `${item.name} ${item.email}`.toLowerCase().includes(search)),
+          (!search ||
+            `${item.name} ${item.email ?? ""} ${item.loginId ?? ""}`
+              .toLowerCase()
+              .includes(search)),
       );
     const page = Math.max(1, filter.page ?? 1),
       pageSize = Math.min(100, Math.max(1, filter.pageSize ?? 25)),
@@ -145,6 +155,16 @@ class InMemoryUserRepository implements UserRepository {
     return user ? cloneUser(user) : null;
   }
 
+  async getByLoginId(tenantId: string, loginId: string) {
+    const normalizedTenantId = normalizeTenantId(tenantId);
+    const normalized = loginId.trim().toUpperCase();
+    const user =
+      [...this.users.values()].find(
+        (item) => item.tenantId === normalizedTenantId && item.loginId === normalized,
+      ) ?? null;
+    return user ? cloneUser(user) : null;
+  }
+
   async getByAuthUserId(tenantId: string, authUserId: string) {
     const normalizedTenantId = normalizeTenantId(tenantId);
     const user =
@@ -156,10 +176,12 @@ class InMemoryUserRepository implements UserRepository {
 
   async create(tenantId: string, input: UserCreateInput) {
     const normalizedTenantId = normalizeTenantId(tenantId);
-    const duplicate = await this.getByEmail(normalizedTenantId, input.email);
+    const duplicate = input.email ? await this.getByEmail(normalizedTenantId, input.email) : null;
     if (duplicate) {
       throw new ConflictError("user email must be unique within tenant");
     }
+    if (input.loginId && (await this.getByLoginId(normalizedTenantId, input.loginId)))
+      throw new ConflictError("login ID must be unique within tenant");
     const user = toUserRecord(normalizedTenantId, input);
     this.users.set(user.id, user);
     return cloneUser(user);
@@ -203,6 +225,7 @@ class MongoUserRepository implements UserRepository {
       query.$or = [
         { name: { $regex: filter.search.trim(), $options: "i" } },
         { email: { $regex: filter.search.trim(), $options: "i" } },
+        { loginId: { $regex: filter.search.trim(), $options: "i" } },
       ];
     const page = Math.max(1, filter.page ?? 1),
       pageSize = Math.min(100, Math.max(1, filter.pageSize ?? 25));
@@ -240,6 +263,15 @@ class MongoUserRepository implements UserRepository {
     );
   }
 
+  async getByLoginId(tenantId: string, loginId: string) {
+    return fromUserDocument(
+      await this.collection.findOne({
+        tenantId: normalizeTenantId(tenantId),
+        loginId: loginId.trim().toUpperCase(),
+      }),
+    );
+  }
+
   async getByAuthUserId(tenantId: string, authUserId: string) {
     return fromUserDocument(
       await this.collection.findOne({ tenantId: normalizeTenantId(tenantId), authUserId }),
@@ -248,10 +280,12 @@ class MongoUserRepository implements UserRepository {
 
   async create(tenantId: string, input: UserCreateInput) {
     const normalizedTenantId = normalizeTenantId(tenantId);
-    const duplicate = await this.getByEmail(normalizedTenantId, input.email);
+    const duplicate = input.email ? await this.getByEmail(normalizedTenantId, input.email) : null;
     if (duplicate) {
       throw new ConflictError("user email must be unique within tenant");
     }
+    if (input.loginId && (await this.getByLoginId(normalizedTenantId, input.loginId)))
+      throw new ConflictError("login ID must be unique within tenant");
     const user = toUserRecord(normalizedTenantId, input);
     await this.collection.insertOne(toUserDocument(user));
     return user;
@@ -299,8 +333,50 @@ export async function createUserRepository(
   }
 
   const collection = await getCollection<UserDocument>("identity_users", env);
-  await collection.createIndex({ tenantId: 1, email: 1 }, { unique: true });
-  await collection.createIndex({ tenantId: 1, authUserId: 1 }, { unique: true, sparse: true });
+  for (const name of [
+    "tenantId_1_email_1",
+    "uq_identity_user_tenant_email_sparse",
+    "tenantId_1_loginId_1",
+    "tenantId_1_principalType_1_principalId_1",
+    "tenantId_1_authUserId_1",
+  ]) {
+    await collection.dropIndex(name).catch(() => undefined);
+  }
+  await collection.createIndex(
+    { tenantId: 1, email: 1 },
+    {
+      name: "uq_identity_user_tenant_email",
+      unique: true,
+      partialFilterExpression: { email: { $type: "string" } },
+    },
+  );
+  await collection.createIndex(
+    { tenantId: 1, loginId: 1 },
+    {
+      name: "uq_identity_user_tenant_login_id",
+      unique: true,
+      partialFilterExpression: { loginId: { $type: "string" } },
+    },
+  );
+  await collection.createIndex(
+    { tenantId: 1, principalType: 1, principalId: 1 },
+    {
+      name: "uq_identity_user_tenant_principal",
+      unique: true,
+      partialFilterExpression: {
+        principalType: { $type: "string" },
+        principalId: { $type: "string" },
+      },
+    },
+  );
+  await collection.createIndex(
+    { tenantId: 1, authUserId: 1 },
+    {
+      name: "uq_identity_user_tenant_auth_user",
+      unique: true,
+      partialFilterExpression: { authUserId: { $type: "string" } },
+    },
+  );
   return new MongoUserRepository(createMongoCollectionAdapter(collection));
 }
 

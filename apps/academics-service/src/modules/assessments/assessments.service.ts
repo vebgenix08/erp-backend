@@ -17,6 +17,8 @@ import type { WorkloadAssignmentView } from "../teacher-workload/teacher-workloa
 import { assessmentRepository, type AssessmentRepository } from "./assessments.repository";
 import type {
   AssessmentDefinitionRecord,
+  AssessmentDefinitionPage,
+  AssessmentDefinitionStatus,
   MarksModerationQueue,
   MarksSheetRecord,
   MarksSheetStudentEntry,
@@ -26,6 +28,7 @@ import type {
 } from "./assessments.model";
 import {
   validateAssessmentDefinitionInput,
+  validateDeleteAssessmentDefinition,
   validateAssessmentStatus,
   validateMarksModerationInput,
   validateMarksModerationQueueInput,
@@ -75,9 +78,14 @@ function requireMarksApprover(context: RequestContext) {
 function normalizedAssessment(record: AssessmentDefinitionRecord): AssessmentDefinitionRecord {
   return {
     ...record,
+    assessmentKind: record.assessmentKind === "EXAMINATION" ? "EXAMINATION" : "INSTITUTION_TEST",
     passMarks: Number.isFinite(record.passMarks) ? record.passMarks : 0,
     weightage: Number.isFinite(record.weightage) ? record.weightage : 100,
     decimalPlaces: Number.isInteger(record.decimalPlaces) ? record.decimalPlaces : 0,
+    deliveryMode:
+      record.deliveryMode === "ONLINE" || record.deliveryMode === "EXTERNAL"
+        ? record.deliveryMode
+        : "OFFLINE",
     scoringMode: record.scoringMode === "RUBRIC" ? "RUBRIC" : "MARKS",
     commentsEnabled: record.commentsEnabled !== false,
     moderationRequired: record.moderationRequired !== false,
@@ -285,6 +293,89 @@ export async function listAssessmentDefinitions(
     .map(normalizedAssessment);
 }
 
+export async function listAssessmentDefinitionPage(
+  value: unknown,
+  context: RequestContext,
+  deps: AssessmentServiceDependencies = {},
+): Promise<AssessmentDefinitionPage> {
+  const input = assessmentDefinitionPageInput(value);
+  return (deps.repository ?? assessmentRepository()).listDefinitionPage(tenant(context), input);
+}
+
+function assessmentDefinitionPageInput(value: unknown) {
+  const input =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const academicYearId =
+    typeof input.academicYearId === "string" ? input.academicYearId.trim() : "";
+  if (!academicYearId)
+    throw new ValidationError([{ field: "academicYearId", message: "academicYearId is required" }]);
+  const integer = (key: "page" | "pageSize", fallback: number, maximum: number) => {
+    const raw = input[key];
+    const parsed = raw === undefined ? fallback : Number(raw);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > maximum)
+      throw new ValidationError([
+        { field: key, message: `${key} must be between 1 and ${maximum}` },
+      ]);
+    return parsed;
+  };
+  const optionalText = (key: "campusId" | "classId" | "search") =>
+    typeof input[key] === "string" && input[key].trim() ? input[key].trim() : undefined;
+  const campusId = optionalText("campusId");
+  const classId = optionalText("classId");
+  const search = optionalText("search");
+  const optionalDate = (key: "dateFrom" | "dateTo") => {
+    if (input[key] === undefined || input[key] === null || input[key] === "") return undefined;
+    if (typeof input[key] !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input[key])) {
+      throw new ValidationError([{ field: key, message: `${key} must be a valid date` }]);
+    }
+    return input[key];
+  };
+  const dateFrom = optionalDate("dateFrom");
+  const dateTo = optionalDate("dateTo");
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    throw new ValidationError([
+      { field: "dateTo", message: "dateTo must be on or after dateFrom" },
+    ]);
+  }
+  let status: AssessmentDefinitionStatus | undefined;
+  if (input.status === "DRAFT" || input.status === "OPEN" || input.status === "CLOSED") {
+    status = input.status;
+  } else if (input.status !== undefined) {
+    throw new ValidationError([{ field: "status", message: "status is invalid" }]);
+  }
+  let assessmentKind: "EXAMINATION" | "INSTITUTION_TEST" | undefined;
+  if (input.assessmentKind === "EXAMINATION" || input.assessmentKind === "INSTITUTION_TEST") {
+    assessmentKind = input.assessmentKind;
+  } else if (input.assessmentKind !== undefined) {
+    throw new ValidationError([{ field: "assessmentKind", message: "assessmentKind is invalid" }]);
+  }
+  let deliveryMode: "ONLINE" | "OFFLINE" | "EXTERNAL" | undefined;
+  if (
+    input.deliveryMode === "ONLINE" ||
+    input.deliveryMode === "OFFLINE" ||
+    input.deliveryMode === "EXTERNAL"
+  ) {
+    deliveryMode = input.deliveryMode;
+  } else if (input.deliveryMode !== undefined) {
+    throw new ValidationError([{ field: "deliveryMode", message: "deliveryMode is invalid" }]);
+  }
+  return {
+    academicYearId,
+    ...(campusId ? { campusId } : {}),
+    ...(classId ? { classId } : {}),
+    ...(search ? { search } : {}),
+    ...(status ? { status } : {}),
+    ...(assessmentKind ? { assessmentKind } : {}),
+    ...(deliveryMode ? { deliveryMode } : {}),
+    ...(dateFrom ? { dateFrom } : {}),
+    ...(dateTo ? { dateTo } : {}),
+    page: integer("page", 1, 100_000),
+    pageSize: integer("pageSize", 25, 100),
+  };
+}
+
 export async function saveAssessmentDefinition(
   value: unknown,
   context: RequestContext,
@@ -312,6 +403,7 @@ export async function saveAssessmentDefinition(
     academicYearId: input.academicYearId,
     ...(input.classId ? { classId: input.classId } : {}),
     name: input.name,
+    assessmentKind: input.assessmentKind,
     assessmentDate: input.assessmentDate,
     attendanceWindowStart: input.attendanceWindowStart,
     attendanceWindowEnd: input.attendanceWindowEnd,
@@ -319,6 +411,7 @@ export async function saveAssessmentDefinition(
     passMarks: input.passMarks,
     weightage: input.weightage,
     decimalPlaces: input.decimalPlaces,
+    deliveryMode: input.deliveryMode,
     scoringMode: input.scoringMode,
     commentsEnabled: input.commentsEnabled,
     moderationRequired: input.moderationRequired,
@@ -365,6 +458,29 @@ export async function setAssessmentDefinitionStatus(
     },
     existing.version,
   );
+}
+
+export async function deleteAssessmentDefinition(
+  value: unknown,
+  context: RequestContext,
+  deps: AssessmentServiceDependencies = {},
+) {
+  requireAssessmentManager(context);
+  const input = validateDeleteAssessmentDefinition(value);
+  const repository = deps.repository ?? assessmentRepository();
+  const tenantId = tenant(context);
+  const stored = await repository.getDefinition(tenantId, input.id);
+  if (!stored) throw new NotFoundError("assessment definition was not found");
+  const existing = normalizedAssessment(stored);
+  if (existing.status !== "DRAFT") {
+    throw new ConflictError("only a draft examination or test can be deleted");
+  }
+  if (existing.version !== input.expectedVersion) {
+    throw new ConflictError("assessment definition version is stale");
+  }
+  const deleted = await repository.deleteDefinition(tenantId, existing.id, existing.version);
+  if (!deleted) throw new ConflictError("assessment definition version is stale");
+  return true;
 }
 
 async function marksWorkspace(
@@ -429,6 +545,19 @@ async function marksWorkspace(
       offerings,
       assessments,
       selectedOffering,
+      students: [],
+      summary: marksSummary([]),
+      canEdit: false,
+    };
+  }
+  if (input.metadataOnly) {
+    return {
+      teacher: { id: workload.teacher.id, name: workload.teacher.fullName },
+      academicYear: workload.academicYear,
+      offerings,
+      assessments,
+      selectedOffering,
+      selectedAssessment,
       students: [],
       summary: marksSummary([]),
       canEdit: false,
