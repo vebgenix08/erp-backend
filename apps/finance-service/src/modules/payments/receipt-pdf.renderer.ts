@@ -44,14 +44,8 @@ function centeredTextX(text: string, font: PDFFont, size: number, x: number, wid
   return x + Math.max(0, (width - font.widthOfTextAtSize(text, size)) / 2);
 }
 
-function templateColor(value: string) {
-  const normalized = /^#[0-9a-f]{6}$/i.test(value) ? value.slice(1) : "176b55";
-  return rgb(
-    Number.parseInt(normalized.slice(0, 2), 16) / 255,
-    Number.parseInt(normalized.slice(2, 4), 16) / 255,
-    Number.parseInt(normalized.slice(4, 6), 16) / 255,
-  );
-}
+const receiptAccent = rgb(30 / 255, 41 / 255, 59 / 255); // #1e293b from the supplied HTML
+const officeBadge = rgb(51 / 255, 65 / 255, 85 / 255); // #334155 from .copy--office
 
 const numberWords = [
   "",
@@ -135,7 +129,7 @@ export async function renderReceiptPdf(
   const italic = await document.embedFont(StandardFonts.HelveticaOblique);
   const logo = await embedLogo(document, input.branding);
   const both = input.copyMode === "BOTH";
-  const accent = templateColor(input.template.accentColor);
+  const accent = receiptAccent;
   const margin = 12;
   const gap = 12;
   // A student-only receipt keeps the exact physical dimensions of one copy
@@ -150,7 +144,8 @@ export async function renderReceiptPdf(
     height: copyHeight,
     label: "STUDENT COPY",
     accent,
-    pale: rgb(0.94, 0.97, 0.96),
+    badge: accent,
+    pale: rgb(241 / 255, 245 / 255, 249 / 255),
     regular,
     bold,
     italic,
@@ -172,7 +167,8 @@ export async function renderReceiptPdf(
       height: copyHeight,
       label: "OFFICE COPY",
       accent,
-      pale: rgb(0.94, 0.97, 0.96),
+      badge: officeBadge,
+      pale: rgb(241 / 255, 245 / 255, 249 / 255),
       regular,
       bold,
       italic,
@@ -192,6 +188,7 @@ interface CopyLayout {
   height: number;
   label: string;
   accent: ReturnType<typeof rgb>;
+  badge: ReturnType<typeof rgb>;
   pale: ReturnType<typeof rgb>;
   regular: PDFFont;
   bold: PDFFont;
@@ -201,7 +198,7 @@ interface CopyLayout {
 
 function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayout) {
   const { payment, template, orders, branding } = source;
-  const { x, y, width, height, accent, pale, regular, bold, italic, logo } = layout;
+  const { x, y, width, height, accent, badge, pale, regular, bold, italic, logo } = layout;
   const scale = Math.min(1.08, width / 390, height / 535);
   const u = (value: number) => value * scale;
   const pad = u(8);
@@ -214,7 +211,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     y: y + height - u(9),
     width: u(72),
     height: u(18),
-    color: accent,
+    color: badge,
   });
   page.drawText(layout.label, {
     x: x + width - u(78),
