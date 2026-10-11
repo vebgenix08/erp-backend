@@ -328,12 +328,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     });
   }
   const studentRows = [
-    [
-      "Student Name",
-      payment.studentName,
-      "Receipt No.",
-      payment.receiptNumber,
-    ],
+    ["Student Name", payment.studentName, "Receipt No.", payment.receiptNumber],
     [
       "Date of Birth",
       branding.dateOfBirth
