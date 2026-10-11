@@ -360,6 +360,7 @@ type FinanceReceipt {
   collectedBy: ID!
   fileName: String!
   documentHtml: String!
+  templateData: AWSJSON!
   pdfBase64: String!
   contentType: String!
   paperSize: ReceiptPaperSize!

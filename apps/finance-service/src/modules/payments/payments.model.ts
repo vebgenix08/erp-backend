@@ -95,6 +95,7 @@ export interface ReceiptView {
   collectedBy: string;
   fileName: string;
   documentHtml: string;
+  templateData: Record<string, unknown>;
   paperSize: "A4" | "A5" | "THERMAL_80MM";
 }
 export interface ReceiptDocument {
