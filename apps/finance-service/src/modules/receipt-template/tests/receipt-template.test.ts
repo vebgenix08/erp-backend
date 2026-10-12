@@ -30,6 +30,7 @@ test("returns a safe default and stores one tenant-isolated receipt template", a
   const repository = new InMemoryReceiptTemplateRepository();
   const initial = await getReceiptTemplate(context(), { repository });
   assert.equal(initial.paperSize, "A4");
+  assert.equal(initial.accentColor, "#1e293b");
   const saved = await saveReceiptTemplate(
     {
       title: "Official fee receipt",
