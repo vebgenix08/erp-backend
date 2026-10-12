@@ -23,7 +23,7 @@ export const defaultReceiptTemplate = (tenantId: string): ReceiptTemplateRecord 
   title: "Fee payment receipt",
   signatureLabel: "Authorized signature",
   paperSize: "A4",
-  accentColor: "#176b55",
+  accentColor: "#1e293b",
   showInstitutionLogo: true,
   showInstitutionAddress: true,
   showPaymentMethod: true,

@@ -44,14 +44,7 @@ function centeredTextX(text: string, font: PDFFont, size: number, x: number, wid
   return x + Math.max(0, (width - font.widthOfTextAtSize(text, size)) / 2);
 }
 
-function templateColor(value: string) {
-  const normalized = /^#[0-9a-f]{6}$/i.test(value) ? value.slice(1) : "176b55";
-  return rgb(
-    Number.parseInt(normalized.slice(0, 2), 16) / 255,
-    Number.parseInt(normalized.slice(2, 4), 16) / 255,
-    Number.parseInt(normalized.slice(4, 6), 16) / 255,
-  );
-}
+const receiptAccent = rgb(30 / 255, 41 / 255, 59 / 255); // supplied HTML slate
 
 const numberWords = [
   "",
@@ -135,7 +128,7 @@ export async function renderReceiptPdf(
   const italic = await document.embedFont(StandardFonts.HelveticaOblique);
   const logo = await embedLogo(document, input.branding);
   const both = input.copyMode === "BOTH";
-  const accent = templateColor(input.template.accentColor);
+  const accent = receiptAccent;
   const margin = 12;
   const gap = 12;
   // A student-only receipt keeps the exact physical dimensions of one copy
@@ -150,7 +143,7 @@ export async function renderReceiptPdf(
     height: copyHeight,
     label: "STUDENT COPY",
     accent,
-    pale: rgb(0.94, 0.97, 0.96),
+    pale: rgb(241 / 255, 245 / 255, 249 / 255),
     regular,
     bold,
     italic,
@@ -172,7 +165,7 @@ export async function renderReceiptPdf(
       height: copyHeight,
       label: "OFFICE COPY",
       accent,
-      pale: rgb(0.94, 0.97, 0.96),
+      pale: rgb(241 / 255, 245 / 255, 249 / 255),
       regular,
       bold,
       italic,

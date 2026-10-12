@@ -316,6 +316,28 @@ test("receipt PDF consumes the saved tenant receipt template", async () => {
   assert.equal(configuredDocument.bytes.byteLength !== defaultDocument.bytes.byteLength, true);
 });
 
+test("finance receipt exposes authoritative data for the shared HTML print template", async () => {
+  const { orders, order, payments } = await repositories();
+  const payment = await collectPayment(input(order.id), context(), { repository: payments });
+  const receipt = await getReceipt(payment.id, context(), {
+    repository: payments,
+    feeOrderRepository: orders,
+    receiptTemplateRepository: new InMemoryReceiptTemplateRepository(),
+    receiptBranding,
+  });
+  const data = receipt.templateData as {
+    institution: { name: string };
+    receipt: { number: string; titleBanner: string };
+    feeItems: Array<{ feeHead: string; paidNow: number }>;
+    summary: { paidNow: number };
+  };
+  assert.equal(data.institution.name, receiptBranding.institutionName);
+  assert.equal(data.receipt.number, payment.receiptNumber);
+  assert.equal(data.receipt.titleBanner, "Fee payment receipt");
+  assert.ok(data.feeItems.some((item) => item.feeHead.includes("Tuition") && item.paidNow > 0));
+  assert.equal(data.summary.paidNow, payment.amountMinor / 100);
+});
+
 test("full-only collection policy rejects a partial payment", async () => {
   const { order, payments } = await repositories("FULL_ONLY");
   await assert.rejects(

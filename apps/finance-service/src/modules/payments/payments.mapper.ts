@@ -93,6 +93,96 @@ export function toReceiptView(
   orders: FeeOrderRecord[] = [],
   branding: ReceiptBranding,
 ): ReceiptView {
+  const allocatedByCharge = new Map(
+    record.allocations.flatMap((allocation) =>
+      (allocation.chargeAllocations ?? []).map(
+        (charge) => [charge.chargeId, charge.amountMinor] as const,
+      ),
+    ),
+  );
+  const feeItems = orders.flatMap((order) =>
+    order.charges.map((charge, index) => {
+      const paidNow = allocatedByCharge.get(charge.id) ?? 0;
+      return {
+        slNo: index + 1,
+        feeHead: charge.label,
+        feeOrderNo: order.orderNumber,
+        totalAmount: charge.amountMinor / 100,
+        previousPaid: Math.max(0, charge.paidMinor - paidNow) / 100,
+        paidNow: paidNow / 100,
+        balance: charge.balanceMinor / 100,
+      };
+    }),
+  );
+  const totalOrderAmount = orders.reduce((sum, order) => sum + order.totalMinor, 0);
+  const totalPaidBefore = Math.max(
+    0,
+    orders.reduce((sum, order) => sum + order.paidMinor, 0) - record.amountMinor,
+  );
+  const totalBalance = orders.reduce((sum, order) => sum + order.balanceMinor, 0);
+  const toDataUrl = () => {
+    if (!branding.logoBytes || !template.showInstitutionLogo) return "";
+    const mime = branding.logoContentType?.includes("png") ? "image/png" : "image/jpeg";
+    let binary = "";
+    for (let offset = 0; offset < branding.logoBytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...branding.logoBytes.subarray(offset, offset + 0x8000));
+    }
+    return `data:${mime};base64,${btoa(binary)}`;
+  };
+  const templateData = {
+    institution: {
+      trust: "",
+      name: branding.institutionName,
+      campusName: branding.campusName,
+      address: template.showInstitutionAddress ? (branding.address ?? "") : "",
+      phone: template.showInstitutionAddress ? (branding.contactPhone ?? "") : "",
+      email: template.showInstitutionAddress ? (branding.contactEmail ?? "") : "",
+      website: "",
+      affiliation: template.headerText ?? "",
+      logoUrl: toDataUrl(),
+    },
+    receipt: {
+      titleBanner: template.title,
+      number: record.receiptNumber,
+      date: displayDate(record.paidAt),
+      mode: template.showPaymentMethod ? record.method.replaceAll("_", " ") : "Hidden",
+      reference: template.showPaymentReference ? (record.reference ?? "-") : "Hidden",
+      collectedBy: branding.collectedByName ?? "Authorized cashier",
+    },
+    student: {
+      name: record.studentName,
+      dateOfBirth: branding.dateOfBirth
+        ? new Date(branding.dateOfBirth).toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            timeZone: "Asia/Kolkata",
+          })
+        : "-",
+      admissionNumber: branding.admissionNumber ?? "-",
+      registrationNumber: "",
+      className: branding.className ?? "-",
+      sectionName: branding.sectionName ?? "-",
+      academicYear: branding.academicYearName,
+      campusName: branding.campusName,
+    },
+    payment: {
+      bankOrUpi: record.reference ?? "-",
+      receivedBy: branding.collectedByName ?? "Authorized cashier",
+      note: record.note ?? "-",
+    },
+    feeItems,
+    summary: {
+      totalOrderAmount: totalOrderAmount / 100,
+      totalPaidBefore: totalPaidBefore / 100,
+      paidNow: record.amountMinor / 100,
+      balanceAmount: totalBalance / 100,
+      amountInWords: amountInWords(record.amountMinor),
+    },
+    footerNote: template.footerText ?? "Computer-generated receipt",
+    signatureLabel: template.signatureLabel,
+    accentColor: template.accentColor,
+  };
   const particulars = record.allocations.flatMap((allocation) => [
     { label: allocation.label, amountMinor: allocation.amountMinor },
     ...allocation.chargeAllocations.map((charge) => ({
@@ -176,6 +266,7 @@ export function toReceiptView(
     collectedBy: record.collectedBy,
     fileName: `${record.receiptNumber.replace(/[^A-Za-z0-9_-]/g, "-")}.pdf`,
     documentHtml,
+    templateData,
     paperSize: template.paperSize,
   };
   if (record.reference) receipt.reference = record.reference;
