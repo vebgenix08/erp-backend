@@ -213,6 +213,27 @@ function fromDocument(document: ApplicationDocument | null): ApplicationRecord |
   return clone({ ...record, id: record.id || _id });
 }
 
+interface ApplicationIndexCollection {
+  indexes(): Promise<Array<{ name?: string }>>;
+  dropIndex(name: string): Promise<unknown>;
+}
+
+export async function removeLegacyApplicationNumberIndex(collection: ApplicationIndexCollection) {
+  let indexes: Array<{ name?: string }>;
+  try {
+    indexes = await collection.indexes();
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+    const codeName =
+      error && typeof error === "object" && "codeName" in error ? error.codeName : undefined;
+    if (code === 26 || codeName === "NamespaceNotFound") return;
+    throw error;
+  }
+  if (indexes.some((index) => index.name === "tenantId_1_applicationNumber_1")) {
+    await collection.dropIndex("tenantId_1_applicationNumber_1");
+  }
+}
+
 class MongoApplicationRepository implements ApplicationRepository {
   constructor(
     private readonly collection: CollectionAdapter<ApplicationDocument>,
@@ -375,13 +396,7 @@ export async function createApplicationRepository(
   if (!hasMongo(env)) return new InMemoryApplicationRepository();
   const collection = await getCollection<ApplicationDocument>("admissions_applications", env),
     sequences = await getCollection<SequenceDocument>("admissions_sequences", env);
-  try {
-    await collection.dropIndex("tenantId_1_applicationNumber_1");
-  } catch (error) {
-    const codeName =
-      error && typeof error === "object" && "codeName" in error ? error.codeName : undefined;
-    if (codeName !== "IndexNotFound") throw error;
-  }
+  await removeLegacyApplicationNumberIndex(collection);
   await collection.createIndex(
     { tenantId: 1, applicationNumber: 1 },
     {
