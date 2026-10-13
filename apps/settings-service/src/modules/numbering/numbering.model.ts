@@ -173,7 +173,7 @@ export const DEFAULT_NUMBERING_POLICIES: NumberingPolicyInput[] = [
   {
     stream: "RECEIPT",
     name: "Receipt number",
-    format: "RCP/{ACADEMIC_YEAR}/{SEQUENCE}",
+    format: "RCP/{ACADEMIC_YEAR_SHORT}/{SEQUENCE}",
     prefix: "RCP",
     separator: "/",
     padding: 6,

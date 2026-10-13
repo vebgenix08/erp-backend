@@ -72,12 +72,23 @@ export function formatNumber(
     .replaceAll("{YEAR}", String(at.getUTCFullYear()))
     .replaceAll("{MONTH}", String(at.getUTCMonth() + 1).padStart(2, "0"))
     .replaceAll("{ACADEMIC_YEAR}", context.academicYearCode ?? String(at.getUTCFullYear()))
+    .replaceAll(
+      "{ACADEMIC_YEAR_SHORT}",
+      shortAcademicYear(context.academicYearCode ?? String(at.getUTCFullYear())),
+    )
     .replaceAll("{CAMPUS_CODE}", context.campusCode ?? "MAIN")
     .replaceAll("{CLASS_CODE}", context.classCode ?? "CLASS");
   if (/\{[^}]+\}/.test(result)) {
     throw new ConflictError("numbering policy requires unavailable context");
   }
   return result;
+}
+
+function shortAcademicYear(value: string) {
+  const match = /^(\d{4})\D+(\d{4})$/.exec(value);
+  const startYear = match?.[1];
+  const endYear = match?.[2];
+  return startYear && endYear ? `${startYear.slice(-2)}-${endYear.slice(-2)}` : value;
 }
 
 export function numberingScopeKey(
