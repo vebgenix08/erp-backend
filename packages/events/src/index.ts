@@ -25,7 +25,7 @@ export interface AdmissionConfirmedEventData {
   phone: string;
   email?: string;
   address?: string;
-  parentName: string;
+  parentName?: string;
   parentPhone?: string;
   parentRelation?: string;
   confirmedBy: string;

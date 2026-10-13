@@ -79,6 +79,17 @@ test("application remains an unnumbered tenant-scoped draft until submission", a
   assert.equal(submitted.stageHistory.length, 2);
 });
 
+test("application can be created without parent or guardian details", async () => {
+  const repository = new InMemoryApplicationRepository();
+  const created = await createApplication(
+    input({ parentName: undefined, parentPhone: undefined }),
+    context(),
+    { repository },
+  );
+  assert.equal(created.parentName, undefined);
+  assert.equal(created.parentPhone, undefined);
+});
+
 test("application pages expose filtered totals and remain tenant isolated", async () => {
   const repository = new InMemoryApplicationRepository();
   for (let index = 1; index <= 12; index += 1) {

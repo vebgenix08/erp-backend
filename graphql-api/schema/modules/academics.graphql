@@ -3106,7 +3106,7 @@ enum EnrollmentStatus {
   CANCELLED
 }
 type StudentGuardian {
-  name: String!
+  name: String
   phone: String
   relation: String
 }

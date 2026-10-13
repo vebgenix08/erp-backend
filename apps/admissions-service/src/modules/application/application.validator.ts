@@ -110,7 +110,7 @@ export function validateApplicationCreateInput(input: unknown): ApplicationCreat
     phone: phone(body.phone, "phone"),
     email: email(body.email),
     address: optionalString(body.address),
-    parentName: required(body.parentName, "parentName"),
+    parentName: optionalString(body.parentName),
     parentPhone: body.parentPhone ? phone(body.parentPhone, "parentPhone") : undefined,
     parentRelation: optionalString(body.parentRelation),
     templateId: required(body.templateId, "templateId"),
@@ -133,7 +133,7 @@ export function validateApplicationUpdateInput(input: unknown): ApplicationUpdat
   if (body.phone !== undefined) update.phone = phone(body.phone, "phone");
   if (body.email !== undefined) update.email = email(body.email);
   if (body.address !== undefined) update.address = optionalString(body.address);
-  if (body.parentName !== undefined) update.parentName = required(body.parentName, "parentName");
+  if (body.parentName !== undefined) update.parentName = optionalString(body.parentName);
   if (body.parentPhone !== undefined)
     update.parentPhone = body.parentPhone ? phone(body.parentPhone, "parentPhone") : undefined;
   if (body.parentRelation !== undefined)

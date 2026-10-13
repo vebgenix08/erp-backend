@@ -94,6 +94,17 @@ test("creates one authoritative student and enrollment from admission", async ()
   assert.equal(result.enrollment.programId, "program_1");
   assert.equal(result.enrollment.classId, deps.academicClass!.id);
 });
+
+test("creates a student when parent and guardian contact details are unavailable", async () => {
+  const deps = await dependencies();
+  const result = await createStudentFromAdmission(
+    { ...input, parentName: undefined, parentPhone: undefined, classId: deps.academicClass!.id },
+    "tenant_one",
+    deps,
+  );
+  assert.equal(result.guardian.name, undefined);
+  assert.equal(result.guardian.phone, undefined);
+});
 test("retries are idempotent by admission application", async () => {
   const deps = await dependencies();
   const command = { ...input, classId: deps.academicClass!.id };

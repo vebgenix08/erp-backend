@@ -49,7 +49,7 @@ export interface ApplicationRecord {
   phone: string;
   email?: string | undefined;
   address?: string | undefined;
-  parentName: string;
+  parentName?: string | undefined;
   parentPhone?: string | undefined;
   parentRelation?: string | undefined;
   templateId: string;
@@ -87,7 +87,7 @@ export interface ApplicationCreateInput {
   phone: string;
   email?: string | undefined;
   address?: string | undefined;
-  parentName: string;
+  parentName?: string | undefined;
   parentPhone?: string | undefined;
   parentRelation?: string | undefined;
   templateId: string;

@@ -188,7 +188,7 @@ export async function updateStudent(
       email: payload.email,
       address: payload.address,
       guardian: {
-        name: payload.guardianName,
+        ...(payload.guardianName ? { name: payload.guardianName } : {}),
         phone: payload.guardianPhone,
         relation: payload.guardianRelation,
       },

@@ -211,7 +211,7 @@ export class InMemoryStudentRepository implements StudentRepository {
       registrationNumber: input.registrationNumber ?? this.next(tid, input.academicYearId),
       name: input.studentName,
       phone: input.phone,
-      guardian: { name: input.parentName },
+      guardian: { ...(input.parentName ? { name: input.parentName } : {}) },
       status: "ACTIVE",
       createdBy: input.confirmedBy,
       createdAt: now,
@@ -420,7 +420,7 @@ export class InMemoryStudentRepository implements StudentRepository {
       ...existing.student,
       name: input.name,
       phone: input.phone,
-      guardian: { name: input.guardian.name },
+      guardian: { ...(input.guardian.name ? { name: input.guardian.name } : {}) },
       updatedAt: new Date(),
     };
     if (input.dateOfBirth) updated.dateOfBirth = new Date(input.dateOfBirth);
@@ -659,7 +659,7 @@ class MongoStudentRepository implements StudentRepository {
                 .toUpperCase()}-${String(sequence?.value ?? 1).padStart(5, "0")}`,
             name: input.studentName,
             phone: input.phone,
-            guardian: { name: input.parentName },
+            guardian: { ...(input.parentName ? { name: input.parentName } : {}) },
             status: "ACTIVE",
             createdBy: input.confirmedBy,
             createdAt: now,
