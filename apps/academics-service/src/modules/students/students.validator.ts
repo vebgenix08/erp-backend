@@ -55,7 +55,7 @@ export function validateUpdateStudent(input: unknown): UpdateStudentInput {
     phone: phone.value,
     email: email?.value ?? null,
     address: nullable(value.address),
-    guardianName: required(value.guardianName, "guardianName"),
+    guardianName: optional(value.guardianName) ?? "",
     guardianPhone: guardianPhone?.value ?? null,
     guardianRelation: nullable(value.guardianRelation),
   };
@@ -67,6 +67,7 @@ export function validateCreateStudentFromAdmission(
     throw new ValidationError([{ field: "input", message: "input is required" }]);
   const value = input as Record<string, unknown>;
   const gender = optional(value.gender)?.toUpperCase() as StudentGender | undefined;
+  const parentName = optional(value.parentName);
   if (gender && !(["MALE", "FEMALE", "OTHER"] as string[]).includes(gender))
     throw new ValidationError([{ field: "gender", message: "gender is invalid" }]);
   const confirmedAt = required(value.confirmedAt, "confirmedAt");
@@ -80,7 +81,7 @@ export function validateCreateStudentFromAdmission(
     classId: required(value.classId, "classId"),
     studentName: required(value.studentName, "studentName"),
     phone: required(value.phone, "phone"),
-    parentName: required(value.parentName, "parentName"),
+    ...(parentName ? { parentName } : {}),
     confirmedBy: required(value.confirmedBy, "confirmedBy"),
     confirmedAt,
   };

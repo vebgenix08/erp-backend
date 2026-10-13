@@ -113,7 +113,7 @@ async function summary(
     className:
       typeof academicClass?.name === "string" ? academicClass.name : "Class not configured",
     ...(typeof section?.name === "string" ? { sectionName: section.name } : {}),
-    guardianName: value.student.guardian.name,
+    guardianName: value.student.guardian.name ?? "",
     ...(value.student.guardian.phone ? { guardianPhone: value.student.guardian.phone } : {}),
     ...(sorted[0] ? { lastInteractionAt: sorted[0].interactionDate } : {}),
     ...(nextFollowUp?.followUpDate ? { nextFollowUpDate: nextFollowUp.followUpDate } : {}),
