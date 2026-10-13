@@ -431,7 +431,7 @@ export async function confirmApplication(
       classId: existing.academicTargetId,
       studentName: existing.studentName,
       phone: existing.phone,
-      parentName: existing.parentName,
+      ...(existing.parentName ? { parentName: existing.parentName } : {}),
       confirmedBy: actor,
       confirmedAt: at.toISOString(),
       ...(existing.sectionId ? { sectionId: existing.sectionId } : {}),

@@ -226,7 +226,7 @@ export async function getTeacherSectionWorkspace(
     admissionNumber: student.admissionNumber,
     registrationNumber: student.registrationNumber,
     ...(enrollment.rollNumber ? { rollNumber: enrollment.rollNumber } : {}),
-    guardianName: student.guardian.name,
+    guardianName: student.guardian.name ?? "",
     ...(student.guardian.phone ? { guardianPhone: student.guardian.phone } : {}),
     ...(latestStudentStatus.get(student.id)
       ? { attendanceStatusToday: latestStudentStatus.get(student.id)! }
