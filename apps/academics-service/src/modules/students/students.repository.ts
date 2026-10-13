@@ -156,6 +156,45 @@ export class InMemoryStudentRepository implements StudentRepository {
     const tid = tenant(tenantId),
       existing = await this.getByAdmissionApplicationId(tid, input.admissionApplicationId);
     if (existing) return existing;
+    const stagedStudent = [...this.students.values()].find(
+      (item) =>
+        item.tenantId === tid && item.admissionApplicationId === input.admissionApplicationId,
+    );
+    if (stagedStudent) {
+      if (stagedStudent.admissionNumber !== input.admissionNumber)
+        throw new ConflictError("admission number does not match the staged student record");
+      const currentEnrollment = [...this.enrollments.values()].find(
+        (item) =>
+          item.tenantId === tid && item.studentId === stagedStudent.id && item.status === "ACTIVE",
+      );
+      if (currentEnrollment) return pair(stagedStudent, currentEnrollment);
+      const now = new Date();
+      const enrollment: EnrollmentRecord = {
+        id: input.enrollmentId ?? `enrollment_${crypto.randomUUID()}`,
+        tenantId: tid,
+        studentId: stagedStudent.id,
+        campusId: input.campusId,
+        academicYearId: input.academicYearId,
+        programId,
+        classId: input.classId,
+        status: "ACTIVE",
+        enrolledAt: new Date(input.confirmedAt),
+        createdBy: input.confirmedBy,
+        createdAt: now,
+        updatedAt: now,
+      };
+      if (input.sectionId) enrollment.sectionId = input.sectionId;
+      if (input.rollNumber) enrollment.rollNumber = input.rollNumber;
+      this.enrollments.set(enrollment.id, cloneEnrollment(enrollment));
+      const placedStudent = {
+        ...stagedStudent,
+        status: "ACTIVE" as const,
+        placementStatus: "PLACED",
+        updatedAt: now,
+      };
+      this.students.set(stagedStudent.id, cloneStudent(placedStudent));
+      return pair(placedStudent, enrollment);
+    }
     if (
       [...this.students.values()].some(
         (item) => item.tenantId === tid && item.admissionNumber === input.admissionNumber,
@@ -550,8 +589,45 @@ class MongoStudentRepository implements StudentRepository {
           session ? { session } : {},
         );
         if (duplicate) {
-          const current = await this.getByAdmissionApplicationId(tid, input.admissionApplicationId);
-          if (current) return current;
+          if (duplicate.admissionApplicationId === input.admissionApplicationId) {
+            if (duplicate.admissionNumber !== input.admissionNumber)
+              throw new ConflictError("admission number does not match the staged student record");
+            const activeEnrollment = await this.enrollment(tid, duplicate.id, session ?? undefined);
+            if (activeEnrollment) return pair(duplicate, activeEnrollment);
+            const now = new Date();
+            const enrollment: EnrollmentRecord = {
+              id: input.enrollmentId ?? `enrollment_${crypto.randomUUID()}`,
+              tenantId: tid,
+              studentId: duplicate.id,
+              campusId: input.campusId,
+              academicYearId: input.academicYearId,
+              programId,
+              classId: input.classId,
+              status: "ACTIVE",
+              enrolledAt: new Date(input.confirmedAt),
+              createdBy: input.confirmedBy,
+              createdAt: now,
+              updatedAt: now,
+            };
+            if (input.sectionId) enrollment.sectionId = input.sectionId;
+            if (input.rollNumber) enrollment.rollNumber = input.rollNumber;
+            await this.enrollments.insertOne(
+              { ...enrollment, _id: enrollment.id },
+              session ? { session } : {},
+            );
+            await this.students.updateOne(
+              { tenantId: tid, _id: duplicate.id },
+              { $set: { updatedAt: now, status: "ACTIVE", placementStatus: "PLACED" } },
+              session ? { session } : {},
+            );
+            const placedStudent = {
+              ...duplicate,
+              status: "ACTIVE" as const,
+              placementStatus: "PLACED",
+              updatedAt: now,
+            };
+            return pair(placedStudent, enrollment);
+          }
           throw new ConflictError("admission number already belongs to a student");
         }
         const sequence = input.registrationNumber

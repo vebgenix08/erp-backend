@@ -195,10 +195,26 @@ export async function updateApplication(
     tenant = tenantId(context),
     existing = await repository.getById(tenant, id);
   if (!existing) throw new NotFoundError("application not found");
-  if (existing.status !== "DRAFT") throw new ConflictError("only draft applications can be edited");
+  const updates = validateApplicationUpdateInput(input);
+  if (existing.status !== "DRAFT") {
+    const editablePlacement = ["SUBMITTED", "APPROVED"].includes(existing.status);
+    const updateKeys = Object.keys(updates);
+    if (
+      !editablePlacement ||
+      updateKeys.length === 0 ||
+      updateKeys.some((key) => key !== "academicTargetId" && key !== "sectionId")
+    ) {
+      throw new ConflictError(
+        "only class and section can be changed after an application is submitted and before admission is confirmed",
+      );
+    }
+  }
+  const academicTargetId = updates.academicTargetId ?? existing.academicTargetId;
+  if (Object.hasOwn(updates, "academicTargetId") && !academicTargetId.trim())
+    throw new BadRequestError("assign an academic class before saving the application");
   const updated = {
     ...existing,
-    ...validateApplicationUpdateInput(input),
+    ...updates,
     id: existing.id,
     tenantId: existing.tenantId,
     status: existing.status,
@@ -393,6 +409,8 @@ export async function confirmApplication(
   if (existing.status !== "APPROVED" && existing.status !== "CONFIRMED") {
     throw new ConflictError("only approved applications can be confirmed");
   }
+  if (!existing.academicTargetId.trim())
+    throw new ConflictError("assign a class before confirming admission");
 
   const confirmation = validateAdmissionConfirmationInput(input);
   if (existing.status === "APPROVED") {
@@ -403,7 +421,8 @@ export async function confirmApplication(
 
   if (existing.status === "APPROVED") {
     const at = now(deps);
-    const admissionNumber = await configuredNumber("ADMISSION", existing, tenant, deps);
+    const admissionNumber =
+      existing.admissionNumber ?? (await configuredNumber("ADMISSION", existing, tenant, deps));
     const data: AdmissionConfirmedEventData = {
       admissionApplicationId: existing.id,
       admissionNumber,
