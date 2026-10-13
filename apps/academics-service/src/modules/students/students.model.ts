@@ -2,7 +2,7 @@ export type StudentStatus = "ACTIVE" | "INACTIVE" | "GRADUATED" | "TRANSFERRED";
 export type EnrollmentStatus = "ACTIVE" | "COMPLETED" | "CANCELLED";
 export type StudentGender = "MALE" | "FEMALE" | "OTHER";
 export interface GuardianSnapshot {
-  name: string;
+  name?: string;
   phone?: string;
   relation?: string;
 }
@@ -54,7 +54,7 @@ export interface CreateStudentFromAdmissionInput {
   phone: string;
   email?: string;
   address?: string;
-  parentName: string;
+  parentName?: string;
   parentPhone?: string;
   parentRelation?: string;
   confirmedBy: string;
@@ -90,7 +90,7 @@ export interface UpdateStudentProfile {
   email: string | null;
   address: string | null;
   guardian: {
-    name: string;
+    name?: string;
     phone: string | null;
     relation: string | null;
   };
