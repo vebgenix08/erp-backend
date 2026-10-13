@@ -238,6 +238,42 @@ test("only drafts can be edited and only submitted applications can be reviewed"
   assert.equal(approved.approvedBy, "admission_officer_1");
 });
 
+test("pending applications can receive a class before confirmation, but confirmed placement is locked", async () => {
+  const repository = new InMemoryApplicationRepository();
+  const created = await createApplication(input(), context(), { repository });
+  await submitApplication(created.id, context(), { repository });
+  await approveApplication(created.id, {}, context(), { repository });
+  const approvedRecord = (await repository.getById("tenant_alpha", created.id))!;
+  const legacyWithoutClass = { ...approvedRecord, academicTargetId: "" };
+  await repository.replace("tenant_alpha", legacyWithoutClass);
+
+  await assert.rejects(
+    () => confirmApplication(created.id, {}, context(), { repository }),
+    ConflictError,
+  );
+  const assigned = await updateApplication(
+    created.id,
+    { academicTargetId: "class_11", sectionId: "section_a" },
+    context(),
+    { repository },
+  );
+  assert.equal(assigned.academicTargetId, "class_11");
+  assert.equal(assigned.sectionId, "section_a");
+
+  const confirmed = await confirmApplication(
+    created.id,
+    { duplicateReviewAcknowledged: true },
+    context(),
+    { repository, eventPublisher: new InMemoryEventPublisher() },
+  );
+  assert.equal(confirmed.status, "CONFIRMED");
+  await assert.rejects(
+    () =>
+      updateApplication(created.id, { academicTargetId: "class_12" }, context(), { repository }),
+    ConflictError,
+  );
+});
+
 test("rejection requires a reason and records immutable review history", async () => {
   const repository = new InMemoryApplicationRepository(),
     created = await createApplication(input(), context(), { repository });

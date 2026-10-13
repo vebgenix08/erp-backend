@@ -103,6 +103,34 @@ test("retries are idempotent by admission application", async () => {
   assert.equal(second.enrollment.id, first.enrollment.id);
   assert.equal(second.registrationNumber, first.registrationNumber);
 });
+
+test("class confirmation enrolls the already-migrated student instead of creating a duplicate", async () => {
+  const deps = await dependencies();
+  const command = { ...input, classId: deps.academicClass!.id };
+  const original = await createStudentFromAdmission(command, "tenant_one", deps);
+  const storedEnrollments = (
+    deps.repository as unknown as {
+      enrollments: Map<string, { status: string }>;
+    }
+  ).enrollments;
+  storedEnrollments.get(original.enrollment.id)!.status = "COMPLETED";
+
+  const placed = await createStudentFromAdmission(
+    { ...command, classId: deps.nextClass!.id, confirmedAt: "2026-10-13T10:00:00.000Z" },
+    "tenant_one",
+    deps,
+  );
+  assert.equal(placed.id, original.id);
+  assert.notEqual(placed.enrollment.id, original.enrollment.id);
+  assert.equal(placed.enrollment.classId, deps.nextClass!.id);
+  assert.equal(placed.admissionApplicationId, input.admissionApplicationId);
+  const storedStudents = (
+    deps.repository as unknown as {
+      students: Map<string, { placementStatus?: string }>;
+    }
+  ).students;
+  assert.equal(storedStudents.get(placed.id)?.placementStatus, "PLACED");
+});
 test("resolves the authoritative student from an admitted application", async () => {
   const deps = await dependencies();
   const created = await createStudentFromAdmission(
