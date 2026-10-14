@@ -39,11 +39,11 @@ export class CognitoUserPool extends Construct {
           "<p>Dear {username},</p>",
           "<p>Welcome to your institution's Vebgenix ERP workspace. Your account has been created by your institution administrator.</p>",
           "<h3>Login Credentials</h3>",
-          "<p><strong>Username:</strong> {username}<br/><strong>Temporary Password:</strong> {####}<br/><strong>Login Portal:</strong> " +
+          '<p><strong>Username:</strong> {username}<br/><strong>Temporary Password:</strong> {####}<br/><strong>Login Portal:</strong> <a href="' +
             `${loginOrigin}/login` +
-            "</p>",
+            '">Open the Vebgenix ERP login page</a></p>',
           "<h3>First-Time Login</h3>",
-          "<ol><li>Open the login portal above.</li><li>Sign in with your username and temporary password.</li><li>Create a permanent password when prompted.</li><li>Sign in again to access the features assigned to your role.</li></ol>",
+          "<ol><li>Open the login page using the link above.</li><li>Sign in with your username and temporary password.</li><li>Create a permanent password when prompted.</li><li>Sign in again to access the features assigned to your role.</li></ol>",
           "<p><strong>Important:</strong> This temporary password is for first-time use only. Change it immediately and do not share it with anyone.</p>",
           "<p>If you did not expect this account or have trouble signing in, contact your institution administrator.</p>",
           "<p>We look forward to having you on our platform.</p>",
