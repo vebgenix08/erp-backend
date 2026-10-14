@@ -98,6 +98,11 @@ export function validatePaymentFilter(input: unknown): PaymentFilter {
   const result: PaymentFilter = {};
   for (const key of ["campusId", "academicYearId", "studentId", "search"] as const)
     if (value[key] !== undefined) result[key] = text(value[key], key);
+  if (value.hasReference !== undefined) {
+    if (typeof value.hasReference !== "boolean")
+      throw new BadRequestError("hasReference must be a boolean");
+    result.hasReference = value.hasReference;
+  }
   if (value.method !== undefined) {
     const method = text(value.method, "method").toUpperCase() as PaymentMethod;
     if (!methods.includes(method)) throw new BadRequestError("payment method is invalid");

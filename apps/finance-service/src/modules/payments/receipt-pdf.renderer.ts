@@ -44,7 +44,8 @@ function centeredTextX(text: string, font: PDFFont, size: number, x: number, wid
   return x + Math.max(0, (width - font.widthOfTextAtSize(text, size)) / 2);
 }
 
-const receiptAccent = rgb(30 / 255, 41 / 255, 59 / 255); // supplied HTML slate
+const receiptAccent = rgb(30 / 255, 41 / 255, 59 / 255); // #1e293b from the supplied HTML
+const officeBadge = rgb(51 / 255, 65 / 255, 85 / 255); // #334155 from .copy--office
 
 const numberWords = [
   "",
@@ -143,6 +144,7 @@ export async function renderReceiptPdf(
     height: copyHeight,
     label: "STUDENT COPY",
     accent,
+    badge: accent,
     pale: rgb(241 / 255, 245 / 255, 249 / 255),
     regular,
     bold,
@@ -165,6 +167,7 @@ export async function renderReceiptPdf(
       height: copyHeight,
       label: "OFFICE COPY",
       accent,
+      badge: officeBadge,
       pale: rgb(241 / 255, 245 / 255, 249 / 255),
       regular,
       bold,
@@ -185,6 +188,7 @@ interface CopyLayout {
   height: number;
   label: string;
   accent: ReturnType<typeof rgb>;
+  badge: ReturnType<typeof rgb>;
   pale: ReturnType<typeof rgb>;
   regular: PDFFont;
   bold: PDFFont;
@@ -194,7 +198,7 @@ interface CopyLayout {
 
 function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayout) {
   const { payment, template, orders, branding } = source;
-  const { x, y, width, height, accent, pale, regular, bold, italic, logo } = layout;
+  const { x, y, width, height, accent, badge, pale, regular, bold, italic, logo } = layout;
   const scale = Math.min(1.08, width / 390, height / 535);
   const u = (value: number) => value * scale;
   const pad = u(8);
@@ -207,7 +211,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     y: y + height - u(9),
     width: u(72),
     height: u(18),
-    color: accent,
+    color: badge,
   });
   page.drawText(layout.label, {
     x: x + width - u(78),
@@ -284,7 +288,6 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       font: regular,
     });
   }
-
   let cursor = y + height - u(82);
   page.drawLine({
     start: { x: innerX, y: cursor },
@@ -321,104 +324,47 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       color: accent,
     });
   }
-  const infoWidth = innerWidth * 0.62;
-  const amountBoxX = innerX + infoWidth + u(5);
-  const paymentRows = [
-    ["Receipt No.", payment.receiptNumber],
+  const studentRows = [
+    ["Student Name", payment.studentName, "Receipt No.", payment.receiptNumber],
     [
+      "Date of Birth",
+      branding.dateOfBirth
+        ? new Date(branding.dateOfBirth).toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            timeZone: "Asia/Kolkata",
+          })
+        : "-",
       "Payment Date",
       payment.paidAt.toLocaleDateString("en-IN", {
         day: "2-digit",
         month: "short",
         year: "numeric",
+        timeZone: "Asia/Kolkata",
       }),
-    ],
-    ["Payment Mode", template.showPaymentMethod ? payment.method.replaceAll("_", " ") : "-"],
-    ["Reference / UTR", template.showPaymentReference ? (payment.reference ?? "-") : "-"],
-    ["Collected By", branding.collectedByName ?? "Authorized cashier"],
-  ];
-  paymentRows.forEach(([label, value], index) => {
-    const rowY = cursor - u(index * 13);
-    page.drawText(label ?? "", { x: innerX + u(2), y: rowY, size: u(6.5), font: bold });
-    page.drawText(":", { x: innerX + u(75), y: rowY, size: u(6.5), font: bold });
-    page.drawText(fit(value, 32), {
-      x: innerX + u(84),
-      y: rowY,
-      size: u(6.7),
-      font: label === "Receipt No." ? bold : regular,
-      color: label === "Receipt No." ? rgb(0.82, 0.03, 0.04) : rgb(0.06, 0.08, 0.11),
-    });
-  });
-  page.drawRectangle({
-    x: amountBoxX,
-    y: cursor - u(55),
-    width: innerX + innerWidth - amountBoxX,
-    height: u(57),
-    borderWidth: 0.55,
-    borderColor: accent,
-    color: rgb(0.99, 0.99, 0.99),
-  });
-  page.drawText("Amount in Words", {
-    x: amountBoxX + u(7),
-    y: cursor - u(10),
-    size: u(6.5),
-    font: bold,
-  });
-  const words = amountInWords(payment.amountMinor);
-  const splitAt = Math.min(words.length, 31);
-  page.drawText(fit(words.slice(0, splitAt), 35), {
-    x: amountBoxX + u(7),
-    y: cursor - u(30),
-    size: u(7.2),
-    font: italic,
-    color: accent,
-  });
-  if (words.length > splitAt)
-    page.drawText(fit(words.slice(splitAt).trim(), 35), {
-      x: amountBoxX + u(7),
-      y: cursor - u(42),
-      size: u(7.2),
-      font: italic,
-      color: accent,
-    });
-
-  cursor -= u(76);
-  cursor = drawSectionTitle(
-    page,
-    "STUDENT INFORMATION",
-    innerX,
-    cursor,
-    innerWidth,
-    u(15),
-    accent,
-    pale,
-    bold,
-    scale,
-  );
-  const first = orders[0];
-  const studentRows = [
-    [
-      "Student Name",
-      payment.studentName,
-      "Class & Section",
-      [branding.className, branding.sectionName].filter(Boolean).join(" - ") || "-",
     ],
     [
       "Admission No.",
       branding.admissionNumber ?? "-",
-      "Registration No.",
-      first?.registrationNumber ?? "-",
+      "Collected By",
+      branding.collectedByName ?? "Authorized cashier",
     ],
-    ["Academic Year", branding.academicYearName, "", ""],
+    [
+      "Class / Section",
+      [branding.className, branding.sectionName].filter(Boolean).join(" - ") || "-",
+      "Academic Year",
+      branding.academicYearName,
+    ],
   ];
   studentRows.forEach((row, index) =>
-    drawFourColumnRow(page, row, innerX, cursor - u(index * 15), innerWidth, regular, bold, scale),
+    drawFourColumnRow(page, row, innerX, cursor - u(index * 13), innerWidth, regular, bold, scale),
   );
-  cursor -= u(48);
+  cursor -= u(55);
 
   cursor = drawSectionTitle(
     page,
-    "FEE DETAILS",
+    "FEE PARTICULARS",
     innerX,
     cursor,
     innerWidth,
@@ -429,18 +375,8 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     scale,
     true,
   );
-  const columns = [0, 0.08, 0.29, 0.48, 0.63, 0.76, 0.89, 1].map(
-    (ratio) => innerX + innerWidth * ratio,
-  );
-  const headings = [
-    "Sl.No.",
-    "Fee Head",
-    "Fee Order No.",
-    "Total Amount",
-    "Previous Paid",
-    "Paid Now",
-    "Balance",
-  ];
+  const columns = [0, 0.08, 0.38, 0.57, 0.75, 0.88, 1].map((ratio) => innerX + innerWidth * ratio);
+  const headings = ["Sl.No.", "Fee Head", "Total Amount", "Previous Paid", "Paid Now", "Balance"];
   page.drawRectangle({
     x: innerX,
     y: cursor - u(18),
@@ -478,7 +414,6 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
           const paidNow = currentByCharge.get(charge.id) ?? 0;
           return {
             label: charge.label,
-            orderNumber: order.orderNumber,
             totalMinor: charge.amountMinor,
             previousPaidMinor: Math.max(0, charge.paidMinor - paidNow),
             paidNowMinor: paidNow,
@@ -509,7 +444,6 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     const values = [
       String(rowIndex + 1),
       fit(row.label, 23),
-      fit(row.orderNumber, 19),
       money(row.totalMinor).replace("INR ", ""),
       money(row.previousPaidMinor).replace("INR ", ""),
       money(row.paidNowMinor).replace("INR ", ""),
@@ -530,90 +464,155 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   const totalPaid = orders.reduce((sum, order) => sum + order.paidMinor, 0);
   const totalBalance = orders.reduce((sum, order) => sum + order.balanceMinor, 0);
   const previousPaid = Math.max(0, totalPaid - payment.amountMinor);
-  cursor -= u(9);
-  const summaryWidth = innerWidth * 0.58;
+
+  const totalRowY = cursor - u(15);
   page.drawRectangle({
-    x: innerX + u(8),
-    y: cursor - u(67),
-    width: summaryWidth - u(12),
-    height: u(67),
-    borderWidth: 0.55,
+    x: innerX,
+    y: totalRowY,
+    width: innerWidth,
+    height: u(15),
+    borderWidth: 0.5,
     borderColor: accent,
-  });
-  page.drawText("Payment Summary", {
-    x: innerX + u(58),
-    y: cursor - u(12),
-    size: u(7),
-    font: bold,
+    color: pale,
   });
   [
-    ["Total Order Amount", totalOrder],
-    ["Total Paid (Before)", previousPaid],
-    ["Paid Now", payment.amountMinor],
-    ["Balance Amount", totalBalance],
-  ].forEach(([label, amount], index) => {
-    const lineY = cursor - u(27 + index * 12);
-    page.drawText(String(label), {
-      x: innerX + u(18),
-      y: lineY,
-      size: u(5.9),
-      font: index === 3 ? bold : regular,
-    });
-    page.drawText(money(Number(amount)), {
-      x: innerX + summaryWidth - u(74),
-      y: lineY,
-      size: u(6.1),
+    "Total",
+    money(totalOrder).replace("INR ", ""),
+    money(previousPaid).replace("INR ", ""),
+    money(payment.amountMinor).replace("INR ", ""),
+    money(totalBalance).replace("INR ", ""),
+  ].forEach((value, index) => {
+    page.drawText(value, {
+      x: (columns[index + 1] ?? innerX) + u(2),
+      y: totalRowY + u(5),
+      size: u(5.1),
       font: bold,
-      color: index === 3 ? rgb(1, 1, 1) : rgb(0.05, 0.07, 0.1),
+      color: accent,
     });
-    if (index === 3)
-      page.drawRectangle({
-        x: innerX + u(10),
-        y: lineY - u(4),
-        width: summaryWidth - u(16),
-        height: u(12),
-        color: accent,
-        opacity: 0.98,
-      });
-    if (index === 3) {
-      page.drawText(String(label), {
-        x: innerX + u(18),
-        y: lineY,
-        size: u(5.9),
-        font: bold,
-        color: rgb(1, 1, 1),
-      });
-      page.drawText(money(Number(amount)), {
-        x: innerX + summaryWidth - u(74),
-        y: lineY,
-        size: u(6.1),
-        font: bold,
-        color: rgb(1, 1, 1),
-      });
-    }
   });
-  const totalBoxX = innerX + summaryWidth + u(8);
+  cursor = totalRowY - u(5);
+
+  const totals = [
+    ["TOTAL FEE", totalOrder],
+    ["PAID BEFORE", previousPaid],
+    ["PAID NOW", payment.amountMinor],
+    ["BALANCE", totalBalance],
+  ] as const;
+  const totalsTop = cursor - u(4);
+  const totalsHeight = u(27);
+  totals.forEach(([label, amount], index) => {
+    const cellX = innerX + (innerWidth * index) / totals.length;
+    const cellWidth = innerWidth / totals.length;
+    page.drawRectangle({
+      x: cellX,
+      y: totalsTop - totalsHeight,
+      width: cellWidth,
+      height: totalsHeight,
+      borderWidth: 0.45,
+      borderColor: rgb(0.55, 0.59, 0.63),
+      ...(index === 2 ? { color: pale } : {}),
+    });
+    page.drawText(label, {
+      x: cellX + u(3),
+      y: totalsTop - u(9),
+      size: u(4.5),
+      font: bold,
+      color: index === 2 ? accent : rgb(0.2, 0.25, 0.32),
+    });
+    page.drawText(money(amount), {
+      x: cellX + u(3),
+      y: totalsTop - u(20),
+      size: u(6.3),
+      font: bold,
+      color: index === 3 ? rgb(0.7, 0.12, 0.1) : accent,
+    });
+  });
+  const wordsY = totalsTop - totalsHeight - u(3);
   page.drawRectangle({
-    x: totalBoxX,
-    y: cursor - u(55),
-    width: innerX + innerWidth - totalBoxX - u(8),
-    height: u(48),
-    borderWidth: 0.65,
-    borderColor: accent,
+    x: innerX,
+    y: wordsY - u(15),
+    width: innerWidth,
+    height: u(15),
+    borderWidth: 0.4,
+    borderColor: rgb(0.55, 0.59, 0.63),
+    color: rgb(0.99, 0.99, 0.99),
   });
-  page.drawText("TOTAL PAID NOW", {
-    x: totalBoxX + u(25),
-    y: cursor - u(23),
-    size: u(7),
-    font: bold,
-    color: accent,
+  page.drawText(`AMOUNT IN WORDS: ${fit(amountInWords(payment.amountMinor), 88)}`, {
+    x: innerX + u(4),
+    y: wordsY - u(9),
+    size: u(5.5),
+    font: italic,
   });
-  page.drawText(money(payment.amountMinor), {
-    x: totalBoxX + u(17),
-    y: cursor - u(43),
-    size: u(13),
-    font: bold,
-    color: accent,
+
+  const paymentDetailsY = wordsY - u(19);
+  drawSectionTitle(
+    page,
+    "PAYMENT DETAILS",
+    innerX,
+    paymentDetailsY,
+    innerWidth,
+    u(12),
+    accent,
+    pale,
+    bold,
+    scale,
+  );
+  const bankOrUpi = ["UPI", "BANK_TRANSFER", "ONLINE"].includes(payment.method)
+    ? (payment.reference ?? "-")
+    : "-";
+  const detailColumns = [innerX, innerX + innerWidth / 3, innerX + (innerWidth * 2) / 3];
+  const detailValues: Array<[string, string]> = [
+    ["Mode", payment.method.replaceAll("_", " ")],
+    ["Bank / UPI Reference", bankOrUpi],
+    [
+      "Date",
+      payment.paidAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }),
+    ],
+    ["Received By", branding.collectedByName ?? "Authorized cashier"],
+    ["Paid Amount", money(payment.amountMinor)],
+    ["Reference / UTR", payment.reference ?? "-"],
+  ];
+  detailValues.forEach(([label, value], index) => {
+    const column = index % 3;
+    const row = Math.floor(index / 3);
+    const cellX = detailColumns[column] ?? innerX;
+    const cellY = paymentDetailsY - u(12) - u(row * 14);
+    page.drawRectangle({
+      x: cellX,
+      y: cellY - u(11),
+      width: innerWidth / 3,
+      height: u(13),
+      borderWidth: 0.35,
+      borderColor: rgb(0.55, 0.59, 0.63),
+    });
+    page.drawText(label.toUpperCase(), {
+      x: cellX + u(3),
+      y: cellY - u(4),
+      size: u(4.3),
+      font: bold,
+      color: rgb(0.39, 0.45, 0.55),
+    });
+    page.drawText(fit(value, 24), {
+      x: cellX + u(3),
+      y: cellY - u(9),
+      size: u(5.1),
+      font: regular,
+    });
+  });
+  page.drawRectangle({
+    x: innerX,
+    y: y + u(43),
+    width: innerWidth,
+    height: u(12),
+    borderWidth: 0.35,
+    borderColor: rgb(0.55, 0.59, 0.63),
+  });
+  page.drawText(`NOTE: ${fit(payment.note || "-", 110)}`, {
+    x: innerX + u(3),
+    y: y + u(47),
+    size: u(4.5),
+    font: regular,
+    color: rgb(0.39, 0.45, 0.55),
   });
 
   const footerY = y + u(18);

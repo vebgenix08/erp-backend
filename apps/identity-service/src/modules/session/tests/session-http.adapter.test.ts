@@ -28,6 +28,63 @@ test("session HTTP adapter maps verified API Gateway JWT claims", () => {
   assert.equal(request.tenantContext?.tenantId, "tenant_1");
 });
 
+test("session HTTP adapter resolves platform role from Cognito group claims", () => {
+  const request = toIdentityApiRequest({
+    requestContext: {
+      http: { method: "GET" },
+      authorizer: {
+        jwt: {
+          claims: {
+            sub: "platform_admin_1",
+            email: "admin@vebgenix.com",
+            "cognito:groups": '["SUPER_ADMIN"]',
+          },
+        },
+      },
+    },
+  });
+
+  assert.equal(request.authContext?.user?.role, "SUPER_ADMIN");
+  assert.equal(request.tenantContext, undefined);
+});
+
+test("session HTTP adapter resolves tenant admin from a serialized group claim", () => {
+  const request = toIdentityApiRequest({
+    requestContext: {
+      http: { method: "GET" },
+      authorizer: {
+        jwt: {
+          claims: {
+            sub: "tenant_admin_1",
+            "cognito:groups": "TENANT_ADMIN,OTHER_GROUP",
+          },
+        },
+      },
+    },
+  });
+
+  assert.equal(request.authContext?.user?.role, "TENANT_ADMIN");
+});
+
+test("session HTTP adapter prefers the explicit custom role over group claims", () => {
+  const request = toIdentityApiRequest({
+    requestContext: {
+      http: { method: "GET" },
+      authorizer: {
+        jwt: {
+          claims: {
+            sub: "teacher_1",
+            "custom:role": "TEACHER",
+            "cognito:groups": '["SUPER_ADMIN"]',
+          },
+        },
+      },
+    },
+  });
+
+  assert.equal(request.authContext?.user?.role, "TEACHER");
+});
+
 test("session HTTP adapter serializes API responses for Lambda proxy", () => {
   assert.deepEqual(toHttpApiResponse({ statusCode: 200, body: { ok: true } }), {
     statusCode: 200,

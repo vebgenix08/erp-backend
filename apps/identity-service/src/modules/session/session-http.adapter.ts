@@ -41,11 +41,40 @@ function claim(claims: Record<string, string | undefined>, ...names: string[]) {
   return undefined;
 }
 
+function cognitoGroups(claims: Record<string, string | undefined>): string[] {
+  const value = claims["cognito:groups"]?.trim();
+  if (!value) return [];
+
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((group): group is string => typeof group === "string");
+    }
+  } catch {
+    // Some authorizers expose multi-valued claims as a comma-separated string.
+  }
+
+  return value
+    .split(",")
+    .map((group) => group.trim())
+    .filter(Boolean);
+}
+
+function resolveRole(claims: Record<string, string | undefined>): string | undefined {
+  const explicitRole = claim(claims, "custom:role", "role");
+  if (explicitRole) return explicitRole;
+
+  const groups = cognitoGroups(claims);
+  if (groups.includes("SUPER_ADMIN")) return "SUPER_ADMIN";
+  if (groups.includes("TENANT_ADMIN")) return "TENANT_ADMIN";
+  return undefined;
+}
+
 export function toIdentityApiRequest(event: IdentityHttpApiEvent): ApiRequest {
   const claims = event.requestContext?.authorizer?.jwt?.claims ?? {};
   const userId = claim(claims, "sub");
   const tenantId = claim(claims, "custom:tenantId", "tenantId");
-  const role = claim(claims, "custom:role", "role");
+  const role = resolveRole(claims);
   const tenantContext = tenantId
     ? createTenantContext({ tenantId, source: "jwt-claims", userId })
     : undefined;
