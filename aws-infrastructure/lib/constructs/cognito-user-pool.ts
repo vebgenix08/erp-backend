@@ -12,9 +12,9 @@ export class CognitoUserPool extends Construct {
 
   constructor(scope: Construct, id: string, props: CognitoUserPoolProps) {
     super(scope, id);
-    const loginOrigin =
-      props.config.allowedOrigins.find((origin) => origin.includes(".cloudfront.net")) ??
-      props.config.allowedOrigins[0];
+    const loginUrl =
+      props.config.frontendLoginUrl ??
+      `${props.config.allowedOrigins.find((origin) => origin.includes(".cloudfront.net")) ?? props.config.allowedOrigins[0]}/login`;
 
     this.userPool = new cognito.UserPool(this, "UserPool", {
       userPoolName: `userpool-${props.config.environment}`,
@@ -40,7 +40,7 @@ export class CognitoUserPool extends Construct {
           "<p>Welcome to your institution's Vebgenix ERP workspace. Your account has been created by your institution administrator.</p>",
           "<h3>Login Credentials</h3>",
           "<p><strong>Username:</strong> {username}<br/><strong>Temporary Password:</strong> {####}<br/><strong>Login Portal:</strong> " +
-            `${loginOrigin}/login` +
+            loginUrl +
             "</p>",
           "<h3>First-Time Login</h3>",
           "<ol><li>Open the login portal above.</li><li>Sign in with your username and temporary password.</li><li>Create a permanent password when prompted.</li><li>Sign in again to access the features assigned to your role.</li></ol>",

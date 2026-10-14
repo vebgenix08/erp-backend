@@ -36,6 +36,7 @@ export interface EnvironmentConfig {
   cognitoEmailMode: "COGNITO_DEFAULT" | "SES";
   monitoringAlarmsEnabled: boolean;
   allowedOrigins: string[];
+  frontendLoginUrl?: string;
   lambdaNamePrefix: string;
   secretNames: {
     mongodb: string;

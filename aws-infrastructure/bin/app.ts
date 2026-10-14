@@ -23,9 +23,12 @@ const frontendStack = new FrontendHostingStack(app, `frontend-hosting-${config.e
 const runtimeConfig = {
   ...config,
   allowedOrigins: [
-    ...config.allowedOrigins,
-    `https://${frontendStack.distribution.distributionDomainName}`,
+    ...new Set([
+      ...config.allowedOrigins,
+      `https://${frontendStack.distribution.distributionDomainName}`,
+    ]),
   ],
+  frontendLoginUrl: `https://${frontendStack.distribution.distributionDomainName}/login`,
 };
 
 const githubOidcProviderStack = new GithubOidcProviderStack(app, "github-oidc-provider", {

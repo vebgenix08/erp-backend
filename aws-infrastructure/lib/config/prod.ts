@@ -29,11 +29,7 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     sesVerifiedDomain: "vebgenix.com",
     cognitoEmailMode: "COGNITO_DEFAULT",
     monitoringAlarmsEnabled: false,
-    allowedOrigins: [
-      "https://dp292okm19wqg.cloudfront.net",
-      "https://vebgenix.com",
-      "https://www.vebgenix.com",
-    ],
+    allowedOrigins: ["https://vebgenix.com", "https://www.vebgenix.com"],
     lambdaNamePrefix: "",
     secretNames: {
       mongodb: "mongodb-prod",
