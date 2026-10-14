@@ -178,6 +178,7 @@ input FeeOrderFilter {
   sourceId: ID
   payableOnly: Boolean
   search: String
+  hasReference: Boolean
   limit: Int
   offset: Int
 }

@@ -138,6 +138,25 @@ test("backend derives receipt identity and payment data from the fee order", asy
   assert.equal((await orders.getById("tenant_one", order.id))?.balanceMinor, 0);
 });
 
+test("reference list filters and searches payment notes and transaction references", async () => {
+  const { order, payments } = await repositories();
+  await collectPayment(
+    { ...input(order.id), note: "Imported receipt note for review" },
+    context(),
+    { repository: payments },
+  );
+
+  const page = await payments.listPage("tenant_one", {
+    campusId: "campus_1",
+    academicYearId: "year_2026",
+    hasReference: true,
+    search: "receipt note",
+  });
+
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0]?.note, "Imported receipt note for review");
+});
+
 test("partial collection updates the authoritative order balance", async () => {
   const { orders, order, payments } = await repositories();
   await collectPayment(input(order.id, 100_000), context(), {

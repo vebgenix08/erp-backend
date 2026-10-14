@@ -284,10 +284,11 @@ export class InMemoryPaymentRepository implements PaymentRepository {
           (!filter.studentId || item.studentId === filter.studentId) &&
           (!filter.status || item.status === filter.status) &&
           (!filter.method || item.method === filter.method) &&
+          (!filter.hasReference || Boolean(item.reference?.trim() || item.note?.trim())) &&
           (!filter.paidFrom || item.paidAt >= new Date(filter.paidFrom)) &&
           (!filter.paidTo || item.paidAt <= new Date(`${filter.paidTo}T23:59:59.999Z`)) &&
           (!filter.search ||
-            `${item.receiptNumber} ${item.studentName} ${item.reference ?? ""}`
+            `${item.receiptNumber} ${item.studentName} ${item.reference ?? ""} ${item.note ?? ""}`
               .toLowerCase()
               .includes(filter.search.toLowerCase())),
       )
@@ -447,17 +448,29 @@ class MongoPaymentRepository implements PaymentRepository {
     if (filter.studentId) query.studentId = filter.studentId;
     if (filter.status) query.status = filter.status;
     if (filter.method) query.method = filter.method;
+    const clauses: Array<Record<string, unknown>> = [];
+    if (filter.hasReference)
+      clauses.push({
+        $or: [
+          { reference: { $exists: true, $nin: ["", null] } },
+          { note: { $exists: true, $nin: ["", null] } },
+        ],
+      });
     if (filter.paidFrom || filter.paidTo)
       query.paidAt = {
         ...(filter.paidFrom ? { $gte: new Date(filter.paidFrom) } : {}),
         ...(filter.paidTo ? { $lte: new Date(`${filter.paidTo}T23:59:59.999Z`) } : {}),
       };
     if (filter.search)
-      query.$or = [
-        { receiptNumber: { $regex: filter.search, $options: "i" } },
-        { studentName: { $regex: filter.search, $options: "i" } },
-        { reference: { $regex: filter.search, $options: "i" } },
-      ];
+      clauses.push({
+        $or: [
+          { receiptNumber: { $regex: filter.search, $options: "i" } },
+          { studentName: { $regex: filter.search, $options: "i" } },
+          { reference: { $regex: filter.search, $options: "i" } },
+          { note: { $regex: filter.search, $options: "i" } },
+        ],
+      });
+    if (clauses.length) query.$and = clauses;
     const offset = filter.offset ?? 0;
     const limit = filter.limit ?? 25;
     const [items, total] = await Promise.all([
