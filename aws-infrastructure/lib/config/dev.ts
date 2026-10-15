@@ -28,6 +28,7 @@ export function buildDevConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     sesFromName: "ERP Development",
     sesVerifiedDomain: "sun-strom.in",
     cognitoEmailMode: "SES",
+    appSyncWafEnabled: false,
     monitoringAlarmsEnabled: false,
     allowedOrigins: ["https://sun-strom.in", "https://www.sun-strom.in", "http://localhost:5173"],
     lambdaNamePrefix: "",

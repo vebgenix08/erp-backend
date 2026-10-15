@@ -50,51 +50,53 @@ export class AppSyncStack extends Stack {
       xrayEnabled: true,
     });
 
-    const webAcl = new wafv2.CfnWebACL(this, "GraphqlWebAcl", {
-      name: `appsync-waf-${props.config.environment}`,
-      scope: "REGIONAL",
-      defaultAction: { allow: {} },
-      visibilityConfig: {
-        cloudWatchMetricsEnabled: true,
-        metricName: `appsync-waf-${props.config.environment}`,
-        sampledRequestsEnabled: true,
-      },
-      rules: [
-        {
-          name: "AWSManagedCommonRules",
-          priority: 0,
-          overrideAction: { none: {} },
-          statement: {
-            managedRuleGroupStatement: {
-              name: "AWSManagedRulesCommonRuleSet",
-              vendorName: "AWS",
+    if (props.config.appSyncWafEnabled) {
+      const webAcl = new wafv2.CfnWebACL(this, "GraphqlWebAcl", {
+        name: `appsync-waf-${props.config.environment}`,
+        scope: "REGIONAL",
+        defaultAction: { allow: {} },
+        visibilityConfig: {
+          cloudWatchMetricsEnabled: true,
+          metricName: `appsync-waf-${props.config.environment}`,
+          sampledRequestsEnabled: true,
+        },
+        rules: [
+          {
+            name: "AWSManagedCommonRules",
+            priority: 0,
+            overrideAction: { none: {} },
+            statement: {
+              managedRuleGroupStatement: {
+                name: "AWSManagedRulesCommonRuleSet",
+                vendorName: "AWS",
+              },
+            },
+            visibilityConfig: {
+              cloudWatchMetricsEnabled: true,
+              metricName: "common-rules",
+              sampledRequestsEnabled: true,
             },
           },
-          visibilityConfig: {
-            cloudWatchMetricsEnabled: true,
-            metricName: "common-rules",
-            sampledRequestsEnabled: true,
+          {
+            name: "IpRateLimit",
+            priority: 1,
+            action: { block: {} },
+            statement: {
+              rateBasedStatement: { aggregateKeyType: "IP", limit: 2000 },
+            },
+            visibilityConfig: {
+              cloudWatchMetricsEnabled: true,
+              metricName: "ip-rate-limit",
+              sampledRequestsEnabled: true,
+            },
           },
-        },
-        {
-          name: "IpRateLimit",
-          priority: 1,
-          action: { block: {} },
-          statement: {
-            rateBasedStatement: { aggregateKeyType: "IP", limit: 2000 },
-          },
-          visibilityConfig: {
-            cloudWatchMetricsEnabled: true,
-            metricName: "ip-rate-limit",
-            sampledRequestsEnabled: true,
-          },
-        },
-      ],
-    });
-    new wafv2.CfnWebACLAssociation(this, "GraphqlWebAclAssociation", {
-      resourceArn: `arn:aws:appsync:${props.config.region}:${props.config.accountId}:apis/${this.api.apiId}`,
-      webAclArn: webAcl.attrArn,
-    });
+        ],
+      });
+      new wafv2.CfnWebACLAssociation(this, "GraphqlWebAclAssociation", {
+        resourceArn: `arn:aws:appsync:${props.config.region}:${props.config.accountId}:apis/${this.api.apiId}`,
+        webAclArn: webAcl.attrArn,
+      });
+    }
 
     const systemDataSource = this.api.addNoneDataSource("SystemDataSource");
     systemDataSource.createResolver("ApiHealthResolver", {
