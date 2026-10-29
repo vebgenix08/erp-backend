@@ -84,7 +84,6 @@ function amountInWords(minor: number): string {
 const displayDate = (value: Date) =>
   new Intl.DateTimeFormat("en-IN", {
     dateStyle: "medium",
-    timeStyle: "short",
     timeZone: "Asia/Kolkata",
   }).format(value);
 export function toReceiptView(

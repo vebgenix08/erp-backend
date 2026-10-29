@@ -114,6 +114,9 @@ test("backend derives receipt identity and payment data from the fee order", asy
   assert.equal(receipt.documentHtml.includes("Amount in words"), true);
   assert.equal(receipt.documentHtml.includes("Mode:"), true);
   assert.equal(receipt.documentHtml.includes("Balance"), true);
+  const receiptData = receipt.templateData["receipt"] as { date: string };
+  assert.equal(/\b\d{1,2}:\d{2}\b/.test(receiptData.date), false);
+  assert.equal(/Date: [^<]*\b\d{1,2}:\d{2}\b/.test(receipt.documentHtml), false);
   assert.equal(receipt.fileName, "RCP-YEAR2026-000001.pdf");
   const document = await getReceiptDocument(payment.id, context(), {
     repository: payments,
