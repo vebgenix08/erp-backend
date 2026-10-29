@@ -6,6 +6,9 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
   const bucketPrefix = inputs.bucketPrefix ?? inputs.accountId;
   return {
     environment: "prod",
+    frontendDomainName: "app.vebgenix.com",
+    frontendCertificateArn:
+      "arn:aws:acm:us-east-1:095887736360:certificate/0ed57315-e661-4f1a-bcb1-5169c568412a",
     accountId: inputs.accountId,
     region: inputs.region,
     bucketPrefix,
@@ -29,7 +32,11 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     sesVerifiedDomain: "vebgenix.com",
     cognitoEmailMode: "COGNITO_DEFAULT",
     monitoringAlarmsEnabled: false,
-    allowedOrigins: ["https://vebgenix.com", "https://www.vebgenix.com"],
+    allowedOrigins: [
+      "https://vebgenix.com",
+      "https://www.vebgenix.com",
+      "https://app.vebgenix.com",
+    ],
     lambdaNamePrefix: "",
     secretNames: {
       mongodb: "mongodb-prod",
