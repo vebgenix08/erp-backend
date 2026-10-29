@@ -5,6 +5,7 @@ import {
   type StackProps,
   aws_cloudfront as cloudfront,
   aws_cloudfront_origins as origins,
+  aws_certificatemanager as acm,
   aws_s3 as s3,
 } from "aws-cdk-lib";
 import { Construct } from "constructs";
@@ -32,6 +33,16 @@ export class FrontendHostingStack extends Stack {
     const distribution = new cloudfront.Distribution(this, "FrontendDistribution", {
       comment: `frontend-${props.config.environment}`,
       defaultRootObject: "index.html",
+      ...(props.config.frontendDomainName && props.config.frontendCertificateArn
+        ? {
+            domainNames: [props.config.frontendDomainName],
+            certificate: acm.Certificate.fromCertificateArn(
+              this,
+              "FrontendCertificate",
+              props.config.frontendCertificateArn,
+            ),
+          }
+        : {}),
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(bucket as unknown as s3.IBucket),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
@@ -53,5 +64,10 @@ export class FrontendHostingStack extends Stack {
     new CfnOutput(this, "FrontendBucketName", { value: bucket.bucketName });
     new CfnOutput(this, "CloudFrontDistributionId", { value: distribution.distributionId });
     new CfnOutput(this, "FrontendUrl", { value: `https://${distribution.distributionDomainName}` });
+    if (props.config.frontendDomainName) {
+      new CfnOutput(this, "FrontendCustomDomainUrl", {
+        value: `https://${props.config.frontendDomainName}`,
+      });
+    }
   }
 }

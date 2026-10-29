@@ -15,6 +15,8 @@ export interface EnvironmentInputs {
 
 export interface EnvironmentConfig {
   environment: EnvironmentName;
+  frontendDomainName?: string;
+  frontendCertificateArn?: string;
   accountId: string;
   region: string;
   bucketPrefix: string;
