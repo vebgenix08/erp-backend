@@ -33,7 +33,7 @@ export interface EnquiryRecord {
   studentName: string;
   dateOfBirth?: Date | undefined;
   gender?: EnquiryGender | undefined;
-  parentName: string;
+  parentName?: string | undefined;
   phone: string;
   email?: string | undefined;
   interestedClass?: string | undefined;
@@ -56,7 +56,7 @@ export interface EnquiryCreateInput {
   studentName: string;
   dateOfBirth?: Date | undefined;
   gender?: EnquiryGender | undefined;
-  parentName: string;
+  parentName?: string | undefined;
   phone: string;
   email?: string | undefined;
   interestedClass?: string | undefined;
@@ -111,7 +111,7 @@ export interface EnquiryView {
   studentName: string;
   dateOfBirth?: string | undefined;
   gender?: EnquiryGender | undefined;
-  parentName: string;
+  parentName?: string | undefined;
   phone: string;
   email?: string | undefined;
   interestedClass?: string | undefined;

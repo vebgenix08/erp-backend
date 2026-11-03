@@ -18,6 +18,8 @@ jobs:
           - 27017:27017
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
         with:
           version: 9.15.4
@@ -26,7 +28,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run ci
+      - name: Validate changed-file formatting and run CI
+        env:
+          CHECK_FORMAT_BASE: ${{ github.event.before || github.event.pull_request.base.sha }}
+        run: pnpm run ci
       - name: MongoDB integration tests
         env:
           MONGODB_INTEGRATION_URI: mongodb://127.0.0.1:27017

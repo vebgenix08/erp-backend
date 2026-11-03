@@ -65,7 +65,6 @@ export function validateEnquiryCreateInput(input: unknown): EnquiryCreateInput {
   const body = normalizeObject(input);
   const errors: Array<{ field: string; message: string }> = [];
   const studentName = validateNonEmptyString(body.studentName, "studentName");
-  const parentName = validateNonEmptyString(body.parentName, "parentName");
   const phone = validatePhone(body.phone, "phone");
   const email = body.email === undefined ? undefined : validateEmail(body.email, "email");
 
@@ -74,8 +73,6 @@ export function validateEnquiryCreateInput(input: unknown): EnquiryCreateInput {
       field: "studentName",
       message: studentName.errors[0] ?? "studentName is required",
     });
-  if (!parentName.success)
-    errors.push({ field: "parentName", message: parentName.errors[0] ?? "parentName is required" });
   if (!phone.success)
     errors.push({ field: "phone", message: phone.errors[0] ?? "phone is required" });
   if (email !== undefined && !email.success)
@@ -86,7 +83,7 @@ export function validateEnquiryCreateInput(input: unknown): EnquiryCreateInput {
   }
 
   const validatedStudentName = studentName.success ? studentName.value : "";
-  const validatedParentName = parentName.success ? parentName.value : "";
+  const validatedParentName = parseOptionalString(body.parentName);
   const validatedPhone = phone.success ? phone.value : "";
   const validatedEmail = email?.success ? email.value : undefined;
 
@@ -97,7 +94,7 @@ export function validateEnquiryCreateInput(input: unknown): EnquiryCreateInput {
     studentName: validatedStudentName,
     dateOfBirth: parseDate(body.dateOfBirth, "dateOfBirth"),
     gender: parseGender(body.gender),
-    parentName: validatedParentName,
+    ...(validatedParentName ? { parentName: validatedParentName } : {}),
     phone: validatedPhone,
     email: validatedEmail,
     interestedClass: parseOptionalString(body.interestedClass),

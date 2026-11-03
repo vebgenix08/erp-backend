@@ -15,6 +15,18 @@ test("create enquiry stores a tenant-scoped enquiry with a generated enquiry num
   assert.match(result?.enquiryNumber ?? "", /^ENQ-\d{4}$/);
 });
 
+test("create enquiry permits parent or guardian name to be omitted", async () => {
+  const repository = new InMemoryEnquiryRepository();
+  const result = await createEnquiryUseCase(
+    createEnquiryInput({ parentName: undefined }),
+    createEnquiryServiceContext(),
+    { repository },
+  );
+
+  assert.equal(result?.studentName, "Alice Example");
+  assert.equal(result?.parentName, undefined);
+});
+
 test("create enquiry generates numbers per tenant", async () => {
   const repository = new InMemoryEnquiryRepository();
   const first = await createEnquiryUseCase(

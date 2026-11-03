@@ -7,7 +7,7 @@
     "build:graphql": "node graphql-api/scripts/build-schema.mjs",
     "check:architecture": "node tools/architecture/check-service-boundaries.mjs && node tools/architecture/check-permission-catalog.mjs",
     "check:appsync:ownership": "node tools/deploy/appsync-ownership.mjs",
-    "format:check": "prettier --check .",
+    "format:check": "node tools/check-format.mjs",
     "lint": "eslint \"{apps,packages,workers,aws-infrastructure}/**/*.ts\" --max-warnings=0",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",

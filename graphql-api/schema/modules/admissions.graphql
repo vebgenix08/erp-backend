@@ -19,7 +19,7 @@ type Enquiry {
   studentName: String!
   dateOfBirth: AWSDateTime
   gender: EnquiryGender
-  parentName: String!
+  parentName: String
   phone: String!
   email: AWSEmail
   interestedClass: String
@@ -59,7 +59,7 @@ input CreateEnquiryInput {
   studentName: String!
   dateOfBirth: AWSDateTime
   gender: EnquiryGender
-  parentName: String!
+  parentName: String
   phone: String!
   email: AWSEmail
   interestedClass: String
