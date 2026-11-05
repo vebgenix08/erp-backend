@@ -178,7 +178,6 @@ input FeeOrderFilter {
   sourceId: ID
   payableOnly: Boolean
   search: String
-  hasReference: Boolean
   limit: Int
   offset: Int
 }
@@ -408,6 +407,7 @@ input PaymentFilter {
   paidFrom: AWSDate
   paidTo: AWSDate
   search: String
+  hasReference: Boolean
   limit: Int
   offset: Int
 }
