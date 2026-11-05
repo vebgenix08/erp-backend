@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { RequestContext } from "@school-erp/api";
 import { InMemoryFeeConfigurationRepository } from "../fee-configuration.repository";
+import { InMemoryFeeOrderRecoveryRepository } from "../../fee-order-recovery/fee-order-recovery.repository";
+import { recordFeeOrderFailure } from "../../fee-order-recovery/fee-order-recovery.service";
 import {
   createFeeHead,
   createFeeMapping,
@@ -167,4 +169,53 @@ test("rejects duplicate active mappings", async () => {
   };
   await createFeeMapping(input, ctx, deps);
   await assert.rejects(() => createFeeMapping(input, ctx, deps), /already exists/);
+});
+
+test("creating a class mapping retries pending promoted-student fee orders", async () => {
+  const repository = new InMemoryFeeConfigurationRepository();
+  const recoveries = new InMemoryFeeOrderRecoveryRepository();
+  const { deps, ctx, schedule, structure } = await createConfiguration(repository);
+  const payload = {
+    admissionApplicationId: "application_1",
+    studentId: "student_1",
+    studentName: "Aarav Sharma",
+    registrationNumber: "REG-2027-0001",
+    enrollmentId: "enrollment_2027",
+    campusId: "campus_1",
+    academicYearId: "year_1",
+    programId: "program_1",
+    classId: "class_10",
+    enrolledAt: "2027-06-01T00:00:00.000Z",
+    createdBy: "user_1",
+  };
+  await recordFeeOrderFailure("tenant_one", "event_1", payload, new Error("mapping missing"), {
+    repository: recoveries,
+  });
+  let generated = 0;
+
+  await createFeeMapping(
+    {
+      campusId: "campus_1",
+      academicYearId: "year_1",
+      structureId: structure.id,
+      scheduleId: schedule.id,
+      target: { classId: "class_10", programId: "program_1" },
+    },
+    ctx,
+    {
+      ...deps,
+      recoveries,
+      generateFeeOrder: async (received, tenant) => {
+        assert.equal(received.studentId, payload.studentId);
+        assert.equal(tenant, "tenant_one");
+        generated += 1;
+      },
+    },
+  );
+
+  assert.equal(generated, 1);
+  const pending = await recoveries.list("tenant_one", { status: "PENDING" });
+  assert.equal(pending.length, 0);
+  const resolved = await recoveries.list("tenant_one", { status: "RESOLVED" });
+  assert.equal(resolved.length, 1);
 });

@@ -20,3 +20,12 @@ test("formats academic year and campus tokens", () => {
     "RCP/MAIN/26-27/00042",
   );
 });
+
+test("formats short academic year receipt numbers in the established format", () => {
+  assert.equal(
+    formatNumber({ format: "RCP/{ACADEMIC_YEAR_SHORT}/{SEQUENCE}", padding: 6 }, 4, {
+      academicYearCode: "2026-2027",
+    }),
+    "RCP/26-27/000004",
+  );
+});

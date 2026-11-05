@@ -9,7 +9,8 @@ import {
 } from "../fee-configuration.mapper";
 import { feeConfigurationPermissions } from "../fee-configuration.permissions";
 import type { FeeConfigurationDependencies } from "../fee-configuration.shared";
-import { actorId, permission, repository, tenantId } from "../fee-configuration.shared";
+import { actorId, permission, recoveries, repository, tenantId } from "../fee-configuration.shared";
+import { retryFeeOrderRecoveriesForMapping } from "../../fee-order-recovery/fee-order-recovery.service";
 import {
   validateFeeHead,
   validateFeeMapping,
@@ -83,11 +84,16 @@ export async function createFeeMapping(
   deps?: FeeConfigurationDependencies,
 ) {
   permission(context, feeConfigurationPermissions.create as Permission);
-  return toMappingView(
-    await (
-      await repository(deps)
-    ).createMapping(tenantId(context), actorId(context), validateFeeMapping(input)),
-  );
+  const tenant = tenantId(context);
+  const actor = actorId(context);
+  const mapping = await (
+    await repository(deps)
+  ).createMapping(tenant, actor, validateFeeMapping(input));
+  await retryFeeOrderRecoveriesForMapping(tenant, mapping, actor, {
+    repository: await recoveries(deps),
+    ...(deps?.generateFeeOrder ? { generate: deps.generateFeeOrder } : {}),
+  });
+  return toMappingView(mapping);
 }
 export async function setFeeConfigurationStatus(
   entity: "fee-head" | "schedule" | "structure" | "mapping",

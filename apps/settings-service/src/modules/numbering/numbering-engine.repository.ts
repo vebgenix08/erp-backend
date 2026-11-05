@@ -32,6 +32,7 @@ interface CounterDocument {
   scopeKey: string;
   resetKey: string;
   value: number;
+  referencesSynced?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -59,6 +60,33 @@ interface ReferenceDocument {
   id?: string;
   code?: string;
   status?: string;
+}
+
+type NumberReferenceDocument = ReferenceDocument & { [key: string]: unknown };
+type NumberReference = {
+  collection: TenantMongoCollection<NumberReferenceDocument>;
+  field: string;
+};
+
+const NUMBER_REFERENCE_FIELDS: Partial<Record<NumberingStream, Array<[string, string]>>> = {
+  ENQUIRY: [["admissions_enquiries", "enquiryNumber"]],
+  APPLICATION: [["admissions_applications", "applicationNumber"]],
+  ADMISSION: [
+    ["admissions_applications", "admissionNumber"],
+    ["academics_students", "admissionNumber"],
+  ],
+  STUDENT_REGISTRATION: [["academics_students", "registrationNumber"]],
+  EMPLOYEE: [["identity_employees", "employeeNumber"]],
+  FEE_ORDER: [["finance_fee_orders", "record.orderNumber"]],
+  RECEIPT: [["finance_payments", "receiptNumber"]],
+};
+
+export function highestTrailingSequence(values: unknown[]) {
+  return values.reduce<number>((highest, value) => {
+    if (typeof value !== "string") return highest;
+    const match = value.match(/(\d+)\s*$/);
+    return match ? Math.max(highest, Number(match[1])) : highest;
+  }, 0);
 }
 
 export interface NumberingEngineRepository {
@@ -130,6 +158,7 @@ export class MongoNumberingEngineRepository implements NumberingEngineRepository
     private readonly issuances: TenantMongoCollection<IssuanceDocument>,
     private readonly academicYears: TenantMongoCollection<ReferenceDocument>,
     private readonly campuses: TenantMongoCollection<ReferenceDocument>,
+    private readonly numberReferences: Partial<Record<NumberingStream, NumberReference[]>>,
     private readonly env: MongoEnvLike,
   ) {}
 
@@ -147,6 +176,13 @@ export class MongoNumberingEngineRepository implements NumberingEngineRepository
     });
     if (repeated) return repeated.number;
     const counterKey = buildCounterKey(policy, context);
+    const currentCounter = await this.counters.findOne({
+      tenantId: context.tenantId,
+      _id: counterKey,
+    });
+    const highWatermark = currentCounter?.referencesSynced
+      ? 0
+      : await this.legacyHighWatermark(context.tenantId, context.stream);
 
     return withTransaction(
       async (session) => {
@@ -173,6 +209,20 @@ export class MongoNumberingEngineRepository implements NumberingEngineRepository
           },
           { upsert: true, ...options },
         );
+        if (highWatermark > 0) {
+          await this.counters.updateOne(
+            { tenantId: context.tenantId, _id: counterKey },
+            { $max: { value: highWatermark } },
+            options,
+          );
+        }
+        if (!currentCounter?.referencesSynced) {
+          await this.counters.updateOne(
+            { tenantId: context.tenantId, _id: counterKey },
+            { $set: { referencesSynced: true, updatedAt: now } },
+            options,
+          );
+        }
         const counter = await this.counters.findOneAndUpdate(
           { tenantId: context.tenantId, _id: counterKey },
           { $inc: { value: 1 }, $set: { updatedAt: now } },
@@ -213,6 +263,31 @@ export class MongoNumberingEngineRepository implements NumberingEngineRepository
       },
       { env: this.env, context: { tenantId: context.tenantId } },
     );
+  }
+
+  private async legacyHighWatermark(tenantId: string, stream: NumberingStream) {
+    const sources = this.numberReferences[stream] ?? [];
+    const maxima = await Promise.all(
+      sources.map(async ({ collection, field }) => {
+        const documents = await collection
+          .find({ tenantId })
+          .project<Record<string, unknown>>({ [field]: 1 })
+          .toArray();
+        const path = field.split(".");
+        return highestTrailingSequence(
+          documents.map((document) =>
+            path.reduce<unknown>(
+              (value, key) =>
+                value && typeof value === "object"
+                  ? (value as Record<string, unknown>)[key]
+                  : undefined,
+              document,
+            ),
+          ),
+        );
+      }),
+    );
+    return Math.max(0, ...maxima);
   }
 
   async cancel(
@@ -305,12 +380,24 @@ export async function createNumberingEngineRepository(
   const issuances = db.collection<IssuanceDocument>("settings_number_issuances");
   const academicYears = db.collection<ReferenceDocument>("settings_academic_years");
   const campuses = db.collection<ReferenceDocument>("settings_campuses");
+  const numberReferences = Object.fromEntries(
+    Object.entries(NUMBER_REFERENCE_FIELDS).map(([stream, sources]) => [
+      stream,
+      sources?.map(([collection, field]) => ({
+        collection: createTenantMongoCollection<NumberReferenceDocument>(
+          db.collection<NumberReferenceDocument>(collection),
+        ),
+        field,
+      })),
+    ]),
+  ) as Partial<Record<NumberingStream, NumberReference[]>>;
   return new MongoNumberingEngineRepository(
     createTenantMongoCollection(policies),
     createTenantMongoCollection(counters),
     createTenantMongoCollection(issuances),
     createTenantMongoCollection(academicYears),
     createTenantMongoCollection(campuses),
+    numberReferences,
     env,
   );
 }

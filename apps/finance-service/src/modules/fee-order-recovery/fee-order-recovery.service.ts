@@ -2,6 +2,7 @@ import type { RequestContext } from "@school-erp/api";
 import type { Permission } from "@school-erp/auth";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@school-erp/errors";
 import type { StudentEnrolledEventData } from "@school-erp/events";
+import type { FeeMappingRecord } from "../fee-configuration/fee-configuration.model";
 import { generateFeeOrderFromEnrollment } from "../fee-orders/fee-orders.service";
 import { toFeeOrderRecoveryView } from "./fee-order-recovery.mapper";
 import { feeOrderRecoveryPermissions } from "./fee-order-recovery.permissions";
@@ -58,6 +59,44 @@ export async function resolveFeeOrderRecoveryForEvent(
   const record = records.find((item) => item.eventId === eventId);
   return record ? store.resolve(tenantId, record.id, actorId, deps.now?.() ?? new Date()) : null;
 }
+
+/** Retry enrollment events that arrived before their class fee mapping was configured. */
+export async function retryFeeOrderRecoveriesForMapping(
+  tenant: string,
+  mapping: FeeMappingRecord,
+  actor: string,
+  deps: FeeOrderRecoveryDependencies = {},
+) {
+  const store = await repository(deps);
+  const pending = await store.list(tenant, {
+    campusId: mapping.campusId,
+    academicYearId: mapping.academicYearId,
+    status: "PENDING",
+  });
+  const matching = pending.filter(
+    ({ payload }) =>
+      payload.classId === mapping.target.classId &&
+      (!mapping.target.programId || mapping.target.programId === payload.programId) &&
+      (!mapping.target.sectionId || mapping.target.sectionId === payload.sectionId),
+  );
+  let resolved = 0;
+  for (const record of matching) {
+    try {
+      await (deps.generate ?? generateFeeOrderFromEnrollment)(record.payload, tenant);
+      if (await store.resolve(tenant, record.id, actor, deps.now?.() ?? new Date())) resolved += 1;
+    } catch (error) {
+      await store.recordFailure(
+        tenant,
+        record.eventId,
+        record.payload,
+        error instanceof Error ? error.message : "fee order retry failed",
+        deps.now?.() ?? new Date(),
+      );
+    }
+  }
+  return { attempted: matching.length, resolved };
+}
+
 export async function listFeeOrderRecoveries(
   filter: unknown,
   context: RequestContext,

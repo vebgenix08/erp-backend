@@ -4,6 +4,11 @@ import {
   numberingEngineRepository,
   type NumberingEngineRepository,
 } from "./numbering-engine.repository";
+import {
+  ensureDefaultNumberingPolicies,
+  numberingRepository,
+  type NumberingRepository,
+} from "./numbering.repository";
 
 const STREAMS = new Set<NumberingStream>([
   "ENQUIRY",
@@ -23,18 +28,30 @@ const STREAMS = new Set<NumberingStream>([
   "STUDENT_ID_CARD",
 ]);
 
-export async function issueNumber(input: unknown, repository?: NumberingEngineRepository) {
+export async function issueNumber(
+  input: unknown,
+  repository?: NumberingEngineRepository,
+  policies: NumberingRepository = numberingRepository,
+) {
   const context = parseContext(input);
+  await ensureDefaultNumberingPolicies(policies, context.tenantId);
   return (repository ?? (await numberingEngineRepository())).issue(context);
 }
 
-export async function issueNumbers(input: unknown, repository?: NumberingEngineRepository) {
+export async function issueNumbers(
+  input: unknown,
+  repository?: NumberingEngineRepository,
+  policies: NumberingRepository = numberingRepository,
+) {
   if (!Array.isArray(input) || input.length === 0 || input.length > 500) {
     throw new ValidationError([
       { field: "contexts", message: "contexts must contain between 1 and 500 items" },
     ]);
   }
   const contexts = input.map(parseContext);
+  for (const tenantId of new Set(contexts.map((context) => context.tenantId))) {
+    await ensureDefaultNumberingPolicies(policies, tenantId);
+  }
   const target = repository ?? (await numberingEngineRepository());
   const numbers: string[] = [];
   for (const context of contexts) numbers.push(await target.issue(context));

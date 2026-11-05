@@ -4,6 +4,11 @@ import type { StudentEnrolledEventData } from "@school-erp/events";
 import { InMemoryFeeConfigurationRepository } from "../../fee-configuration/fee-configuration.repository";
 import { generateFeeOrderFromEnrollment } from "../fee-orders.service";
 import { InMemoryFeeOrderRepository } from "../fee-orders.repository";
+import { InMemoryFeeOrderRecoveryRepository } from "../../fee-order-recovery/fee-order-recovery.repository";
+import {
+  recordFeeOrderFailure,
+  retryFeeOrderRecoveriesForMapping,
+} from "../../fee-order-recovery/fee-order-recovery.service";
 
 const tenantId = "tenant_alpha";
 const student: StudentEnrolledEventData = {
@@ -104,6 +109,158 @@ test("student enrollment retries do not duplicate fee liability", async () => {
   const retry = await generateFeeOrderFromEnrollment(student, tenantId, deps);
   assert.equal(retry.id, first.id);
   assert.equal((await deps.orders.list(tenantId)).length, 1);
+});
+
+test("promotion before class mapping automatically creates the missing annual order", async () => {
+  const configuration = new InMemoryFeeConfigurationRepository();
+  const orders = new InMemoryFeeOrderRepository();
+  const recoveries = new InMemoryFeeOrderRecoveryRepository();
+  const head = await configuration.createFeeHead(tenantId, "admin_1", {
+    name: "Annual Tuition Fee",
+    category: "TUITION",
+  });
+  const schedule = await configuration.createSchedule(tenantId, "admin_1", {
+    campusId: student.campusId,
+    academicYearId: student.academicYearId,
+    name: "Annual collection",
+    pattern: "ANNUAL",
+    collectionPolicy: "PARTIAL_ALLOWED",
+  });
+  const structure = await configuration.createStructure(tenantId, "admin_1", {
+    campusId: student.campusId,
+    academicYearId: student.academicYearId,
+    name: "Class 10 Annual Fee",
+    components: [{ feeHeadId: head.id, amountMinor: 2_500_001 }],
+  });
+
+  await assert.rejects(
+    () => generateFeeOrderFromEnrollment(student, tenantId, { configuration, orders }),
+    /no active fee mapping/,
+  );
+  await recordFeeOrderFailure(
+    tenantId,
+    "event_promoted_before_mapping",
+    student,
+    new Error("no active fee mapping exists for the enrolled class"),
+    { repository: recoveries },
+  );
+  const mapping = await configuration.createMapping(tenantId, "admin_1", {
+    campusId: student.campusId,
+    academicYearId: student.academicYearId,
+    structureId: structure.id,
+    scheduleId: schedule.id,
+    target: { programId: student.programId, classId: student.classId },
+  });
+
+  const result = await retryFeeOrderRecoveriesForMapping(tenantId, mapping, "admin_1", {
+    repository: recoveries,
+    generate: (payload, owner) =>
+      generateFeeOrderFromEnrollment(payload, owner, { configuration, orders }),
+  });
+
+  const created = await orders.getByStudentAcademicYear(
+    tenantId,
+    student.studentId,
+    student.academicYearId,
+  );
+  assert.deepEqual(result, { attempted: 1, resolved: 1 });
+  assert.equal(created?.totalMinor, 2_500_001);
+  assert.equal((await orders.list(tenantId)).length, 1);
+  assert.equal((await recoveries.list(tenantId, { status: "PENDING" })).length, 0);
+});
+
+test("promotion creates one annual fee order for the new academic year", async () => {
+  const deps = await configuredRepositories();
+  const previousYearOrder = await generateFeeOrderFromEnrollment(student, tenantId, deps);
+  const nextAcademicYearId = "2027-2028";
+  const nextSchedule = await deps.configuration.createSchedule(tenantId, "admin_1", {
+    campusId: student.campusId,
+    academicYearId: nextAcademicYearId,
+    name: "Annual fee schedule 2027-28",
+    pattern: "ANNUAL",
+    collectionPolicy: "PARTIAL_ALLOWED",
+  });
+  const existingHead = (
+    await deps.configuration.snapshot(tenantId, {
+      campusId: student.campusId,
+      academicYearId: student.academicYearId,
+    })
+  ).feeHeads[0]!;
+  const nextStructure = await deps.configuration.createStructure(tenantId, "admin_1", {
+    campusId: student.campusId,
+    academicYearId: nextAcademicYearId,
+    name: "Class 10 Annual Fee 2027-28",
+    components: [{ feeHeadId: existingHead.id, amountMinor: 2_750_000 }],
+  });
+  await deps.configuration.createMapping(tenantId, "admin_1", {
+    campusId: student.campusId,
+    academicYearId: nextAcademicYearId,
+    structureId: nextStructure.id,
+    scheduleId: nextSchedule.id,
+    target: { programId: student.programId, classId: student.classId },
+  });
+
+  const promotedEnrollment = {
+    ...student,
+    enrollmentId: "enrollment_2027",
+    academicYearId: nextAcademicYearId,
+    enrolledAt: "2027-06-01T00:00:00.000Z",
+  };
+  const created = await generateFeeOrderFromEnrollment(promotedEnrollment, tenantId, deps);
+  const retry = await generateFeeOrderFromEnrollment(promotedEnrollment, tenantId, deps);
+
+  assert.ok(created.id !== previousYearOrder.id);
+  assert.equal(created.academicYearId, nextAcademicYearId);
+  assert.equal(created.totalMinor, 2_750_000);
+  assert.equal(retry.id, created.id);
+  assert.equal((await deps.orders.list(tenantId)).length, 2);
+});
+
+test("mapping retry keeps an existing partially paid annual order unchanged", async () => {
+  const deps = await configuredRepositories();
+  const initialOrder = await generateFeeOrderFromEnrollment(student, tenantId, deps);
+  const original = await deps.orders.getById(tenantId, initialOrder.id);
+  if (!original) throw new Error("fee order was not persisted");
+  const partiallyPaid = {
+    ...original,
+    paidMinor: 500_000,
+    balanceMinor: original.totalMinor - 500_000,
+    status: "PARTIALLY_PAID" as const,
+    updatedAt: new Date("2026-07-01T00:00:00.000Z"),
+  };
+  await deps.orders.replace(tenantId, partiallyPaid);
+
+  const changedEnrollment = {
+    ...student,
+    enrollmentId: "enrollment_reassigned",
+    sectionId: "section_b",
+  };
+  const recoveries = new InMemoryFeeOrderRecoveryRepository();
+  await recordFeeOrderFailure(
+    tenantId,
+    "event_reassigned",
+    changedEnrollment,
+    new Error("fee mapping was not ready when enrollment changed"),
+    { repository: recoveries },
+  );
+  const mapping = (
+    await deps.configuration.snapshot(tenantId, {
+      campusId: student.campusId,
+      academicYearId: student.academicYearId,
+    })
+  ).mappings[0]!;
+  const result = await retryFeeOrderRecoveriesForMapping(tenantId, mapping, "admin_1", {
+    repository: recoveries,
+    generate: (payload, owner) => generateFeeOrderFromEnrollment(payload, owner, deps),
+  });
+
+  const afterRetry = await deps.orders.getById(tenantId, initialOrder.id);
+  assert.deepEqual(result, { attempted: 1, resolved: 1 });
+  assert.equal((await deps.orders.list(tenantId)).length, 1);
+  assert.equal(afterRetry?.paidMinor, partiallyPaid.paidMinor);
+  assert.equal(afterRetry?.balanceMinor, partiallyPaid.balanceMinor);
+  assert.equal(afterRetry?.status, "PARTIALLY_PAID");
+  assert.equal(afterRetry?.updatedAt.toISOString(), partiallyPaid.updatedAt.toISOString());
 });
 
 test("filters fee orders to the selected additional-fee assignment", async () => {

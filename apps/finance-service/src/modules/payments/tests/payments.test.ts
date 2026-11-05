@@ -349,13 +349,15 @@ test("finance receipt exposes authoritative data for the shared HTML print templ
   });
   const data = receipt.templateData as {
     institution: { name: string };
-    receipt: { number: string; titleBanner: string };
+    receipt: { number: string; titleBanner: string; date: string };
     feeItems: Array<{ feeHead: string; paidNow: number }>;
     summary: { paidNow: number };
   };
   assert.equal(data.institution.name, receiptBranding.institutionName);
   assert.equal(data.receipt.number, payment.receiptNumber);
   assert.equal(data.receipt.titleBanner, "Fee payment receipt");
+  assert.equal(/\b\d{1,2}:\d{2}\b/.test(data.receipt.date), false);
+  assert.equal(/Date: [^<]*\b\d{1,2}:\d{2}\b/.test(receipt.documentHtml), false);
   assert.ok(data.feeItems.some((item) => item.feeHead.includes("Tuition") && item.paidNow > 0));
   assert.equal(data.summary.paidNow, payment.amountMinor / 100);
 });

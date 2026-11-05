@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ConflictError } from "@school-erp/errors";
-import { InMemoryNumberingEngineRepository } from "../numbering-engine.repository";
-import { issueNumbers } from "../numbering-engine.service";
+import {
+  highestTrailingSequence,
+  InMemoryNumberingEngineRepository,
+} from "../numbering-engine.repository";
+import { issueNumber, issueNumbers } from "../numbering-engine.service";
+import { InMemoryNumberingRepository } from "../numbering.repository";
 
 function repository() {
   const value = new InMemoryNumberingEngineRepository();
@@ -23,6 +27,18 @@ function repository() {
   });
   return value;
 }
+
+test("finds the highest suffix across current and migrated reference formats", () => {
+  assert.equal(
+    highestTrailingSequence([
+      "ADM/2026-2027/000001",
+      "ADM/26-27/0667",
+      "FEE_26-27_RCP_000293",
+      "not-numbered",
+    ]),
+    667,
+  );
+});
 
 test("issues idempotent tenant and campus scoped numbers", async () => {
   const target = repository();
@@ -119,6 +135,7 @@ test("allows the same roll number in different section scopes", async () => {
 
 test("issues a deterministic ordered batch through one numbering repository", async () => {
   const target = repository();
+  const policies = new InMemoryNumberingRepository();
   const numbers = await issueNumbers(
     ["student_1", "student_2", "student_3"].map((studentId) => ({
       tenantId: "tenant_1",
@@ -130,10 +147,38 @@ test("issues a deterministic ordered batch through one numbering repository", as
       academicYearCode: "2026-27",
     })),
     target,
+    policies,
   );
 
   assert.equal(
     JSON.stringify(numbers),
     JSON.stringify(["RCP/MAIN/2026-27/00001", "RCP/MAIN/2026-27/00002", "RCP/MAIN/2026-27/00003"]),
+  );
+});
+
+test("creates default policies before the first number is issued for a new tenant", async () => {
+  const policies = new InMemoryNumberingRepository();
+  const calls: string[] = [];
+  const target = {
+    async issue(context: { tenantId: string; stream: string }) {
+      calls.push(`${context.tenantId}:${context.stream}`);
+      return "EMP/000001";
+    },
+    async cancel() {
+      throw new Error("not used");
+    },
+  };
+
+  const result = await issueNumber(
+    { tenantId: "new_tenant", stream: "EMPLOYEE", idempotencyKey: "employee_1" },
+    target,
+    policies,
+  );
+
+  assert.equal(result, "EMP/000001");
+  assert.equal(calls[0], "new_tenant:EMPLOYEE");
+  assert.equal(
+    (await policies.list("new_tenant")).find((item) => item.stream === "EMPLOYEE")?.active,
+    true,
   );
 });
