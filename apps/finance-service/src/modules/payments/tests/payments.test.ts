@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { PDFDocument } from "pdf-lib";
 import type { RequestContext } from "@school-erp/api";
 import { InMemoryFeeOrderRepository } from "../../fee-orders/fee-orders.repository";
 import { InMemoryPaymentRepository } from "../payments.repository";
@@ -136,6 +137,11 @@ test("backend derives receipt identity and payment data from the fee order", asy
   assert.equal(document.contentType, "application/pdf");
   assert.equal(new TextDecoder().decode(document.bytes.subarray(0, 4)), "%PDF");
   assert.equal(new TextDecoder().decode(twoCopyDocument.bytes.subarray(0, 4)), "%PDF");
+  const singleCopyPdf = await PDFDocument.load(document.bytes);
+  const bothCopyPdf = await PDFDocument.load(twoCopyDocument.bytes);
+  assert.equal(singleCopyPdf.getPageCount(), 1);
+  assert.equal(bothCopyPdf.getPageCount(), 1);
+  assert.ok(singleCopyPdf.getPage(0).getWidth() > singleCopyPdf.getPage(0).getHeight());
   assert.equal(twoCopyDocument.bytes.byteLength > document.bytes.byteLength, true);
   assert.equal((await orders.getById("tenant_one", order.id))?.status, "PAID");
   assert.equal((await orders.getById("tenant_one", order.id))?.balanceMinor, 0);
