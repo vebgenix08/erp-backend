@@ -12,7 +12,7 @@ import {
 } from "../../receipt-template/receipt-template.repository";
 import { feeOrderRepository } from "../../fee-orders/fee-orders.repository";
 import { getReceiptBranding } from "../receipt-branding.repository";
-import { renderReceiptPdf } from "../receipt-pdf.renderer";
+import { renderReceiptPdf, type ReceiptPageLayout } from "../receipt-pdf.renderer";
 import type { ReceiptDocument } from "../payments.model";
 
 async function loadReceipt(paymentId: string, context: RequestContext, deps?: PaymentDependencies) {
@@ -70,6 +70,7 @@ export async function getReceiptDocument(
   context: RequestContext,
   deps?: PaymentDependencies,
   copyMode: "STUDENT" | "BOTH" = "STUDENT",
+  pageLayout: ReceiptPageLayout = "SHEET",
 ): Promise<ReceiptDocument> {
   const source = await loadReceipt(paymentId, context, deps);
   return {
@@ -79,6 +80,7 @@ export async function getReceiptDocument(
       orders: source.receiptOrders,
       branding: source.branding,
       copyMode,
+      pageLayout,
     }),
     contentType: "application/pdf",
     fileName: `${source.payment.receiptNumber.replace(/[^A-Za-z0-9_-]/g, "-")}.pdf`,

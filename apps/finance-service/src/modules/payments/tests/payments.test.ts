@@ -152,15 +152,28 @@ test("backend derives receipt identity and payment data from the fee order", asy
     },
     "BOTH",
   );
+  const shareDocument = await getReceiptDocument(
+    payment.id,
+    context(),
+    {
+      repository: payments,
+      feeOrderRepository: orders,
+      receiptBranding,
+    },
+    "STUDENT",
+    "FULL_PAGE",
+  );
   assert.equal(document.contentType, "application/pdf");
   assert.equal(new TextDecoder().decode(document.bytes.subarray(0, 4)), "%PDF");
   assert.equal(new TextDecoder().decode(twoCopyDocument.bytes.subarray(0, 4)), "%PDF");
   const singleCopyPdf = await PDFDocument.load(document.bytes);
   const bothCopyPdf = await PDFDocument.load(twoCopyDocument.bytes);
+  const sharePdf = await PDFDocument.load(shareDocument.bytes);
   assert.equal(singleCopyPdf.getPageCount(), 1);
   assert.equal(bothCopyPdf.getPageCount(), 1);
   assert.ok(singleCopyPdf.getPage(0).getWidth() > singleCopyPdf.getPage(0).getHeight());
   assert.ok(bothCopyPdf.getPage(0).getWidth() > bothCopyPdf.getPage(0).getHeight());
+  assert.ok(sharePdf.getPage(0).getHeight() > sharePdf.getPage(0).getWidth());
   assert.equal(twoCopyDocument.bytes.byteLength > document.bytes.byteLength, true);
   assert.equal((await orders.getById("tenant_one", order.id))?.status, "PAID");
   assert.equal((await orders.getById("tenant_one", order.id))?.balanceMinor, 0);
@@ -374,15 +387,18 @@ test("finance receipt exposes authoritative data for the shared HTML print templ
   });
   const data = receipt.templateData as {
     institution: { name: string };
-    receipt: { number: string; titleBanner: string; date: string };
+    receipt: { number: string; titleBanner: string; date: string; collectedBy: string };
     feeItems: Array<{ feeHead: string; paidNow: number }>;
     summary: { paidNow: number };
   };
   assert.equal(data.institution.name, receiptBranding.institutionName);
   assert.equal(data.receipt.number, payment.receiptNumber);
   assert.equal(data.receipt.titleBanner, "Fee payment receipt");
+  assert.equal(data.receipt.collectedBy, receiptBranding.collectedByName);
   assert.equal(/\b\d{1,2}:\d{2}\b/.test(data.receipt.date), false);
   assert.equal(/Date: [^<]*\b\d{1,2}:\d{2}\b/.test(receipt.documentHtml), false);
+  assert.ok(receipt.documentHtml.includes(receiptBranding.collectedByName));
+  assert.equal(receipt.documentHtml.includes("cashier_1"), false);
   assert.ok(data.feeItems.some((item) => item.feeHead.includes("Tuition") && item.paidNow > 0));
   assert.equal(data.summary.paidNow, payment.amountMinor / 100);
 });

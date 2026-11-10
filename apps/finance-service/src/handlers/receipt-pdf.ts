@@ -8,7 +8,7 @@ import { hydrateConfiguredAuthorization } from "@school-erp/service-client";
 
 interface HttpApiEvent {
   pathParameters?: { paymentId?: string };
-  queryStringParameters?: { copies?: string };
+  queryStringParameters?: { copies?: string; layout?: string };
   requestContext?: {
     requestId?: string;
     http?: { method?: string; path?: string };
@@ -55,9 +55,22 @@ export async function handler(event: HttpApiEvent) {
     const paymentId = event.pathParameters?.paymentId?.trim();
     if (!paymentId)
       throw new ValidationError([{ field: "paymentId", message: "paymentId is required" }]);
-    const copyMode = event.queryStringParameters?.copies === "both" ? "BOTH" : "STUDENT";
+    const copies = event.queryStringParameters?.copies;
+    const layout = event.queryStringParameters?.layout;
+    if (layout && layout !== "full-page") {
+      throw new ValidationError([
+        { field: "layout", message: "layout must be full-page when provided" },
+      ]);
+    }
+    if (layout === "full-page" && copies === "both") {
+      throw new ValidationError([
+        { field: "copies", message: "full-page layout supports the student copy only" },
+      ]);
+    }
+    const copyMode = copies === "both" ? "BOTH" : "STUDENT";
+    const pageLayout = layout === "full-page" ? "FULL_PAGE" : "SHEET";
     const context = await requestContext(event);
-    const document = await getReceiptDocument(paymentId, context, undefined, copyMode);
+    const document = await getReceiptDocument(paymentId, context, undefined, copyMode, pageLayout);
     return {
       statusCode: 200,
       headers: {

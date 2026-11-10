@@ -14,6 +14,7 @@ import type { ReceiptBranding } from "./receipt-branding.repository";
 import { PNG } from "pngjs";
 
 export type ReceiptCopyMode = "STUDENT" | "BOTH";
+export type ReceiptPageLayout = "SHEET" | "FULL_PAGE";
 
 interface ReceiptSource {
   payment: PaymentRecord;
@@ -149,22 +150,26 @@ export function downsamplePngLogo(bytes: Uint8Array): Uint8Array {
 }
 
 export async function renderReceiptPdf(
-  input: ReceiptSource & { copyMode?: ReceiptCopyMode },
+  input: ReceiptSource & { copyMode?: ReceiptCopyMode; pageLayout?: ReceiptPageLayout },
 ): Promise<Uint8Array> {
   const document = await PDFDocument.create();
-  const [pageHeight, pageWidth] = PageSizes.A4;
-  const page = document.addPage([pageWidth, pageHeight]);
+  const [pageWidth, pageHeight] = PageSizes.A4;
+  const fullPage = input.pageLayout === "FULL_PAGE";
+  const page = document.addPage(fullPage ? PageSizes.A4 : [pageHeight, pageWidth]);
   const regular = await document.embedFont(StandardFonts.Helvetica);
   const bold = await document.embedFont(StandardFonts.HelveticaBold);
   const italic = await document.embedFont(StandardFonts.HelveticaOblique);
   const logo = await embedLogo(document, input.branding);
   const both = input.copyMode === "BOTH";
+  if (fullPage && both) throw new Error("full-page layout supports the student copy only");
   const accent = receiptAccent;
-  const margin = 12;
+  const margin = fullPage ? 24 : 12;
   const gap = 12;
   // A student-only receipt keeps the exact physical dimensions of one copy
   // from the dual layout so printed records remain consistent.
-  const copyWidth = (page.getWidth() - margin * 2 - gap) / 2;
+  const copyWidth = fullPage
+    ? page.getWidth() - margin * 2
+    : (page.getWidth() - margin * 2 - gap) / 2;
   const copyHeight = page.getHeight() - margin * 2;
 
   drawReceiptCopy(page, input, {
@@ -229,7 +234,7 @@ interface CopyLayout {
 function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayout) {
   const { payment, template, orders, branding } = source;
   const { x, y, width, height, accent, badge, pale, regular, bold, italic, logo } = layout;
-  const scale = Math.min(1.08, width / 390, height / 535);
+  const scale = Math.min(width / 390, height / 535);
   const u = (value: number) => value * scale;
   const pad = u(8);
   const innerX = x + pad;
@@ -517,17 +522,30 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     borderColor: accent,
     color: pale,
   });
-  [
-    "Total",
-    money(totalOrder).replace("INR ", ""),
-    money(previousPaid).replace("INR ", ""),
-    money(payment.amountMinor).replace("INR ", ""),
-    money(totalBalance).replace("INR ", ""),
-  ].forEach((value, index) => {
+  columns.slice(2, -1).forEach((columnX) =>
+    page.drawLine({
+      start: { x: columnX, y: totalRowY },
+      end: { x: columnX, y: totalRowY + u(15) },
+      thickness: 0.35,
+      color: rgb(0.55, 0.59, 0.63),
+    }),
+  );
+  page.drawText("Total", {
+    x: innerX + u(2),
+    y: totalRowY + u(5),
+    size: u(5.1),
+    font: bold,
+    color: accent,
+  });
+  [totalOrder, previousPaid, payment.amountMinor, totalBalance].forEach((amount, index) => {
+    const left = columns[index + 2] ?? innerX;
+    const right = columns[index + 3] ?? innerX + innerWidth;
+    const value = money(amount).replace("INR ", "");
+    const size = u(5.1);
     page.drawText(value, {
-      x: (columns[index + 1] ?? innerX) + u(2),
+      x: Math.max(left + u(2), right - u(2) - bold.widthOfTextAtSize(value, size)),
       y: totalRowY + u(5),
-      size: u(5.1),
+      size,
       font: bold,
       color: accent,
     });
