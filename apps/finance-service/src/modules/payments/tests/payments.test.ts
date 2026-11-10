@@ -159,7 +159,8 @@ test("backend derives receipt identity and payment data from the fee order", asy
   const bothCopyPdf = await PDFDocument.load(twoCopyDocument.bytes);
   assert.equal(singleCopyPdf.getPageCount(), 1);
   assert.equal(bothCopyPdf.getPageCount(), 1);
-  assert.ok(singleCopyPdf.getPage(0).getHeight() > singleCopyPdf.getPage(0).getWidth());
+  assert.ok(singleCopyPdf.getPage(0).getWidth() > singleCopyPdf.getPage(0).getHeight());
+  assert.ok(bothCopyPdf.getPage(0).getWidth() > bothCopyPdf.getPage(0).getHeight());
   assert.equal(twoCopyDocument.bytes.byteLength > document.bytes.byteLength, true);
   assert.equal((await orders.getById("tenant_one", order.id))?.status, "PAID");
   assert.equal((await orders.getById("tenant_one", order.id))?.balanceMinor, 0);

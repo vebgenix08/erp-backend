@@ -3,7 +3,6 @@ import {
   PageSizes,
   StandardFonts,
   rgb,
-  degrees,
   type PDFFont,
   type PDFImage,
   type PDFPage,
@@ -153,8 +152,8 @@ export async function renderReceiptPdf(
   input: ReceiptSource & { copyMode?: ReceiptCopyMode },
 ): Promise<Uint8Array> {
   const document = await PDFDocument.create();
-  const [portraitWidth, portraitHeight] = PageSizes.A4;
-  const page = document.addPage([portraitHeight, portraitWidth]);
+  const [pageHeight, pageWidth] = PageSizes.A4;
+  const page = document.addPage([pageWidth, pageHeight]);
   const regular = await document.embedFont(StandardFonts.Helvetica);
   const bold = await document.embedFont(StandardFonts.HelveticaBold);
   const italic = await document.embedFont(StandardFonts.HelveticaOblique);
@@ -209,23 +208,7 @@ export async function renderReceiptPdf(
 
   document.setTitle(input.payment.receiptNumber);
   document.setSubject(`${input.branding.institutionName} fee receipt`);
-
-  // The supplied receipt is saved on an A4 portrait page with its receipt
-  // sheet rotated into the lower half. Keep the receipt's existing internal
-  // layout and rotate the finished landscape sheet as one unit.
-  const sheetBytes = await document.save();
-  const output = await PDFDocument.create();
-  const portraitPage = output.addPage([portraitWidth, portraitHeight]);
-  const [sheet] = await output.embedPdf(sheetBytes);
-  if (!sheet) throw new Error("Receipt sheet could not be embedded");
-  portraitPage.drawPage(sheet, {
-    x: portraitWidth,
-    y: 0,
-    rotate: degrees(90),
-  });
-  output.setTitle(input.payment.receiptNumber);
-  output.setSubject(`${input.branding.institutionName} fee receipt`);
-  return output.save();
+  return document.save();
 }
 
 interface CopyLayout {
@@ -335,7 +318,18 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       font: regular,
     });
   }
-  let cursor = y + height - u(82);
+  if (template.headerText) {
+    const affiliationSize = u(5.6);
+    const affiliation = fitTextToWidth(template.headerText, bold, affiliationSize, headerWidth);
+    page.drawText(affiliation, {
+      x: centeredTextX(affiliation, bold, affiliationSize, headerX, headerWidth),
+      y: y + height - u(76),
+      size: affiliationSize,
+      font: bold,
+      color: rgb(0.39, 0.45, 0.55),
+    });
+  }
+  let cursor = y + height - u(88);
   page.drawLine({
     start: { x: innerX, y: cursor },
     end: { x: innerX + innerWidth, y: cursor },
@@ -362,15 +356,6 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   });
 
   cursor -= u(31);
-  if (template.headerText) {
-    page.drawText(fit(template.headerText, 95), {
-      x: innerX,
-      y: cursor + u(8),
-      size: u(5.6),
-      font: italic,
-      color: accent,
-    });
-  }
   const studentRows = [
     ["Student Name", payment.studentName, "Receipt No.", payment.receiptNumber],
     [
@@ -404,8 +389,16 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       branding.academicYearName,
     ],
   ];
-  studentRows.forEach((row, index) =>
-    drawFourColumnRow(page, row, innerX, cursor - u(index * 13), innerWidth, regular, bold, scale),
+  drawStudentDetailsTable(
+    page,
+    studentRows,
+    innerX,
+    cursor,
+    innerWidth,
+    regular,
+    bold,
+    pale,
+    scale,
   );
   cursor -= u(55);
 
@@ -422,7 +415,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     scale,
     true,
   );
-  const columns = [0, 0.08, 0.38, 0.57, 0.75, 0.88, 1].map((ratio) => innerX + innerWidth * ratio);
+  const columns = [0, 0.07, 0.42, 0.58, 0.72, 0.86, 1].map((ratio) => innerX + innerWidth * ratio);
   const headings = ["Sl.No.", "Fee Head", "Total Amount", "Previous Paid", "Paid Now", "Balance"];
   page.drawRectangle({
     x: innerX,
@@ -446,32 +439,27 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   const allocationByOrder = new Map(
     payment.allocations.map((allocation) => [allocation.feeOrderId, allocation]),
   );
-  const rows = orders
-    .flatMap((order) => {
-      const allocation = allocationByOrder.get(order.id);
-      const currentByCharge = new Map(
-        (allocation?.chargeAllocations ?? []).map((charge) => [
-          charge.chargeId,
-          charge.amountMinor,
-        ]),
-      );
-      return order.charges
-        .filter((charge) => charge.amountMinor > 0)
-        .map((charge) => {
-          const paidNow = currentByCharge.get(charge.id) ?? 0;
-          return {
-            label: charge.label,
-            totalMinor: charge.amountMinor,
-            previousPaidMinor: Math.max(0, charge.paidMinor - paidNow),
-            paidNowMinor: paidNow,
-            balanceMinor: charge.balanceMinor,
-          };
-        });
-    })
-    .slice(0, 7);
+  const rows = orders.flatMap((order) => {
+    const allocation = allocationByOrder.get(order.id);
+    const currentByCharge = new Map(
+      (allocation?.chargeAllocations ?? []).map((charge) => [charge.chargeId, charge.amountMinor]),
+    );
+    return order.charges
+      .filter((charge) => charge.amountMinor > 0)
+      .map((charge) => {
+        const paidNow = currentByCharge.get(charge.id) ?? 0;
+        return {
+          label: charge.label,
+          totalMinor: charge.amountMinor,
+          previousPaidMinor: Math.max(0, charge.paidMinor - paidNow),
+          paidNowMinor: paidNow,
+          balanceMinor: charge.balanceMinor,
+        };
+      });
+  });
 
+  const rowHeight = Math.min(u(17), Math.max(u(7), (cursor - y - u(245)) / rows.length));
   rows.forEach((row, rowIndex) => {
-    const rowHeight = u(17);
     page.drawRectangle({
       x: innerX,
       y: cursor - rowHeight,
@@ -479,6 +467,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       height: rowHeight,
       borderWidth: 0.35,
       borderColor: rgb(0.55, 0.59, 0.63),
+      ...(rowIndex % 2 === 1 ? { color: rgb(248 / 255, 250 / 255, 252 / 255) } : {}),
     });
     columns.slice(1, -1).forEach((columnX) =>
       page.drawLine({
@@ -490,20 +479,26 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     );
     const values = [
       String(rowIndex + 1),
-      fit(row.label, 23),
+      row.label,
       money(row.totalMinor).replace("INR ", ""),
       money(row.previousPaidMinor).replace("INR ", ""),
       money(row.paidNowMinor).replace("INR ", ""),
       money(row.balanceMinor).replace("INR ", ""),
     ];
-    values.forEach((value, index) =>
-      page.drawText(value, {
-        x: (columns[index] ?? innerX) + u(2),
-        y: cursor - u(11),
-        size: u(5.4),
-        font: index === 1 ? regular : bold,
-      }),
-    );
+    values.forEach((value, index) => {
+      const startX = columns[index] ?? innerX;
+      const endX = columns[index + 1] ?? innerX + innerWidth;
+      const font = index === 1 ? regular : bold;
+      const size = Math.min(u(5.4), rowHeight * 0.42);
+      const textWidth = font.widthOfTextAtSize(value, size);
+      const xPosition = index >= 2 ? endX - u(2) - textWidth : startX + u(2);
+      page.drawText(fitTextToWidth(value, font, size, endX - startX - u(4)), {
+        x: index >= 2 ? Math.max(startX + u(2), xPosition) : xPosition,
+        y: cursor - rowHeight / 2 - size / 3,
+        size,
+        font,
+      });
+    });
     cursor -= rowHeight;
   });
 
@@ -541,8 +536,8 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
 
   const totals = [
     ["TOTAL FEE", totalOrder],
-    ["PAID BEFORE", previousPaid],
-    ["PAID NOW", payment.amountMinor],
+    ["TOTAL PAID (BEFORE)", previousPaid],
+    ["PAID (NOW)", payment.amountMinor],
     ["BALANCE", totalBalance],
   ] as const;
   const totalsTop = cursor - u(4);
@@ -559,17 +554,20 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       borderColor: rgb(0.55, 0.59, 0.63),
       ...(index === 2 ? { color: pale } : {}),
     });
+    const labelSize = u(4.5);
     page.drawText(label, {
-      x: cellX + u(3),
+      x: centeredTextX(label, bold, labelSize, cellX, cellWidth),
       y: totalsTop - u(9),
-      size: u(4.5),
+      size: labelSize,
       font: bold,
       color: index === 2 ? accent : rgb(0.2, 0.25, 0.32),
     });
-    page.drawText(money(amount), {
-      x: cellX + u(3),
-      y: totalsTop - u(20),
-      size: u(6.3),
+    const amountText = money(amount);
+    const amountSize = u(8.2);
+    page.drawText(amountText, {
+      x: centeredTextX(amountText, bold, amountSize, cellX, cellWidth),
+      y: totalsTop - u(21),
+      size: amountSize,
       font: bold,
       color: index === 3 ? rgb(0.7, 0.12, 0.1) : accent,
     });
@@ -600,66 +598,77 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     innerWidth,
     u(12),
     accent,
-    pale,
+    officeBadge,
     bold,
     scale,
+    true,
   );
-  const bankOrUpi = ["UPI", "BANK_TRANSFER", "ONLINE"].includes(payment.method)
-    ? (payment.reference ?? "-")
-    : "-";
+  const bankOrUpi =
+    template.showPaymentReference && ["UPI", "BANK_TRANSFER", "ONLINE"].includes(payment.method)
+      ? (payment.reference ?? "-")
+      : template.showPaymentReference
+        ? "-"
+        : "Hidden";
   const detailColumns = [innerX, innerX + innerWidth / 3, innerX + (innerWidth * 2) / 3];
   const detailValues: Array<[string, string]> = [
-    ["Mode", payment.method.replaceAll("_", " ")],
-    ["Bank / UPI Reference", bankOrUpi],
+    ["Mode", template.showPaymentMethod ? payment.method.replaceAll("_", " ") : "Hidden"],
+    ["Bank / UPI", bankOrUpi],
     [
       "Date",
       payment.paidAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }),
     ],
-    ["Received By", branding.collectedByName ?? "Authorized cashier"],
     ["Paid Amount", money(payment.amountMinor)],
-    ["Reference / UTR", payment.reference ?? "-"],
+    ["Received By", branding.collectedByName ?? "Authorized cashier"],
+    ["Reference / UTR", template.showPaymentReference ? (payment.reference ?? "-") : "Hidden"],
   ];
   detailValues.forEach(([label, value], index) => {
     const column = index % 3;
     const row = Math.floor(index / 3);
     const cellX = detailColumns[column] ?? innerX;
-    const cellY = paymentDetailsY - u(12) - u(row * 14);
+    const cellY = paymentDetailsY - u(12) - u(row * 16);
     page.drawRectangle({
       x: cellX,
-      y: cellY - u(11),
+      y: cellY - u(16),
       width: innerWidth / 3,
-      height: u(13),
+      height: u(16),
       borderWidth: 0.35,
       borderColor: rgb(0.55, 0.59, 0.63),
     });
     page.drawText(label.toUpperCase(), {
       x: cellX + u(3),
-      y: cellY - u(4),
+      y: cellY - u(5),
       size: u(4.3),
       font: bold,
       color: rgb(0.39, 0.45, 0.55),
     });
     page.drawText(fit(value, 24), {
       x: cellX + u(3),
-      y: cellY - u(9),
+      y: cellY - u(12),
       size: u(5.1),
       font: regular,
     });
   });
+  const noteRowY = paymentDetailsY - u(60);
   page.drawRectangle({
     x: innerX,
-    y: y + u(43),
+    y: noteRowY,
     width: innerWidth,
-    height: u(12),
+    height: u(16),
     borderWidth: 0.35,
     borderColor: rgb(0.55, 0.59, 0.63),
   });
-  page.drawText(`NOTE: ${fit(payment.note || "-", 110)}`, {
+  page.drawText("NOTE", {
     x: innerX + u(3),
-    y: y + u(47),
-    size: u(4.5),
-    font: regular,
+    y: noteRowY + u(9),
+    size: u(4.3),
+    font: bold,
     color: rgb(0.39, 0.45, 0.55),
+  });
+  page.drawText(fitTextToWidth(payment.note || "-", regular, u(5.1), innerWidth - u(10)), {
+    x: innerX + u(3),
+    y: noteRowY + u(3),
+    size: u(5.1),
+    font: regular,
   });
 
   const footerY = y + u(18);
@@ -724,25 +733,42 @@ function drawSectionTitle(
   return cursor - height;
 }
 
-function drawFourColumnRow(
+function drawStudentDetailsTable(
   page: PDFPage,
-  values: string[],
+  rows: string[][],
   x: number,
-  y: number,
+  top: number,
   width: number,
   regular: PDFFont,
   bold: PDFFont,
+  pale: ReturnType<typeof rgb>,
   scale: number,
 ) {
-  const half = width / 2;
-  const positions = [x + 4 * scale, x + 74 * scale, x + half + 4 * scale, x + half + 78 * scale];
-  values.forEach((value, index) => {
-    if (!value) return;
-    page.drawText(fit(value, index % 2 ? 27 : 19), {
-      x: positions[index] ?? x,
-      y: y - 10 * scale,
-      size: 6 * scale,
-      font: index % 2 ? bold : regular,
+  const rowHeight = 13 * scale;
+  const columnWidths = [0.2, 0.3, 0.2, 0.3].map((ratio) => width * ratio);
+  rows.forEach((values, rowIndex) => {
+    const rowTop = top - rowHeight * rowIndex;
+    let cellX = x;
+    values.forEach((value, columnIndex) => {
+      const cellWidth = columnWidths[columnIndex] ?? 0;
+      page.drawRectangle({
+        x: cellX,
+        y: rowTop - rowHeight,
+        width: cellWidth,
+        height: rowHeight,
+        borderWidth: 0.35,
+        borderColor: rgb(0.55, 0.59, 0.63),
+        ...(columnIndex % 2 === 0 ? { color: pale } : {}),
+      });
+      const font = columnIndex % 2 === 0 ? regular : bold;
+      const fontSize = (columnIndex % 2 === 0 ? 5.1 : 5.5) * scale;
+      page.drawText(fitTextToWidth(value, font, fontSize, cellWidth - 6 * scale), {
+        x: cellX + 3 * scale,
+        y: rowTop - rowHeight + 4 * scale,
+        size: fontSize,
+        font,
+      });
+      cellX += cellWidth;
     });
   });
 }
