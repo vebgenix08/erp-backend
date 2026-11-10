@@ -1,11 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument } from "pdf-lib";
+import { PNG } from "pngjs";
 import type { RequestContext } from "@school-erp/api";
 import { InMemoryFeeOrderRepository } from "../../fee-orders/fee-orders.repository";
 import { InMemoryPaymentRepository } from "../payments.repository";
 import { collectPayment, getReceipt, getReceiptDocument } from "../payments.service";
 import { InMemoryReceiptTemplateRepository } from "../../receipt-template/receipt-template.repository";
+import { downsamplePngLogo } from "../receipt-pdf.renderer";
+
+test("receipt logo PNGs are downsampled to a print-suitable size", () => {
+  const source = new PNG({ width: 1200, height: 900 });
+  let seed = 17;
+  for (let index = 0; index < source.data.length; index += 1) {
+    seed = (seed * 48271) % 2_147_483_647;
+    source.data[index] = seed & 0xff;
+  }
+  const original = PNG.sync.write(source, { deflateLevel: 1 });
+  const optimized = downsamplePngLogo(original);
+  const decoded = PNG.sync.read(Buffer.from(optimized));
+
+  assert.equal(decoded.width, 640);
+  assert.equal(decoded.height, 480);
+  assert.ok(optimized.byteLength < original.byteLength / 2);
+});
 
 function context(tenantId = "tenant_one"): RequestContext {
   return {

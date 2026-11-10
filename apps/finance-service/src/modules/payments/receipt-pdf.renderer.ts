@@ -11,6 +11,7 @@ import type { FeeOrderRecord } from "../fee-orders/fee-orders.model";
 import type { ReceiptTemplateRecord } from "../receipt-template/receipt-template.model";
 import type { PaymentRecord } from "./payments.model";
 import type { ReceiptBranding } from "./receipt-branding.repository";
+import { PNG } from "pngjs";
 
 export type ReceiptCopyMode = "STUDENT" | "BOTH";
 
@@ -110,12 +111,41 @@ function amountInWords(minor: number): string {
 async function embedLogo(document: PDFDocument, branding: ReceiptBranding) {
   if (!branding.logoBytes) return undefined;
   try {
-    return branding.logoContentType?.includes("png")
-      ? await document.embedPng(branding.logoBytes)
-      : await document.embedJpg(branding.logoBytes);
+    if (branding.logoContentType?.toLowerCase().includes("png")) {
+      return await document.embedPng(downsamplePngLogo(branding.logoBytes));
+    }
+    return await document.embedJpg(branding.logoBytes);
   } catch {
     return undefined;
   }
+}
+
+const MAX_RECEIPT_LOGO_EDGE = 640;
+
+export function downsamplePngLogo(bytes: Uint8Array): Uint8Array {
+  const image = PNG.sync.read(Buffer.from(bytes));
+  const longestEdge = Math.max(image.width, image.height);
+  if (longestEdge <= MAX_RECEIPT_LOGO_EDGE) return bytes;
+
+  const scale = MAX_RECEIPT_LOGO_EDGE / longestEdge;
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+  const resized = new PNG({ width, height });
+
+  for (let y = 0; y < height; y += 1) {
+    const sourceY = Math.min(image.height - 1, Math.floor(y / scale));
+    for (let x = 0; x < width; x += 1) {
+      const sourceX = Math.min(image.width - 1, Math.floor(x / scale));
+      const sourceOffset = (sourceY * image.width + sourceX) * 4;
+      const targetOffset = (y * width + x) * 4;
+      resized.data[targetOffset] = image.data[sourceOffset] ?? 0;
+      resized.data[targetOffset + 1] = image.data[sourceOffset + 1] ?? 0;
+      resized.data[targetOffset + 2] = image.data[sourceOffset + 2] ?? 0;
+      resized.data[targetOffset + 3] = image.data[sourceOffset + 3] ?? 255;
+    }
+  }
+
+  return PNG.sync.write(resized, { deflateLevel: 9 });
 }
 
 export async function renderReceiptPdf(
