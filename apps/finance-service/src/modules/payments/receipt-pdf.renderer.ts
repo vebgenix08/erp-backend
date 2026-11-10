@@ -3,6 +3,7 @@ import {
   PageSizes,
   StandardFonts,
   rgb,
+  degrees,
   type PDFFont,
   type PDFImage,
   type PDFPage,
@@ -208,7 +209,23 @@ export async function renderReceiptPdf(
 
   document.setTitle(input.payment.receiptNumber);
   document.setSubject(`${input.branding.institutionName} fee receipt`);
-  return document.save();
+
+  // The supplied receipt is saved on an A4 portrait page with its receipt
+  // sheet rotated into the lower half. Keep the receipt's existing internal
+  // layout and rotate the finished landscape sheet as one unit.
+  const sheetBytes = await document.save();
+  const output = await PDFDocument.create();
+  const portraitPage = output.addPage([portraitWidth, portraitHeight]);
+  const [sheet] = await output.embedPdf(sheetBytes);
+  if (!sheet) throw new Error("Receipt sheet could not be embedded");
+  portraitPage.drawPage(sheet, {
+    x: portraitWidth,
+    y: 0,
+    rotate: degrees(90),
+  });
+  output.setTitle(input.payment.receiptNumber);
+  output.setSubject(`${input.branding.institutionName} fee receipt`);
+  return output.save();
 }
 
 interface CopyLayout {
