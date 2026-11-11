@@ -348,7 +348,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       "Admission No.",
       branding.admissionNumber ?? "-",
       "Collected By",
-      branding.collectedByName ?? "Authorized cashier",
+      branding.collectedByName ?? "User unavailable",
     ],
     [
       "Class / Section",
@@ -568,7 +568,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       "Date",
       payment.paidAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }),
     ],
-    ["Received By", branding.collectedByName ?? "Authorized cashier"],
+    ["Received By", branding.collectedByName ?? "User unavailable"],
     ["Paid Amount", money(payment.amountMinor)],
     ["Reference / UTR", payment.reference ?? "-"],
   ];
