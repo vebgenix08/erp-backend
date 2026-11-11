@@ -12,7 +12,8 @@
     "@school-erp/numbering": "workspace:*",
     "@school-erp/service-client": "workspace:*",
     "mongodb": "^6.19.0",
-    "pdf-lib": "^1.17.1"
+    "pdf-lib": "^1.17.1",
+    "pngjs": "^7.0.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -21,6 +22,7 @@
     "migrate:remove-due-contract": "node scripts/migrations/001-remove-due-contract.mjs"
   },
   "devDependencies": {
-    "@types/node": "^20.17.14"
+    "@types/node": "^20.17.14",
+    "@types/pngjs": "^6.0.5"
   }
 }
