@@ -206,6 +206,7 @@ test("rejects a forged checkout response and records only a captured payment", a
   );
   assert.equal(payment.method, "ONLINE");
   assert.equal(payment.reference, "payment_1");
+  assert.equal(payment.paidAt, new Date(1_000).toISOString());
   assert.equal((await state.payments.list("tenant_one")).length, 1);
 });
 
@@ -225,6 +226,7 @@ test("deduplicates a valid payment.captured webhook", async () => {
           currency: "INR",
           status: "captured",
           captured: true,
+          created_at: 1_800_000_000,
         },
       },
     },
@@ -247,6 +249,10 @@ test("deduplicates a valid payment.captured webhook", async () => {
   assert.deepEqual(first, { accepted: true, duplicate: false });
   assert.deepEqual(second, { accepted: true, duplicate: true });
   assert.equal((await state.payments.list("tenant_one")).length, 1);
+  assert.equal(
+    (await state.payments.list("tenant_one"))[0]?.paidAt.toISOString(),
+    new Date(1_800_000_000_000).toISOString(),
+  );
   assert.equal(
     (await state.repository.listAttempts("tenant_one", 50)).filter(
       (item) => item.status === "CAPTURED",

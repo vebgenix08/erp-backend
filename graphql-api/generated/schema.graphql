@@ -617,6 +617,7 @@ type ApplicationDuplicateCheck {
 }
 input AdmissionConfirmationInput {
   duplicateReviewAcknowledged: Boolean!
+  retryStudentCreation: Boolean
 }
 
 

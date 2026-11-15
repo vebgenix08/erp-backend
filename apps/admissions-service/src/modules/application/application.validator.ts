@@ -188,8 +188,10 @@ export function validateApplicationListFilter(input: unknown): ApplicationListFi
 
 export function validateAdmissionConfirmationInput(input: unknown): {
   duplicateReviewAcknowledged: boolean;
+  retryStudentCreation: boolean;
 } {
-  if (input === undefined || input === null) return { duplicateReviewAcknowledged: false };
+  if (input === undefined || input === null)
+    return { duplicateReviewAcknowledged: false, retryStudentCreation: false };
   if (typeof input !== "object" || Array.isArray(input))
     throw new ValidationError([{ field: "input", message: "input must be an object" }]);
   const value = input as Record<string, unknown>;
@@ -203,8 +205,16 @@ export function validateAdmissionConfirmationInput(input: unknown): {
         message: "duplicateReviewAcknowledged must be a boolean",
       },
     ]);
+  if (value.retryStudentCreation !== undefined && typeof value.retryStudentCreation !== "boolean")
+    throw new ValidationError([
+      {
+        field: "input.retryStudentCreation",
+        message: "retryStudentCreation must be a boolean",
+      },
+    ]);
   return {
     duplicateReviewAcknowledged: value.duplicateReviewAcknowledged === true,
+    retryStudentCreation: value.retryStudentCreation === true,
   };
 }
 

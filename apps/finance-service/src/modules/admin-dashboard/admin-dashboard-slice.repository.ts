@@ -134,7 +134,7 @@ export async function readFinanceDashboardSlice(tenantId: string, scope: Scope) 
         { $limit: 5 },
       ])
       .toArray(),
-    payments.find(paymentMatch).sort({ paidAt: -1 }).limit(6).toArray(),
+    payments.find(paymentMatch).sort({ createdAt: -1 }).limit(6).toArray(),
     payments
       .aggregate<{ amountMinor: number }>([
         {
@@ -168,7 +168,9 @@ export async function readFinanceDashboardSlice(tenantId: string, scope: Scope) 
     })),
     recentActivity: recentPayments.map((item) => ({
       id: String(item.id ?? item._id),
-      occurredAt: new Date(item.paidAt as Date),
+      // The activity feed represents when the payment was recorded. paidAt may
+      // intentionally be date-only for older/manual records.
+      occurredAt: new Date(item.createdAt as Date),
       activity: "Payment collected",
       module: "FINANCE",
       subject: String(item.studentName ?? "Student"),

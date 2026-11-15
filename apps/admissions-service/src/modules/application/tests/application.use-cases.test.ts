@@ -397,6 +397,29 @@ test("confirmation retains the event when publishing fails", async () => {
   assert.equal((await repository.getById("tenant_alpha", created.id))?.pendingEvents.length, 0);
 });
 
+test("a confirmed admission can safely replay student creation after a worker failure", async () => {
+  const repository = new InMemoryApplicationRepository();
+  const publisher = new InMemoryEventPublisher();
+  const created = await createApplication(input(), context(), { repository });
+  await submitApplication(created.id, context(), { repository });
+  await approveApplication(created.id, {}, context(), { repository });
+  const confirmed = await confirmApplication(created.id, {}, context(), {
+    repository,
+    eventPublisher: publisher,
+  });
+
+  const retried = await confirmApplication(created.id, { retryStudentCreation: true }, context(), {
+    repository,
+    eventPublisher: publisher,
+  });
+
+  assert.equal(retried.status, "CONFIRMED");
+  assert.equal(retried.admissionNumber, confirmed.admissionNumber);
+  assert.equal(publisher.events.length, 2);
+  assert.deepEqual(publisher.events[1]?.data, publisher.events[0]?.data);
+  assert.equal((await repository.getById("tenant_alpha", created.id))?.pendingEvents.length, 0);
+});
+
 test("potential duplicates require an explicit reviewed acknowledgement", async () => {
   const repository = new InMemoryApplicationRepository();
   const original = await createApplication(

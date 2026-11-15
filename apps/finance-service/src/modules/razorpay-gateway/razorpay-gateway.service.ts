@@ -367,6 +367,7 @@ async function settleOrder(
   actor: string,
   repo: RazorpayGatewayRepository,
   paymentRepo: PaymentRepository,
+  paidAt?: Date,
 ) {
   if (order.status === "PAID" && order.financePaymentId) {
     const current = await paymentRepo.getById(order.tenantId, order.financePaymentId);
@@ -379,6 +380,7 @@ async function settleOrder(
     note: order.note ? `${order.note} · Razorpay` : "Razorpay online payment",
     allocations: order.allocations,
     idempotencyKey: `razorpay:${gatewayPaymentId}`,
+    ...(paidAt && Number.isFinite(paidAt.getTime()) ? { paidAt: paidAt.toISOString() } : {}),
   });
   await repo.markOrderPaid(order.tenantId, order.gatewayOrderId, gatewayPaymentId, payment.id);
   return toPaymentView(payment);
@@ -436,6 +438,7 @@ export async function reconcileRazorpayOrders(
             "razorpay-reconciliation",
             repo,
             await payments(deps),
+            new Date(captured.created_at * 1000),
           );
           await recordAttempt(repo, order, {
             dedupeKey: gatewayPaymentAttemptKey(captured.id, "CAPTURED"),
@@ -548,6 +551,7 @@ export async function verifyRazorpayPayment(
     actor,
     repo,
     await payments(deps),
+    new Date(gatewayPayment.created_at * 1000),
   );
   await recordAttempt(repo, order, {
     dedupeKey: gatewayPaymentAttemptKey(validated.gatewayPaymentId, "CAPTURED"),
@@ -624,6 +628,7 @@ interface RazorpayWebhookPayload {
         currency?: string;
         status?: string;
         captured?: boolean;
+        created_at?: number;
         method?: string;
         error_code?: string;
         error_description?: string;
@@ -667,7 +672,14 @@ export async function processRazorpayWebhook(
         entity.captured !== true
       )
         throw new ConflictError("webhook payment does not match the stored order");
-      await settleOrder(order, entity.id, "razorpay-webhook", repo, await payments(deps));
+      await settleOrder(
+        order,
+        entity.id,
+        "razorpay-webhook",
+        repo,
+        await payments(deps),
+        typeof entity.created_at === "number" ? new Date(entity.created_at * 1000) : undefined,
+      );
       await recordAttempt(repo, order, {
         dedupeKey: gatewayPaymentAttemptKey(entity.id, "CAPTURED"),
         status: "CAPTURED",

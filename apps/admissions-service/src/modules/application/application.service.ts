@@ -468,6 +468,52 @@ export async function confirmApplication(
         ),
       ),
     );
+  } else if (
+    existing.status === "CONFIRMED" &&
+    confirmation.retryStudentCreation &&
+    existing.pendingEvents.length === 0
+  ) {
+    // EventBridge accepted delivery does not guarantee the student worker
+    // completed. Allow the admitted-student screen to safely replay the event.
+    const at = existing.confirmedAt ?? existing.updatedAt;
+    const admissionNumber =
+      existing.admissionNumber ?? (await configuredNumber("ADMISSION", existing, tenant, deps));
+    const data: AdmissionConfirmedEventData = {
+      admissionApplicationId: existing.id,
+      admissionNumber,
+      campusId: existing.campusId,
+      academicYearId: existing.academicYearId,
+      classId: existing.academicTargetId,
+      studentName: existing.studentName,
+      phone: existing.phone,
+      ...(existing.parentName ? { parentName: existing.parentName } : {}),
+      confirmedBy: existing.confirmedBy ?? actor,
+      confirmedAt: at.toISOString(),
+      ...(existing.sectionId ? { sectionId: existing.sectionId } : {}),
+      ...(existing.dateOfBirth ? { dateOfBirth: existing.dateOfBirth.toISOString() } : {}),
+      ...(existing.gender ? { gender: existing.gender } : {}),
+      ...(existing.email ? { email: existing.email } : {}),
+      ...(existing.address ? { address: existing.address } : {}),
+      ...(existing.parentPhone ? { parentPhone: existing.parentPhone } : {}),
+      ...(existing.parentRelation ? { parentRelation: existing.parentRelation } : {}),
+    };
+    const event: AdmissionConfirmedEvent = {
+      id: `admission-confirmed-retry-${existing.id}-${crypto.randomUUID()}`,
+      type: "admissions.admission.confirmed.v1",
+      source: "erp.admissions",
+      tenantId: tenant,
+      occurredAt: now(deps).toISOString(),
+      ...(context.requestId ? { correlationId: context.requestId } : {}),
+      data,
+    };
+    existing = persisted(
+      await repository.replace(tenant, {
+        ...existing,
+        admissionNumber,
+        pendingEvents: [event],
+        updatedAt: now(deps),
+      }),
+    );
   }
 
   if (existing.pendingEvents.length && deps?.eventPublisher) {
