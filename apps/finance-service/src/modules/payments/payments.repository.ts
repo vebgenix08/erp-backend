@@ -8,6 +8,7 @@ import {
   withTransaction,
 } from "@school-erp/mongodb";
 import { issueConfiguredNumber } from "@school-erp/service-client";
+import { paymentDateBoundary } from "../../lib/india-date";
 import type { FeeOrderRecord } from "../fee-orders/fee-orders.model";
 import {
   feeOrderRepository,
@@ -285,8 +286,8 @@ export class InMemoryPaymentRepository implements PaymentRepository {
           (!filter.status || item.status === filter.status) &&
           (!filter.method || item.method === filter.method) &&
           (!filter.hasReference || Boolean(item.reference?.trim() || item.note?.trim())) &&
-          (!filter.paidFrom || item.paidAt >= new Date(filter.paidFrom)) &&
-          (!filter.paidTo || item.paidAt <= new Date(`${filter.paidTo}T23:59:59.999Z`)) &&
+          (!filter.paidFrom || item.paidAt >= paymentDateBoundary(filter.paidFrom, "from")) &&
+          (!filter.paidTo || item.paidAt < paymentDateBoundary(filter.paidTo, "to")) &&
           (!filter.search ||
             `${item.receiptNumber} ${item.studentName} ${item.reference ?? ""} ${item.note ?? ""}`
               .toLowerCase()
@@ -458,8 +459,8 @@ class MongoPaymentRepository implements PaymentRepository {
       });
     if (filter.paidFrom || filter.paidTo)
       query.paidAt = {
-        ...(filter.paidFrom ? { $gte: new Date(filter.paidFrom) } : {}),
-        ...(filter.paidTo ? { $lte: new Date(`${filter.paidTo}T23:59:59.999Z`) } : {}),
+        ...(filter.paidFrom ? { $gte: paymentDateBoundary(filter.paidFrom, "from") } : {}),
+        ...(filter.paidTo ? { $lt: paymentDateBoundary(filter.paidTo, "to") } : {}),
       };
     if (filter.search)
       clauses.push({

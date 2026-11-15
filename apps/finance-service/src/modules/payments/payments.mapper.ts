@@ -146,7 +146,7 @@ export function toReceiptView(
       date: displayDate(record.paidAt),
       mode: template.showPaymentMethod ? record.method.replaceAll("_", " ") : "Hidden",
       reference: template.showPaymentReference ? (record.reference ?? "-") : "Hidden",
-      collectedBy: branding.collectedByName ?? "Authorized cashier",
+      collectedBy: branding.collectedByName ?? "User unavailable",
     },
     student: {
       name: record.studentName,
@@ -167,7 +167,7 @@ export function toReceiptView(
     },
     payment: {
       bankOrUpi: record.reference ?? "-",
-      receivedBy: branding.collectedByName ?? "Authorized cashier",
+      receivedBy: branding.collectedByName ?? "User unavailable",
       note: record.note ?? "-",
     },
     feeItems,
@@ -243,7 +243,7 @@ export function toReceiptView(
       <table class="particulars"><thead><tr><th>Particulars</th><th class="amount">Amount</th></tr></thead><tbody>${lines}</tbody></table>
       <p class="summary">Paid now: ${escapeHtml(money(record.amountMinor))} · Total paid: ${escapeHtml(money(paidToDateMinor))} · Balance: ${escapeHtml(money(balanceMinor))}</p>
       <p>Amount in words: ${escapeHtml(amountInWords(record.amountMinor))}</p>
-      <p>Mode: ${method} · Reference: ${reference} · Collected by: ${escapeHtml(branding.collectedByName ?? "Authorized cashier")}</p>
+      <p>Mode: ${method} · Reference: ${reference} · Collected by: ${escapeHtml(branding.collectedByName ?? "User unavailable")}</p>
       ${note}
       <p class="footer">${escapeHtml(template.footerText ?? "Computer-generated receipt")} · ${escapeHtml(template.signatureLabel)}</p>
     </main>

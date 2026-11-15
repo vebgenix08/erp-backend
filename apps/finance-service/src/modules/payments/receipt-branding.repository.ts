@@ -38,11 +38,6 @@ interface StudentFinanceContext {
   sectionName?: string;
 }
 
-interface EmployeeContext {
-  id: string;
-  fullName: string;
-}
-
 interface FileMetadata {
   id: string;
   bucket: string;
@@ -104,10 +99,10 @@ export async function getReceiptBranding(
         })
       : null,
     collectedBy
-      ? invoker.invoke<{ tenantId: string; principalId: string }, EmployeeContext | null>(
+      ? invoker.invoke<{ tenantId: string; principalId: string }, string | null>(
           requiredFunction("IDENTITY_FUNCTION_NAME"),
           {
-            operation: "GET_EMPLOYEE_BY_PRINCIPAL",
+            operation: "GET_PRINCIPAL_DISPLAY_NAME",
             payload: { tenantId, principalId: collectedBy },
           },
         )
@@ -127,7 +122,7 @@ export async function getReceiptBranding(
     ...(student?.sectionName ? { sectionName: student.sectionName } : {}),
     ...(student?.admissionNumber ? { admissionNumber: student.admissionNumber } : {}),
     ...(student?.dateOfBirth ? { dateOfBirth: student.dateOfBirth } : {}),
-    ...(collector?.fullName ? { collectedByName: collector.fullName } : {}),
+    ...(collector?.trim() ? { collectedByName: collector.trim() } : {}),
   };
 
   if (profile?.logoFileId) {

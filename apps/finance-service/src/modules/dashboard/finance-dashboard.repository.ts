@@ -6,6 +6,7 @@ import {
   type TenantMongoCollection,
 } from "@school-erp/mongodb";
 import type { Document as MongoDocument } from "mongodb";
+import { indiaDayBounds } from "../../lib/india-date";
 
 export interface FinanceDashboardScope {
   campusId: string;
@@ -77,9 +78,7 @@ class MongoFinanceDashboardRepository implements FinanceDashboardRepository {
       campusId: scope.campusId,
       academicYearId: scope.academicYearId,
     };
-    const start = new Date(`${scope.today}T00:00:00.000Z`);
-    const end = new Date(start);
-    end.setUTCDate(end.getUTCDate() + 1);
+    const { start, end } = indiaDayBounds(scope.today);
 
     const [orders, payments, adjustments] = await Promise.all([
       firstAggregate(this.orders, [
@@ -103,7 +102,12 @@ class MongoFinanceDashboardRepository implements FinanceDashboardRepository {
         },
       ]),
       firstAggregate(this.payments, [
-        { $match: transactionMatch },
+        {
+          $match: {
+            ...transactionMatch,
+            status: { $nin: ["VOIDED", "REFUNDED"] },
+          },
+        },
         {
           $group: {
             _id: null,

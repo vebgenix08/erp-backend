@@ -15,6 +15,7 @@ import {
   reactivateEmployee,
   resendEmployeeInvite,
   resolveEmployeeByPrincipal,
+  resolvePrincipalDisplayName,
   updateEmployee,
 } from "../employees.service";
 
@@ -99,6 +100,40 @@ test("employee resolves from a Cognito principal through its ERP user", async ()
   });
 
   assert.equal(resolved?.id, created.id);
+});
+
+test("principal display name resolves staff names and user names without employee records", async () => {
+  const repository = new InMemoryEmployeeRepository();
+  const users = new InMemoryUserRepository();
+  const employee = await createEmployee(base, context(), { repository });
+  const employeeUser = await users.create("employee-test-tenant", {
+    authUserId: "employee-principal",
+    name: "ERP account name",
+    status: "ACTIVE",
+  });
+  await repository.update("employee-test-tenant", employee.id, { userId: employeeUser.id });
+
+  const standaloneUser = await users.create("employee-test-tenant", {
+    authUserId: "finance-principal",
+    name: "Finance Cashier",
+    email: "cashier@example.com",
+    status: "ACTIVE",
+  });
+
+  assert.equal(
+    await resolvePrincipalDisplayName("employee-test-tenant", "employee-principal", {
+      repository,
+      userRepository: users,
+    }),
+    employee.fullName,
+  );
+  assert.equal(
+    await resolvePrincipalDisplayName("employee-test-tenant", "finance-principal", {
+      repository,
+      userRepository: users,
+    }),
+    standaloneUser.name,
+  );
 });
 
 test("employee profile and employment details can be updated", async () => {

@@ -1,4 +1,5 @@
 import { createTenantMongoCollection, getMongoConnection } from "@school-erp/mongodb";
+import { indiaCalendarDate, indiaDayBounds } from "../../lib/india-date";
 
 interface TenantDocument {
   _id: string;
@@ -21,10 +22,7 @@ export async function readFinanceDashboardSlice(tenantId: string, scope: Scope) 
   const recoveries = createTenantMongoCollection(
     db.collection<TenantDocument>("finance_fee_order_recoveries"),
   );
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
-  const tomorrow = new Date(today);
-  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const { start: today, end: tomorrow } = indiaDayBounds(indiaCalendarDate());
   const paymentMatch = {
     tenantId,
     campusId: scope.campusId,
@@ -86,7 +84,13 @@ export async function readFinanceDashboardSlice(tenantId: string, scope: Scope) 
         },
         {
           $group: {
-            _id: { $dateToString: { format: "%Y-%m-%d", date: "$paidAt" } },
+            _id: {
+              $dateToString: {
+                format: "%Y-%m-%d",
+                date: "$paidAt",
+                timezone: "Asia/Kolkata",
+              },
+            },
             amountMinor: { $sum: "$amountMinor" },
           },
         },

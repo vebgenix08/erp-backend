@@ -30,6 +30,7 @@ import {
   reactivateEmployee,
   resendEmployeeInvite,
   resolveEmployeeByPrincipal,
+  resolvePrincipalDisplayName,
   updateEmployee,
 } from "../modules/employees/employees.service";
 import { employeeRepository } from "../modules/employees/employees.repository";
@@ -359,6 +360,13 @@ export async function handler(event: IdentityGraphqlEvent | unknown): Promise<un
         }
         const employee = await resolveEmployeeByPrincipal(tenantId, principalId);
         return { result: employee };
+      }
+      if (graphqlEvent.operation === "GET_PRINCIPAL_DISPLAY_NAME") {
+        const principalId = graphqlEvent.payload?.principalId;
+        if (typeof principalId !== "string" || !principalId.trim()) {
+          throw new ValidationError([{ field: "principalId", message: "principalId is required" }]);
+        }
+        return { result: await resolvePrincipalDisplayName(tenantId, principalId) };
       }
       if (graphqlEvent.operation === "GET_ADMIN_DASHBOARD_SLICE") {
         const scope = graphqlEvent.payload?.scope;

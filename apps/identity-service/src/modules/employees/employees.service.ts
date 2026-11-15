@@ -225,6 +225,28 @@ export async function resolveEmployeeByPrincipal(
   return user ? employees.findByPrincipal(normalizedTenantId, user.id) : null;
 }
 
+export async function resolvePrincipalDisplayName(
+  tenantId: string,
+  principalId: string,
+  deps: EmployeeServiceDeps = {},
+) {
+  const normalizedTenantId = tenantId.trim();
+  const normalizedPrincipalId = principalId.trim();
+  if (!normalizedTenantId || !normalizedPrincipalId) return null;
+
+  const employees = deps.repository ?? employeeRepository;
+  const directEmployee = await employees.findByPrincipal(normalizedTenantId, normalizedPrincipalId);
+  if (directEmployee?.fullName.trim()) return directEmployee.fullName.trim();
+
+  const users = await (deps.userRepository ?? userRepository());
+  const user = await users.getByAuthUserId(normalizedTenantId, normalizedPrincipalId);
+  if (!user) return null;
+
+  const employee = await employees.findByPrincipal(normalizedTenantId, user.id);
+  if (employee?.fullName.trim()) return employee.fullName.trim();
+  return user?.name.trim() || user?.email || user?.loginId || null;
+}
+
 export async function listEmployeeInviteAttempts(
   employeeId: string,
   context: RequestContext,
