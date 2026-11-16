@@ -119,7 +119,9 @@ export async function createStudentFromAdmission(
           sectionId: payload.sectionId,
         })
       : undefined;
-  for (let attempt = 0; attempt < (issue ? 8 : 1); attempt += 1) {
+  // Imported registrations can leave an existing counter behind. Keep retries
+  // bounded while allowing the allocator to advance past previously issued numbers.
+  for (let attempt = 0; attempt < (issue ? 64 : 1); attempt += 1) {
     const numberingContext = {
       ...registrationContext,
       ...(attempt

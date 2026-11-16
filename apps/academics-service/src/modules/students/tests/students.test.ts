@@ -119,7 +119,10 @@ test("reissues a collided registration number before creating an admitted studen
   const deps = await dependencies();
   const classId = deps.academicClass!.id;
   const existing = await createStudentFromAdmission({ ...input, classId }, "tenant_one", deps);
-  const issued = [existing.registrationNumber, "REG/26-27/000485"];
+  const issued = [
+    ...Array.from({ length: 12 }, () => existing.registrationNumber),
+    "REG/26-27/000485",
+  ];
   const cancelled: string[] = [];
   const created = await createStudentFromAdmission(
     {
@@ -140,7 +143,8 @@ test("reissues a collided registration number before creating an admitted studen
     },
   );
   assert.equal(created.registrationNumber, "REG/26-27/000485");
-  assert.deepEqual(cancelled, ["registration:application_2"]);
+  assert.equal(cancelled.length, 12);
+  assert.equal(cancelled[11], "registration:application_2:unique-retry:11");
 });
 
 test("class confirmation enrolls the already-migrated student instead of creating a duplicate", async () => {
