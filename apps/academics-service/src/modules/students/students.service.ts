@@ -7,7 +7,11 @@ import {
 } from "@school-erp/events";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@school-erp/errors";
 import type { NumberingContext } from "@school-erp/numbering";
-import { issueConfiguredNumber, issueConfiguredNumbers } from "@school-erp/service-client";
+import {
+  cancelConfiguredNumber,
+  issueConfiguredNumber,
+  issueConfiguredNumbers,
+} from "@school-erp/service-client";
 import { classRepository, type ClassRepository } from "../classes/classes.repository";
 import { sectionRepository, type SectionRepository } from "../sections/sections.repository";
 import { toStudentView } from "./students.mapper";
@@ -29,6 +33,10 @@ export interface StudentServiceDependencies {
   sections?: SectionRepository | Promise<SectionRepository>;
   publisher?: EventPublisher;
   numberIssuer?: (context: NumberingContext) => Promise<string>;
+  numberCanceller?: (
+    context: Pick<NumberingContext, "tenantId" | "stream" | "idempotencyKey">,
+    reason: string,
+  ) => Promise<string>;
   numberBatchIssuer?: (contexts: NumberingContext[]) => Promise<string[]>;
 }
 const repo = async (deps?: StudentServiceDependencies) =>
@@ -86,18 +94,17 @@ export async function createStudentFromAdmission(
   const studentId = `student_${crypto.randomUUID()}`;
   const enrollmentId = `enrollment_${crypto.randomUUID()}`;
   const issue = deps?.numberIssuer ?? (!deps?.repository ? issueConfiguredNumber : undefined);
-  const registrationNumber = issue
-    ? await issue({
-        tenantId: tid,
-        stream: "STUDENT_REGISTRATION",
-        idempotencyKey: `registration:${payload.admissionApplicationId}`,
-        campusId: payload.campusId,
-        academicYearId: payload.academicYearId,
-        programId: academicClass.programId,
-        classId: payload.classId,
-        classCode: academicClass.code,
-      })
-    : undefined;
+  const cancel = deps?.numberCanceller ?? (!deps?.repository ? cancelConfiguredNumber : undefined);
+  const registrationContext: NumberingContext = {
+    tenantId: tid,
+    stream: "STUDENT_REGISTRATION",
+    idempotencyKey: `registration:${payload.admissionApplicationId}`,
+    campusId: payload.campusId,
+    academicYearId: payload.academicYearId,
+    programId: academicClass.programId,
+    classId: payload.classId,
+    classCode: academicClass.code,
+  };
   const rollNumber =
     payload.sectionId && issue
       ? await issue({
@@ -112,18 +119,62 @@ export async function createStudentFromAdmission(
           sectionId: payload.sectionId,
         })
       : undefined;
-  return toStudentView(
-    await repository.createFromAdmission(
-      tid,
-      {
-        ...payload,
-        studentId,
-        enrollmentId,
-        ...(registrationNumber ? { registrationNumber } : {}),
-        ...(rollNumber ? { rollNumber } : {}),
-      },
-      academicClass.programId,
-    ),
+  for (let attempt = 0; attempt < (issue ? 8 : 1); attempt += 1) {
+    const numberingContext = {
+      ...registrationContext,
+      ...(attempt
+        ? { idempotencyKey: `${registrationContext.idempotencyKey}:unique-retry:${attempt}` }
+        : {}),
+    };
+    const registrationNumber = issue ? await issue(numberingContext) : undefined;
+    if (
+      registrationNumber &&
+      (await repository.registrationNumberExists(tid, registrationNumber))
+    ) {
+      if (cancel)
+        await cancel(
+          numberingContext,
+          `Registration number ${registrationNumber} already belongs to another student`,
+        );
+      continue;
+    }
+    try {
+      return toStudentView(
+        await repository.createFromAdmission(
+          tid,
+          {
+            ...payload,
+            studentId,
+            enrollmentId,
+            ...(registrationNumber ? { registrationNumber } : {}),
+            ...(rollNumber ? { rollNumber } : {}),
+          },
+          academicClass.programId,
+        ),
+      );
+    } catch (error) {
+      if (!registrationNumber || !issue || !isDuplicateRegistrationNumberError(error)) throw error;
+      if (cancel)
+        await cancel(
+          numberingContext,
+          `Registration number ${registrationNumber} collided during student creation`,
+        );
+    }
+  }
+  throw new BadRequestError("could not allocate a unique student registration number");
+}
+
+function isDuplicateRegistrationNumberError(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  const value = error as {
+    code?: unknown;
+    message?: unknown;
+    keyPattern?: Record<string, unknown>;
+  };
+  return (
+    value.code === 11000 &&
+    (Boolean(value.keyPattern?.registrationNumber) ||
+      String(value.message ?? "").includes("academics_students"))
   );
 }
 export async function listStudents(

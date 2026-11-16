@@ -115,6 +115,34 @@ test("retries are idempotent by admission application", async () => {
   assert.equal(second.registrationNumber, first.registrationNumber);
 });
 
+test("reissues a collided registration number before creating an admitted student", async () => {
+  const deps = await dependencies();
+  const classId = deps.academicClass!.id;
+  const existing = await createStudentFromAdmission({ ...input, classId }, "tenant_one", deps);
+  const issued = [existing.registrationNumber, "REG/26-27/000485"];
+  const cancelled: string[] = [];
+  const created = await createStudentFromAdmission(
+    {
+      ...input,
+      admissionApplicationId: "application_2",
+      admissionNumber: "ADM/26-27/0002",
+      studentName: "Dhanush",
+      classId,
+    },
+    "tenant_one",
+    {
+      ...deps,
+      numberIssuer: async () => issued.shift()!,
+      numberCanceller: async ({ idempotencyKey }) => {
+        cancelled.push(idempotencyKey);
+        return existing.registrationNumber!;
+      },
+    },
+  );
+  assert.equal(created.registrationNumber, "REG/26-27/000485");
+  assert.deepEqual(cancelled, ["registration:application_2"]);
+});
+
 test("class confirmation enrolls the already-migrated student instead of creating a duplicate", async () => {
   const deps = await dependencies();
   const command = { ...input, classId: deps.academicClass!.id };

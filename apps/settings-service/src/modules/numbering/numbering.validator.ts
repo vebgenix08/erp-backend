@@ -68,6 +68,10 @@ export function validateNumberingPolicy(input: unknown): NumberingPolicyInput {
         ),
     );
   if (unknown.length) throw new BadRequestError(`unsupported numbering token: ${unknown[0]}`);
+  if (stream === "STUDENT_REGISTRATION" && scope === "CLASS" && !format.includes("{CLASS_CODE}"))
+    throw new BadRequestError(
+      "class-scoped student registration numbers must include {CLASS_CODE}",
+    );
   return {
     stream,
     name,
