@@ -402,6 +402,31 @@ export async function addAcademicResponsibility(
     tenantId = tenant(ctx),
     academicYearId = text(input, "academicYearId"),
     effectiveFrom = date(input, "effectiveFrom");
+  const effectiveUntil = optionalDate(input, "effectiveUntil");
+  if (type === "CLASS_TEACHER") {
+    const openEnded = new Date("9999-12-31T23:59:59.999Z");
+    const overlaps = (from: Date, until: Date | undefined) =>
+      from <= (effectiveUntil ?? openEnded) && effectiveFrom <= (until ?? openEnded);
+    const otherSection = await repository.list("academic_responsibilities", tenantId, {
+      employeeId: text(input, "employeeId"),
+      academicYearId,
+      responsibilityType: "CLASS_TEACHER",
+      status: "ACTIVE",
+    });
+    if (
+      otherSection.some(
+        (item) =>
+          item.sectionId !== sectionId &&
+          overlaps(
+            new Date(String(item.effectiveFrom)),
+            item.effectiveUntil ? new Date(String(item.effectiveUntil)) : undefined,
+          ),
+      )
+    )
+      throw new ConflictError(
+        "This teacher is already assigned as class teacher to another class or section during overlapping dates.",
+      );
+  }
   const existing = sectionId
     ? await repository.list("academic_responsibilities", tenantId, {
         academicYearId,
@@ -449,9 +474,7 @@ export async function addAcademicResponsibility(
         : {}),
       ...(sectionId ? { sectionId } : {}),
       effectiveFrom,
-      ...(optionalDate(input, "effectiveUntil")
-        ? { effectiveUntil: optionalDate(input, "effectiveUntil") }
-        : {}),
+      ...(effectiveUntil ? { effectiveUntil } : {}),
       status: "ACTIVE",
     },
   );

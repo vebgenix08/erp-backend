@@ -530,29 +530,49 @@ export class InMemoryStudentRepository implements StudentRepository {
     },
   ) {
     const tid = tenant(tenantId);
-    const target = await this.getById(tid, input.studentId);
+    const targetStudent = this.students.get(input.studentId);
+    const targetEnrollment = [...this.enrollments.values()].find(
+      (enrollment) =>
+        enrollment.tenantId === tid &&
+        enrollment.studentId === input.studentId &&
+        enrollment.status === "ACTIVE" &&
+        enrollment.campusId === input.campusId &&
+        enrollment.academicYearId === input.academicYearId &&
+        enrollment.classId === input.classId &&
+        enrollment.sectionId === input.sectionId,
+    );
     if (
-      !target ||
-      target.student.status !== "ACTIVE" ||
-      target.enrollment.status !== "ACTIVE" ||
-      target.enrollment.campusId !== input.campusId ||
-      target.enrollment.academicYearId !== input.academicYearId ||
-      target.enrollment.classId !== input.classId ||
-      target.enrollment.sectionId !== input.sectionId
+      !targetStudent ||
+      targetStudent.tenantId !== tid ||
+      targetStudent.status !== "ACTIVE" ||
+      !targetEnrollment
     )
       throw new BadRequestError("class representative must be an active student in this section");
+    const alreadyAssignedElsewhere = [...this.enrollments.values()].some(
+      (enrollment) =>
+        enrollment.tenantId === tid &&
+        enrollment.studentId === input.studentId &&
+        enrollment.academicYearId === input.academicYearId &&
+        enrollment.status === "ACTIVE" &&
+        enrollment.isClassRepresentative &&
+        enrollment.sectionId !== input.sectionId,
+    );
+    if (alreadyAssignedElsewhere)
+      throw new ConflictError(
+        "This student is already the class representative for another class or section in this academic year.",
+      );
     for (const enrollment of this.enrollments.values()) {
       if (
         enrollment.tenantId === tid &&
         enrollment.academicYearId === input.academicYearId &&
         enrollment.sectionId === input.sectionId
       ) {
-        enrollment.isClassRepresentative = enrollment.id === target.enrollment.id;
+        enrollment.isClassRepresentative = enrollment.id === targetEnrollment.id;
         enrollment.updatedAt = new Date();
         this.enrollments.set(enrollment.id, cloneEnrollment(enrollment));
       }
     }
-    return (await this.getById(tid, input.studentId))!;
+    return pair(this.students.get(input.studentId)!, this.enrollments.get(targetEnrollment.id)!);
   }
 }
 class MongoStudentRepository implements StudentRepository {
@@ -1046,6 +1066,21 @@ class MongoStudentRepository implements StudentRepository {
         if (!student || !enrollment)
           throw new BadRequestError(
             "class representative must be an active student in this section",
+          );
+        const existingRepresentative = await this.enrollments.findOne(
+          {
+            tenantId: tid,
+            studentId: input.studentId,
+            academicYearId: input.academicYearId,
+            sectionId: { $ne: input.sectionId },
+            status: "ACTIVE",
+            isClassRepresentative: true,
+          },
+          session ? { session } : {},
+        );
+        if (existingRepresentative)
+          throw new ConflictError(
+            "This student is already the class representative for another class or section in this academic year.",
           );
         await this.enrollments.updateMany(
           {

@@ -280,3 +280,36 @@ test("replacing a class teacher preserves responsibility history", async () => {
   assert.equal(second.status, "ACTIVE");
   assert.equal(second.employeeId, "teacher-two");
 });
+test("prevents a teacher from holding overlapping class teacher assignments in different sections", async () => {
+  const store = new InMemoryPlanningStore();
+  await addAcademicResponsibility(
+    {
+      employeeId: "teacher-one",
+      academicYearId: "year",
+      campusId: "campus",
+      academicLevelId: "class-a",
+      sectionId: "section-a",
+      responsibilityType: "CLASS_TEACHER",
+      effectiveFrom: "2026-06-01",
+    },
+    ctx,
+    { store },
+  );
+  await assert.rejects(
+    addAcademicResponsibility(
+      {
+        employeeId: "teacher-one",
+        academicYearId: "year",
+        campusId: "campus",
+        academicLevelId: "class-b",
+        sectionId: "section-b",
+        responsibilityType: "CLASS_TEACHER",
+        effectiveFrom: "2026-08-01",
+        replaceExisting: true,
+      },
+      ctx,
+      { store },
+    ),
+    /already assigned as class teacher to another class or section/,
+  );
+});
