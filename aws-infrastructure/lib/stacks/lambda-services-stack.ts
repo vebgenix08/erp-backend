@@ -909,6 +909,69 @@ export class LambdaServicesStack extends Stack {
       ],
     });
 
+    const studentProfileUpdatedFunction = new NodejsFunction(
+      this,
+      "StudentProfileUpdatedFunction",
+      {
+        functionName: `finance-student-profile-updated-${props.config.environment}`,
+        description: "Synchronizes student display-name snapshots in finance records",
+        runtime: lambda.Runtime.NODEJS_24_X,
+        entry: path.resolve(
+          process.cwd(),
+          "..",
+          "apps",
+          "finance-service",
+          "src",
+          "handlers",
+          "student-profile-updated.ts",
+        ),
+        handler: "handler",
+        depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
+        memorySize: props.config.lambdaMemorySize,
+        timeout: props.config.lambdaTimeout,
+        bundling: { externalModules: ["@aws-sdk/client-secrets-manager"] },
+        environment: {
+          environment: props.config.environment,
+          STAGE: props.config.environment,
+          SERVICE_NAME: "finance-service",
+          MONGODB_SECRET_NAME: props.secretNames.mongodb,
+        },
+      },
+    );
+    secretsmanager.Secret.fromSecretCompleteArn(
+      this,
+      "StudentProfileUpdatedMongoSecretReference",
+      props.mongodbSecretArn,
+    ).grantRead(studentProfileUpdatedFunction);
+    new logs.LogRetention(this, "StudentProfileUpdatedLogRetention", {
+      logGroupName: `/aws/lambda/${studentProfileUpdatedFunction.functionName}`,
+      retention: props.config.logRetentionDays,
+    });
+    if (props.config.workerReservedConcurrency > 0) {
+      (
+        studentProfileUpdatedFunction.node.defaultChild as lambda.CfnFunction
+      ).reservedConcurrentExecutions = props.config.workerReservedConcurrency;
+    }
+    const studentProfileUpdatedDeadLetterQueue = new sqs.Queue(
+      this,
+      "StudentProfileUpdatedDeadLetterQueue",
+      { queueName: `student-profile-updated-dlq-${props.config.environment}` },
+    );
+    new events.Rule(this, "StudentProfileUpdatedEventRule", {
+      eventBus,
+      ruleName: `student-profile-updated-events-${props.config.environment}`,
+      eventPattern: {
+        source: ["erp.academics"],
+        detailType: ["academics.student.profile-updated.v1"],
+      },
+      targets: [
+        new eventTargets.LambdaFunction(studentProfileUpdatedFunction, {
+          retryAttempts: 2,
+          deadLetterQueue: studentProfileUpdatedDeadLetterQueue,
+        }),
+      ],
+    });
+
     const academicsCampusTransferTask = new NodejsFunction(this, "AcademicsCampusTransferTask", {
       functionName: `academics-campus-transfer-${props.config.environment}`,
       runtime: lambda.Runtime.NODEJS_24_X,

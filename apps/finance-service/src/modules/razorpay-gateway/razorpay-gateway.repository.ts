@@ -62,6 +62,7 @@ export interface RazorpayGatewayRepository {
     limit: number,
     offset: number,
   ): Promise<{ items: RazorpayPaymentAttemptRecord[]; total: number }>;
+  updateStudentName(tenantId: string, studentId: string, studentName: string): Promise<number>;
 }
 
 function canonicalAttemptKey(record: RazorpayPaymentAttemptRecord) {
@@ -202,6 +203,30 @@ export class InMemoryRazorpayGatewayRepository implements RazorpayGatewayReposit
         .slice(offset, offset + limit)
         .map((item) => ({ ...item, occurredAt: new Date(item.occurredAt) })),
     };
+  }
+  async updateStudentName(tenantId: string, studentId: string, studentName: string) {
+    let updated = 0;
+    for (const [id, record] of this.orders) {
+      if (
+        record.tenantId !== tenantId ||
+        record.studentId !== studentId ||
+        record.studentName === studentName
+      )
+        continue;
+      this.orders.set(id, { ...record, studentName });
+      updated += 1;
+    }
+    for (const [id, record] of this.attempts) {
+      if (
+        record.tenantId !== tenantId ||
+        record.studentId !== studentId ||
+        record.studentName === studentName
+      )
+        continue;
+      this.attempts.set(id, { ...record, studentName });
+      updated += 1;
+    }
+    return updated;
   }
 }
 
@@ -419,6 +444,20 @@ class MongoRazorpayGatewayRepository implements RazorpayGatewayRepository {
         occurredAt: new Date(item.occurredAt),
       })),
     };
+  }
+  async updateStudentName(tenantId: string, studentId: string, studentName: string) {
+    const { orders, attempts } = await this.collections();
+    const [orderResult, attemptResult] = await Promise.all([
+      orders.updateMany(
+        { tenantId, studentId, studentName: { $ne: studentName } },
+        { $set: { studentName } },
+      ),
+      attempts.updateMany(
+        { tenantId, studentId, studentName: { $ne: studentName } },
+        { $set: { studentName } },
+      ),
+    ]);
+    return orderResult.modifiedCount + attemptResult.modifiedCount;
   }
 }
 

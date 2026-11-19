@@ -3,6 +3,7 @@ import type { Permission } from "@school-erp/auth";
 import {
   createRuntimeEventPublisher,
   type EventPublisher,
+  type StudentProfileUpdatedEvent,
   type StudentEnrollmentChangedEvent,
 } from "@school-erp/events";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@school-erp/errors";
@@ -230,23 +231,39 @@ export async function updateStudent(
 ) {
   permission(context, studentPermissions.update as Permission);
   const payload = validateUpdateStudent(input);
-  return toStudentView(
-    await (
-      await repo(deps)
-    ).updateProfile(tenantId(context), id.trim(), {
-      name: payload.name,
-      dateOfBirth: payload.dateOfBirth ? new Date(payload.dateOfBirth) : null,
-      gender: payload.gender,
-      phone: payload.phone,
-      email: payload.email,
-      address: payload.address,
-      guardian: {
-        ...(payload.guardianName ? { name: payload.guardianName } : {}),
-        phone: payload.guardianPhone,
-        relation: payload.guardianRelation,
-      },
-    }),
+  const tid = tenantId(context);
+  const updated = await (
+    await repo(deps)
+  ).updateProfile(tid, id.trim(), {
+    name: payload.name,
+    dateOfBirth: payload.dateOfBirth ? new Date(payload.dateOfBirth) : null,
+    gender: payload.gender,
+    phone: payload.phone,
+    email: payload.email,
+    address: payload.address,
+    guardian: {
+      ...(payload.guardianName ? { name: payload.guardianName } : {}),
+      phone: payload.guardianPhone,
+      relation: payload.guardianRelation,
+    },
+  });
+  const profileUpdatedEvent: StudentProfileUpdatedEvent = {
+    id: `student-profile-updated-${updated.student.id}-${context.requestId}`,
+    type: "academics.student.profile-updated.v1",
+    source: "erp.academics",
+    tenantId: tid,
+    occurredAt: updated.student.updatedAt.toISOString(),
+    correlationId: context.requestId,
+    data: {
+      studentId: updated.student.id,
+      studentName: updated.student.name,
+      updatedAt: updated.student.updatedAt.toISOString(),
+    },
+  };
+  await (deps?.publisher ?? createRuntimeEventPublisher("erp.academics")).publish(
+    profileUpdatedEvent,
   );
+  return toStudentView(updated);
 }
 export async function setClassRepresentative(
   input: unknown,

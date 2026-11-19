@@ -43,6 +43,7 @@ export interface PaymentRepository {
   getByReceiptNumber(tenantId: string, receiptNumber: string): Promise<PaymentRecord | null>;
   list(tenantId: string, filter?: PaymentFilter): Promise<PaymentRecord[]>;
   listPage(tenantId: string, filter?: PaymentFilter): Promise<PaymentPage>;
+  updateStudentName(tenantId: string, studentId: string, studentName: string): Promise<number>;
   replace(tenantId: string, record: PaymentRecord): Promise<PaymentRecord | null>;
 }
 
@@ -309,6 +310,21 @@ export class InMemoryPaymentRepository implements PaymentRepository {
     this.records.set(record.id, clone(record));
     return clone(record);
   }
+  async updateStudentName(tenantId: string, studentId: string, studentName: string) {
+    const owner = tenant(tenantId);
+    let updated = 0;
+    for (const [id, record] of this.records) {
+      if (
+        record.tenantId !== owner ||
+        record.studentId !== studentId ||
+        record.studentName === studentName
+      )
+        continue;
+      this.records.set(id, { ...record, studentName });
+      updated += 1;
+    }
+    return updated;
+  }
 }
 
 class MongoPaymentRepository implements PaymentRepository {
@@ -488,6 +504,13 @@ class MongoPaymentRepository implements PaymentRepository {
       { ...record, _id: record.id },
     );
     return result.modifiedCount === 1 ? clone(record) : null;
+  }
+  async updateStudentName(tenantId: string, studentId: string, studentName: string) {
+    const result = await this.payments.updateMany(
+      { tenantId: tenant(tenantId), studentId, studentName: { $ne: studentName } },
+      { $set: { studentName } },
+    );
+    return result.modifiedCount;
   }
 }
 

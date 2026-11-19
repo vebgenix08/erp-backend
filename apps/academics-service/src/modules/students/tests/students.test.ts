@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { InMemoryEventPublisher } from "@school-erp/events";
+import { InMemoryEventPublisher, type StudentProfileUpdatedEvent } from "@school-erp/events";
 import type { RequestContext } from "@school-erp/api";
 import { InMemoryClassRepository } from "../../classes/classes.repository";
 import { InMemorySectionRepository } from "../../sections/sections.repository";
@@ -191,10 +191,11 @@ test("resolves the authoritative student from an admitted application", async ()
 });
 test("updates editable student and guardian details without changing controlled numbers", async () => {
   const deps = await dependencies();
+  const publisher = new InMemoryEventPublisher();
   const created = await createStudentFromAdmission(
     { ...input, classId: deps.academicClass!.id },
     "tenant_one",
-    deps,
+    { ...deps, publisher },
   );
   const updated = await updateStudent(
     created.id,
@@ -210,7 +211,7 @@ test("updates editable student and guardian details without changing controlled 
       guardianRelation: "Mother",
     },
     context(),
-    deps,
+    { ...deps, publisher },
   );
   assert.equal(updated.name, "Aarav R Sharma");
   assert.equal(updated.guardian.name, "Meera R Sharma");
@@ -218,6 +219,10 @@ test("updates editable student and guardian details without changing controlled 
   assert.equal(updated.admissionNumber, created.admissionNumber);
   assert.equal(updated.registrationNumber, created.registrationNumber);
   assert.equal(updated.enrollment.id, created.enrollment.id);
+  assert.equal(publisher.events.length, 1);
+  const profileEvent = publisher.events[0] as StudentProfileUpdatedEvent | undefined;
+  assert.equal(profileEvent?.type, "academics.student.profile-updated.v1");
+  assert.equal(profileEvent?.data.studentName, "Aarav R Sharma");
 });
 test("does not update a student through another tenant context", async () => {
   const deps = await dependencies();
