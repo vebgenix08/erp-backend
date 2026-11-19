@@ -67,6 +67,17 @@ export type StudentEnrollmentChangedEvent = DomainEvent<
   StudentEnrollmentChangedEventData
 >;
 
+export interface StudentProfileUpdatedEventData {
+  studentId: string;
+  studentName: string;
+  updatedAt: string;
+}
+
+export type StudentProfileUpdatedEvent = DomainEvent<
+  "academics.student.profile-updated.v1",
+  StudentProfileUpdatedEventData
+>;
+
 export class InMemoryEventPublisher implements EventPublisher {
   readonly events: DomainEvent[] = [];
 

@@ -35,6 +35,7 @@ export interface FeeOrderRecoveryRepository {
   ): Promise<FeeOrderRecoveryRecord>;
   getById(tenantId: string, id: string): Promise<FeeOrderRecoveryRecord | null>;
   list(tenantId: string, filter?: FeeOrderRecoveryFilter): Promise<FeeOrderRecoveryRecord[]>;
+  updateStudentName(tenantId: string, studentId: string, studentName: string): Promise<number>;
   resolve(
     tenantId: string,
     id: string,
@@ -120,6 +121,23 @@ abstract class BaseRepository implements FeeOrderRecoveryRepository {
     };
     await this.replace(document);
     return clone(document.record);
+  }
+  async updateStudentName(tenantId: string, studentId: string, studentName: string) {
+    const owner = tenant(tenantId);
+    const documents = await this.documents(owner);
+    let updated = 0;
+    for (const document of documents) {
+      if (document.record.studentId !== studentId || document.record.studentName === studentName)
+        continue;
+      document.record = {
+        ...document.record,
+        studentName,
+        payload: { ...document.record.payload, studentName },
+      };
+      await this.replace(document);
+      updated += 1;
+    }
+    return updated;
   }
 }
 export class InMemoryFeeOrderRecoveryRepository extends BaseRepository {
