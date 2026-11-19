@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { RequestContext } from "@school-erp/api";
 import { createCampusSetup } from "../campus-setup.service";
-import {
-  ensureCampusSequence,
-  InMemoryCampusSetupRepository,
-} from "../campus-setup.repository";
+import { ensureCampusSequence, InMemoryCampusSetupRepository } from "../campus-setup.repository";
 
 const context: RequestContext = {
   requestId: "request_setup",

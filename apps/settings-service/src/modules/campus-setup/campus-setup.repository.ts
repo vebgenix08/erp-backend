@@ -109,12 +109,7 @@ export async function ensureCampusSequence(sequences: SequenceCollection, tenant
   } catch (error) {
     // Concurrent first-time campus creation can race on the sequence _id.
     // The winner inserted the shared counter; this request can safely use it.
-    if (
-      typeof error !== "object" ||
-      error === null ||
-      !("code" in error) ||
-      error.code !== 11000
-    ) {
+    if (typeof error !== "object" || error === null || !("code" in error) || error.code !== 11000) {
       throw error;
     }
   }
