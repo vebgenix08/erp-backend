@@ -57,6 +57,59 @@ const actorId = (context: RequestContext) => {
   return value;
 };
 
+type StudentWithEnrollment = NonNullable<Awaited<ReturnType<StudentRepository["getById"]>>>;
+
+async function publishStudentProfileUpdates(
+  tenantId: string,
+  requestId: string,
+  students: StudentWithEnrollment[],
+  deps?: StudentServiceDependencies,
+) {
+  const publisher = deps?.publisher ?? createRuntimeEventPublisher("erp.academics");
+  for (let offset = 0; offset < students.length; offset += 10) {
+    await Promise.all(
+      students
+        .slice(offset, offset + 10)
+        .map((student) =>
+          publisher.publish(studentProfileUpdatedEvent(tenantId, requestId, student)),
+        ),
+    );
+  }
+}
+
+function studentProfileUpdatedEvent(
+  tenantId: string,
+  requestId: string,
+  student: Awaited<ReturnType<StudentRepository["getById"]>>,
+): StudentProfileUpdatedEvent {
+  if (!student) throw new NotFoundError("student was not found after update");
+  return {
+    id: `student-profile-updated-${student.student.id}-${requestId}`,
+    type: "academics.student.profile-updated.v1",
+    source: "erp.academics",
+    tenantId,
+    occurredAt: student.student.updatedAt.toISOString(),
+    correlationId: requestId,
+    data: {
+      studentId: student.student.id,
+      studentName: student.student.name,
+      admissionNumber: student.student.admissionNumber,
+      registrationNumber: student.student.registrationNumber,
+      dateOfBirth: student.student.dateOfBirth?.toISOString() ?? null,
+      gender: student.student.gender ?? null,
+      phone: student.student.phone,
+      email: student.student.email ?? null,
+      address: student.student.address ?? null,
+      guardian: {
+        name: student.student.guardian.name ?? null,
+        phone: student.student.guardian.phone ?? null,
+        relation: student.student.guardian.relation ?? null,
+      },
+      updatedAt: student.student.updatedAt.toISOString(),
+    },
+  };
+}
+
 function numberBatchIssuer(deps?: StudentServiceDependencies) {
   if (deps?.numberBatchIssuer) return deps.numberBatchIssuer;
   if (deps?.numberIssuer) {
@@ -247,22 +300,7 @@ export async function updateStudent(
       relation: payload.guardianRelation,
     },
   });
-  const profileUpdatedEvent: StudentProfileUpdatedEvent = {
-    id: `student-profile-updated-${updated.student.id}-${context.requestId}`,
-    type: "academics.student.profile-updated.v1",
-    source: "erp.academics",
-    tenantId: tid,
-    occurredAt: updated.student.updatedAt.toISOString(),
-    correlationId: context.requestId,
-    data: {
-      studentId: updated.student.id,
-      studentName: updated.student.name,
-      updatedAt: updated.student.updatedAt.toISOString(),
-    },
-  };
-  await (deps?.publisher ?? createRuntimeEventPublisher("erp.academics")).publish(
-    profileUpdatedEvent,
-  );
+  await publishStudentProfileUpdates(tid, context.requestId, [updated], deps);
   return toStudentView(updated);
 }
 export async function setClassRepresentative(
@@ -415,6 +453,13 @@ export async function generateClassRegistrationNumbers(
     status: "ACTIVE",
     limit: 10_000,
   });
+  const changedIds = new Set(targets.map((row) => row.student.id));
+  await publishStudentProfileUpdates(
+    tid,
+    payload.clientRequestId,
+    students.filter((row) => changedIds.has(row.student.id)),
+    deps,
+  );
   return {
     updated: targets.length,
     skipped: orderedRows.length - targets.length,

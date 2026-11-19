@@ -1,5 +1,5 @@
 import type { StudentProfileUpdatedEvent } from "@school-erp/events";
-import { synchronizeStudentName } from "../modules/student-profile-sync/student-profile-sync.service";
+import { synchronizeStudentIdentity } from "../modules/student-profile-sync/student-profile-sync.service";
 import { hydrateFinanceRuntimeConfig } from "./runtime-config";
 
 interface EventBridgeEnvelope {
@@ -16,6 +16,9 @@ export async function handler(event: EventBridgeEnvelope): Promise<void> {
     throw new Error("unsupported student profile event");
   const { studentId, studentName } = domainEvent.data;
   if (!studentId.trim() || !studentName.trim())
-    throw new Error("student profile event is missing student identity fields");
-  await synchronizeStudentName(domainEvent.tenantId, studentId, studentName.trim());
+    throw new Error("student profile event is missing required identity fields");
+  await synchronizeStudentIdentity(domainEvent.tenantId, {
+    ...domainEvent.data,
+    studentName: studentName.trim(),
+  });
 }

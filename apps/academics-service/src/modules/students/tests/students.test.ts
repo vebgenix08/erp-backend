@@ -223,6 +223,15 @@ test("updates editable student and guardian details without changing controlled 
   const profileEvent = publisher.events[0] as StudentProfileUpdatedEvent | undefined;
   assert.equal(profileEvent?.type, "academics.student.profile-updated.v1");
   assert.equal(profileEvent?.data.studentName, "Aarav R Sharma");
+  assert.equal(profileEvent?.data.registrationNumber, created.registrationNumber);
+  assert.equal(profileEvent?.data.phone, "9876543211");
+  assert.equal(profileEvent?.data.email, "aarav.sharma@example.com");
+  assert.equal(profileEvent?.data.dateOfBirth, "2011-08-17T00:00:00.000Z");
+  assert.deepEqual(profileEvent?.data.guardian, {
+    name: "Meera R Sharma",
+    phone: "9876543222",
+    relation: "Mother",
+  });
 });
 test("does not update a student through another tenant context", async () => {
   const deps = await dependencies();
@@ -501,6 +510,7 @@ test("changes campus using a class and section owned by the destination campus",
 });
 test("generates missing registration numbers for the selected class", async () => {
   const deps = await dependencies();
+  const publisher = new InMemoryEventPublisher();
   const student = await createStudentFromAdmission(
     { ...input, classId: deps.academicClass!.id },
     "tenant_one",
@@ -515,10 +525,19 @@ test("generates missing registration numbers for the selected class", async () =
       clientRequestId: "registration_batch_1",
     },
     context(),
-    { ...deps, numberIssuer: async () => "REG/26-27/CLASS-010/000001" },
+    {
+      ...deps,
+      publisher,
+      numberIssuer: async () => "REG/26-27/CLASS-010/000001",
+    },
   );
   assert.equal(result.updated, 1);
   assert.equal(result.students[0]?.registrationNumber, "REG/26-27/CLASS-010/000001");
+  assert.equal(publisher.events.length, 1);
+  assert.equal(
+    (publisher.events[0]?.data as StudentProfileUpdatedEvent["data"]).registrationNumber,
+    "REG/26-27/CLASS-010/000001",
+  );
 });
 test("generates and regenerates roll numbers only inside the selected section", async () => {
   const deps = await dependencies(),

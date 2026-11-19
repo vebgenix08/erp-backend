@@ -71,7 +71,24 @@ export interface StudentProfileUpdatedEventData {
   studentId: string;
   studentName: string;
   updatedAt: string;
+  admissionNumber?: string;
+  registrationNumber?: string;
+  dateOfBirth?: string | null;
+  gender?: "MALE" | "FEMALE" | "OTHER" | null;
+  phone?: string;
+  email?: string | null;
+  address?: string | null;
+  guardian?: {
+    name: string | null;
+    phone: string | null;
+    relation: string | null;
+  };
 }
+
+export type StudentIdentitySnapshot = Pick<
+  StudentProfileUpdatedEventData,
+  "studentId" | "studentName"
+> & { registrationNumber?: string };
 
 export type StudentProfileUpdatedEvent = DomainEvent<
   "academics.student.profile-updated.v1",

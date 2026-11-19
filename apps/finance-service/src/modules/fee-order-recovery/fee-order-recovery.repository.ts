@@ -35,7 +35,12 @@ export interface FeeOrderRecoveryRepository {
   ): Promise<FeeOrderRecoveryRecord>;
   getById(tenantId: string, id: string): Promise<FeeOrderRecoveryRecord | null>;
   list(tenantId: string, filter?: FeeOrderRecoveryFilter): Promise<FeeOrderRecoveryRecord[]>;
-  updateStudentName(tenantId: string, studentId: string, studentName: string): Promise<number>;
+  updateStudentIdentity(
+    tenantId: string,
+    studentId: string,
+    studentName: string,
+    registrationNumber?: string,
+  ): Promise<number>;
   resolve(
     tenantId: string,
     id: string,
@@ -122,17 +127,31 @@ abstract class BaseRepository implements FeeOrderRecoveryRepository {
     await this.replace(document);
     return clone(document.record);
   }
-  async updateStudentName(tenantId: string, studentId: string, studentName: string) {
+  async updateStudentIdentity(
+    tenantId: string,
+    studentId: string,
+    studentName: string,
+    registrationNumber?: string,
+  ) {
     const owner = tenant(tenantId);
     const documents = await this.documents(owner);
     let updated = 0;
     for (const document of documents) {
-      if (document.record.studentId !== studentId || document.record.studentName === studentName)
+      if (
+        document.record.studentId !== studentId ||
+        (document.record.studentName === studentName &&
+          (!registrationNumber || document.record.registrationNumber === registrationNumber))
+      )
         continue;
       document.record = {
         ...document.record,
         studentName,
-        payload: { ...document.record.payload, studentName },
+        ...(registrationNumber ? { registrationNumber } : {}),
+        payload: {
+          ...document.record.payload,
+          studentName,
+          ...(registrationNumber ? { registrationNumber } : {}),
+        },
       };
       await this.replace(document);
       updated += 1;

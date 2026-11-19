@@ -914,7 +914,7 @@ export class LambdaServicesStack extends Stack {
       "StudentProfileUpdatedFunction",
       {
         functionName: `finance-student-profile-updated-${props.config.environment}`,
-        description: "Synchronizes student display-name snapshots in finance records",
+        description: "Synchronizes student identity snapshots in finance records",
         runtime: lambda.Runtime.NODEJS_24_X,
         entry: path.resolve(
           process.cwd(),
