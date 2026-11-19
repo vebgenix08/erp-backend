@@ -1,5 +1,6 @@
 import type { StudentEnrolledEvent, StudentEnrollmentChangedEvent } from "@school-erp/events";
 import { generateFeeOrderFromEnrollment } from "../modules/fee-orders/fee-orders.service";
+import { synchronizeStudentIdentity } from "../modules/student-profile-sync/student-profile-sync.service";
 import { hydrateFinanceRuntimeConfig } from "./runtime-config";
 import {
   recordFeeOrderFailure,
@@ -22,6 +23,7 @@ export async function handler(event: EventBridgeEnvelope): Promise<void> {
     throw new Error("unsupported academics event");
   try {
     await generateFeeOrderFromEnrollment(domainEvent.data, domainEvent.tenantId);
+    await synchronizeStudentIdentity(domainEvent.tenantId, domainEvent.data);
     await resolveFeeOrderRecoveryForEvent(
       domainEvent.tenantId,
       domainEvent.id,

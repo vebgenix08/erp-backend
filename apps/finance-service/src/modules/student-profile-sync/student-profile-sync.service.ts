@@ -6,6 +6,7 @@ import type { FeeOrderRepository } from "../fee-orders/fee-orders.repository";
 import type { PaymentRepository } from "../payments/payments.repository";
 import type { RazorpayGatewayRepository } from "../razorpay-gateway/razorpay-gateway.repository";
 import type { FeeOrderRecoveryRepository } from "../fee-order-recovery/fee-order-recovery.repository";
+import type { StudentIdentitySnapshot } from "@school-erp/events";
 
 export interface StudentProfileSyncDependencies {
   feeOrders?: Promise<FeeOrderRepository> | FeeOrderRepository;
@@ -15,10 +16,9 @@ export interface StudentProfileSyncDependencies {
 }
 
 /** Refresh copied student names in Finance without modifying payment or receipt facts. */
-export async function synchronizeStudentName(
+export async function synchronizeStudentIdentity(
   tenantId: string,
-  studentId: string,
-  studentName: string,
+  profile: StudentIdentitySnapshot,
   deps: StudentProfileSyncDependencies = {},
 ) {
   const [orders, payments, razorpay, recoveries] = await Promise.all([
@@ -28,10 +28,20 @@ export async function synchronizeStudentName(
     deps.recoveries ?? feeOrderRecoveryRepository(),
   ]);
   const [feeOrders, financePayments, gatewayRecords, recoveryRecords] = await Promise.all([
-    orders.updateStudentName(tenantId, studentId, studentName),
-    payments.updateStudentName(tenantId, studentId, studentName),
-    razorpay.updateStudentName(tenantId, studentId, studentName),
-    recoveries.updateStudentName(tenantId, studentId, studentName),
+    orders.updateStudentIdentity(
+      tenantId,
+      profile.studentId,
+      profile.studentName,
+      profile.registrationNumber,
+    ),
+    payments.updateStudentName(tenantId, profile.studentId, profile.studentName),
+    razorpay.updateStudentName(tenantId, profile.studentId, profile.studentName),
+    recoveries.updateStudentIdentity(
+      tenantId,
+      profile.studentId,
+      profile.studentName,
+      profile.registrationNumber,
+    ),
   ]);
   return { feeOrders, financePayments, gatewayRecords, recoveryRecords };
 }

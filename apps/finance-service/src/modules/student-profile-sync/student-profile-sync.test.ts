@@ -4,13 +4,14 @@ import { InMemoryFeeOrderRepository } from "../fee-orders/fee-orders.repository"
 import { InMemoryPaymentRepository } from "../payments/payments.repository";
 import { InMemoryRazorpayGatewayRepository } from "../razorpay-gateway/razorpay-gateway.repository";
 import { InMemoryFeeOrderRecoveryRepository } from "../fee-order-recovery/fee-order-recovery.repository";
-import { synchronizeStudentName } from "./student-profile-sync.service";
+import { synchronizeStudentIdentity } from "./student-profile-sync.service";
 
-test("updates finance name snapshots idempotently without changing money or receipt facts", async () => {
+test("updates finance identity snapshots idempotently without changing money or receipt facts", async () => {
   const tenantId = "tenant_sync";
   const studentId = "student_sync";
   const oldName = "Tanvitha";
   const updatedName = "Anvitha";
+  const updatedRegistrationNumber = "REG/26-27/002";
   const at = new Date("2026-11-19T10:00:00.000Z");
   const feeOrders = new InMemoryFeeOrderRepository();
   const order = await feeOrders.create(tenantId, {
@@ -120,8 +121,14 @@ test("updates finance name snapshots idempotently without changing money or rece
   );
 
   const deps = { feeOrders, payments, razorpay, recoveries };
-  const result = await synchronizeStudentName(tenantId, studentId, updatedName, deps);
-  const replay = await synchronizeStudentName(tenantId, studentId, updatedName, deps);
+  const profile = {
+    studentId,
+    studentName: updatedName,
+    registrationNumber: updatedRegistrationNumber,
+    updatedAt: at.toISOString(),
+  };
+  const result = await synchronizeStudentIdentity(tenantId, profile, deps);
+  const replay = await synchronizeStudentIdentity(tenantId, profile, deps);
 
   assert.deepEqual(result, {
     feeOrders: 1,
@@ -135,7 +142,9 @@ test("updates finance name snapshots idempotently without changing money or rece
     gatewayRecords: 0,
     recoveryRecords: 0,
   });
-  assert.equal((await feeOrders.getById(tenantId, order.id))?.studentName, updatedName);
+  const updatedOrder = await feeOrders.getById(tenantId, order.id);
+  assert.equal(updatedOrder?.studentName, updatedName);
+  assert.equal(updatedOrder?.registrationNumber, updatedRegistrationNumber);
   const savedPayment = await payments.getById(tenantId, payment.id);
   assert.equal(savedPayment?.studentName, updatedName);
   assert.equal(savedPayment?.receiptNumber, payment.receiptNumber);
@@ -147,5 +156,6 @@ test("updates finance name snapshots idempotently without changing money or rece
   assert.equal((await razorpay.listAttempts(tenantId, 10))[0]?.studentName, updatedName);
   const recovery = await recoveries.getById(tenantId, (await recoveries.list(tenantId))[0]!.id);
   assert.equal(recovery?.studentName, updatedName);
+  assert.equal(recovery?.registrationNumber, updatedRegistrationNumber);
   assert.equal(recovery?.payload.studentName, updatedName);
 });

@@ -1,5 +1,6 @@
 import { feeOrderRepository } from "../modules/fee-orders/fee-orders.repository";
 import { generateFeeOrderFromEnrollment } from "../modules/fee-orders/fee-orders.service";
+import { synchronizeStudentIdentity } from "../modules/student-profile-sync/student-profile-sync.service";
 import { hydrateFinanceRuntimeConfig } from "./runtime-config";
 
 interface Location {
@@ -107,6 +108,11 @@ export async function handler(event: Event) {
       },
       event.tenantId,
     );
+    await synchronizeStudentIdentity(event.tenantId, {
+      studentId: event.studentId,
+      studentName: event.studentName,
+      registrationNumber: event.registrationNumber,
+    });
     const source = orders.find(
       (item) => item.campusId === event.source.campusId && item.sourceType === "ANNUAL",
     );

@@ -37,7 +37,12 @@ export interface FeeOrderRepository {
   ): Promise<FeeOrderRecord | null>;
   list(tenantId: string, filter?: FeeOrderFilter): Promise<FeeOrderRecord[]>;
   listPage(tenantId: string, filter?: FeeOrderFilter): Promise<FeeOrderPage>;
-  updateStudentName(tenantId: string, studentId: string, studentName: string): Promise<number>;
+  updateStudentIdentity(
+    tenantId: string,
+    studentId: string,
+    studentName: string,
+    registrationNumber?: string,
+  ): Promise<number>;
   replace(tenantId: string, record: FeeOrderRecord): Promise<FeeOrderRecord | null>;
 }
 
@@ -170,17 +175,27 @@ export class InMemoryFeeOrderRepository implements FeeOrderRepository {
       offset,
     };
   }
-  async updateStudentName(tenantId: string, studentId: string, studentName: string) {
+  async updateStudentIdentity(
+    tenantId: string,
+    studentId: string,
+    studentName: string,
+    registrationNumber?: string,
+  ) {
     const owner = tenant(tenantId);
     let updated = 0;
     for (const [id, record] of this.records) {
       if (
         record.tenantId !== owner ||
         record.studentId !== studentId ||
-        record.studentName === studentName
+        (record.studentName === studentName &&
+          (!registrationNumber || record.registrationNumber === registrationNumber))
       )
         continue;
-      this.records.set(id, { ...record, studentName });
+      this.records.set(id, {
+        ...record,
+        studentName,
+        ...(registrationNumber ? { registrationNumber } : {}),
+      });
       updated += 1;
     }
     return updated;
@@ -340,16 +355,30 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     ]);
     return { items: documents.map((item) => clone(item.record)), total, limit, offset };
   }
-  async updateStudentName(tenantId: string, studentId: string, studentName: string) {
+  async updateStudentIdentity(
+    tenantId: string,
+    studentId: string,
+    studentName: string,
+    registrationNumber?: string,
+  ) {
     const owner = tenant(tenantId);
     const documents = await this.orders.findMany({
       tenantId: owner,
       "record.studentId": studentId,
-      "record.studentName": { $ne: studentName },
+      $or: [
+        { "record.studentName": { $ne: studentName } },
+        ...(registrationNumber
+          ? [{ "record.registrationNumber": { $ne: registrationNumber } }]
+          : []),
+      ],
     });
     let updated = 0;
     for (const document of documents) {
-      const record = { ...document.record, studentName };
+      const record = {
+        ...document.record,
+        studentName,
+        ...(registrationNumber ? { registrationNumber } : {}),
+      };
       if (
         await this.orders.replaceOne(
           { tenantId: owner, _id: document._id, "record.studentName": document.record.studentName },
