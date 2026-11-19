@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { RequestContext } from "@school-erp/api";
 import { createCampusSetup } from "../campus-setup.service";
-import { InMemoryCampusSetupRepository } from "../campus-setup.repository";
+import {
+  ensureCampusSequence,
+  InMemoryCampusSetupRepository,
+} from "../campus-setup.repository";
 
 const context: RequestContext = {
   requestId: "request_setup",
@@ -19,6 +22,30 @@ const context: RequestContext = {
     user: { id: "admin", permissions: ["settings.campuses.create"], source: "request" },
   },
 };
+test("campus sequence initialization tolerates concurrent first creation", async () => {
+  const records = new Map<string, { _id: string; tenantId: string; value: number }>();
+  const sequences = {
+    async findOne(filter: { _id: string }) {
+      await Promise.resolve();
+      return records.get(filter._id) ?? null;
+    },
+    async insertOne(record: { _id: string; tenantId: string; value: number }) {
+      if (records.has(record._id)) throw Object.assign(new Error("duplicate key"), { code: 11000 });
+      records.set(record._id, record);
+      return record;
+    },
+  } as unknown as Parameters<typeof ensureCampusSequence>[0];
+
+  await Promise.all([
+    ensureCampusSequence(sequences, "tenant_one"),
+    ensureCampusSequence(sequences, "tenant_one"),
+  ]);
+
+  assert.equal(records.size, 1);
+  assert.equal(records.get("campus:tenant_one")?.tenantId, "tenant_one");
+  assert.equal(records.get("campus:tenant_one")?.value, 0);
+});
+
 test("campus setup atomically creates a campus and all selected academic units", async () => {
   const repository = new InMemoryCampusSetupRepository();
   const result = await createCampusSetup(

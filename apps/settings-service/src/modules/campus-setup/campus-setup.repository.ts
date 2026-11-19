@@ -99,6 +99,27 @@ interface SequenceDocument {
   tenantId: string;
   value: number;
 }
+type SequenceCollection = Pick<TenantMongoCollection<SequenceDocument>, "findOne" | "insertOne">;
+
+export async function ensureCampusSequence(sequences: SequenceCollection, tenantId: string) {
+  const id = `campus:${tenantId}`;
+  if (await sequences.findOne({ tenantId, _id: id })) return;
+  try {
+    await sequences.insertOne({ _id: id, tenantId, value: 0 });
+  } catch (error) {
+    // Concurrent first-time campus creation can race on the sequence _id.
+    // The winner inserted the shared counter; this request can safely use it.
+    if (
+      typeof error !== "object" ||
+      error === null ||
+      !("code" in error) ||
+      error.code !== 11000
+    ) {
+      throw error;
+    }
+  }
+}
+
 class MongoCampusSetupRepository implements CampusSetupRepository {
   constructor(
     private readonly campuses: TenantMongoCollection<CampusDocument>,
@@ -108,6 +129,7 @@ class MongoCampusSetupRepository implements CampusSetupRepository {
   ) {}
   async create(tenantId: string, input: CampusSetupCreateInput) {
     const tenant = normalizeTenant(tenantId);
+    await ensureCampusSequence(this.sequences, tenant);
     return withTransaction(
       async (session) => this.createInTransaction(tenant, input, session ?? undefined),
       { env: this.env, context: { tenantId: tenant } },
@@ -125,14 +147,14 @@ class MongoCampusSetupRepository implements CampusSetupRepository {
       throw new ConflictError("campus name must be unique within the tenant");
     const sequence = await this.sequences.findOneAndUpdate(
       { tenantId, _id: `campus:${tenantId}` },
-      { $inc: { value: 1 }, $setOnInsert: { tenantId } },
+      { $inc: { value: 1 } },
       {
-        upsert: true,
         returnDocument: "after",
         includeResultMetadata: false,
         ...options,
       },
     );
+    if (!sequence) throw new Error("Campus sequence could not be allocated");
     const timestamp = new Date();
     const campusId = `campus_${crypto.randomUUID()}`;
     const campus: CampusRecord = {
