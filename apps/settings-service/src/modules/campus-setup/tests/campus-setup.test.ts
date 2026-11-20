@@ -54,6 +54,45 @@ test("campus sequence initialization is atomic and reconciles existing campus co
   assert.equal(records.get("campus:tenant_one")?.value, 6);
 });
 
+test("campus sequence initialization retries a duplicate-key upsert race", async () => {
+  const records = new Map<string, { _id: string; tenantId: string; value: number }>();
+  let upsertAttempts = 0;
+  const sequences = {
+    async findOneAndUpdate(
+      filter: { _id: string; tenantId: string },
+      update: { $max?: { value: number }; $setOnInsert?: { tenantId: string } },
+      options?: { upsert?: boolean },
+    ) {
+      if (options?.upsert) {
+        upsertAttempts += 1;
+        if (upsertAttempts === 2) {
+          const duplicate = new Error("duplicate key") as Error & { code: number };
+          duplicate.code = 11000;
+          throw duplicate;
+        }
+      }
+      let record = records.get(filter._id);
+      if (!record && options?.upsert) {
+        record = {
+          _id: filter._id,
+          tenantId: update.$setOnInsert?.tenantId ?? filter.tenantId,
+          value: 0,
+        };
+        records.set(filter._id, record);
+      }
+      if (record && update.$max) record.value = Math.max(record.value, update.$max.value);
+      return record ?? null;
+    },
+  } as unknown as Parameters<typeof ensureCampusSequence>[0];
+
+  await Promise.all([
+    ensureCampusSequence(sequences, "tenant_one", 4),
+    ensureCampusSequence(sequences, "tenant_one", 4),
+  ]);
+
+  assert.equal(records.get("campus:tenant_one")?.value, 4);
+});
+
 test("campus sequence floor follows the largest existing campus code", () => {
   assert.equal(campusSequenceFloor(["CAMP-003", "CAMP-001", "CAMP-004", "CAMP-002"]), 4);
   assert.equal(campusSequenceFloor(["legacy", "CAMP-9", "CAMP-010"]), 10);

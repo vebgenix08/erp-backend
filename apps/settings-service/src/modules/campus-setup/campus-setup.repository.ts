@@ -107,11 +107,30 @@ export async function ensureCampusSequence(
   minimumValue = 0,
 ) {
   const id = `campus:${tenantId}`;
-  await sequences.findOneAndUpdate(
-    { tenantId, _id: id },
-    { $max: { value: minimumValue }, $setOnInsert: { tenantId } },
-    { upsert: true, returnDocument: "after" },
-  );
+  try {
+    await sequences.findOneAndUpdate(
+      { tenantId, _id: id },
+      { $max: { value: minimumValue }, $setOnInsert: { tenantId } },
+      { upsert: true, returnDocument: "after" },
+    );
+  } catch (error) {
+    // Two first-time campus requests can race: both observe no sequence row,
+    // then the losing upsert collides with the winner on the collection _id.
+    // Retry as an update so MongoDB applies the floor to the row that won.
+    if (
+      !error ||
+      typeof error !== "object" ||
+      (error as { code?: unknown }).code !== 11000
+    ) {
+      throw error;
+    }
+    const existing = await sequences.findOneAndUpdate(
+      { tenantId, _id: id },
+      { $max: { value: minimumValue } },
+      { returnDocument: "after" },
+    );
+    if (!existing) throw error;
+  }
 }
 
 export function campusSequenceFloor(codes: readonly string[]) {
