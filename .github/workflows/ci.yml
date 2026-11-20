@@ -19,6 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # The push formatter diffs against github.event.before, so retain that commit after branch updates.
           fetch-depth: 0
       - uses: pnpm/action-setup@v6
         with:
