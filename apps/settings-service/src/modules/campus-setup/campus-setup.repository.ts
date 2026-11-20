@@ -6,7 +6,7 @@ import {
   type TenantMongoCollection,
   withTransaction,
 } from "@school-erp/mongodb";
-import type { ClientSession } from "mongodb";
+import type { ClientSession, Collection } from "mongodb";
 import type { CampusAcademicUnitRecord } from "../campus-academic-units/campus-academic-units.model";
 import type { CampusRecord } from "../campuses/campuses.model";
 import type { CampusSetupCreateInput, CampusSetupRecord } from "./campus-setup.model";
@@ -100,11 +100,13 @@ interface SequenceDocument {
   value: number;
 }
 type SequenceCollection = Pick<TenantMongoCollection<SequenceDocument>, "findOneAndUpdate">;
+type SequenceRecovery = Pick<Collection<SequenceDocument>, "findOneAndUpdate">;
 
 export async function ensureCampusSequence(
   sequences: SequenceCollection,
   tenantId: string,
   minimumValue = 0,
+  recovery?: SequenceRecovery,
 ) {
   const id = `campus:${tenantId}`;
   try {
@@ -120,11 +122,20 @@ export async function ensureCampusSequence(
     if (!error || typeof error !== "object" || (error as { code?: unknown }).code !== 11000) {
       throw error;
     }
-    const existing = await sequences.findOneAndUpdate(
-      { tenantId, _id: id },
-      { $max: { value: minimumValue } },
-      { returnDocument: "after" },
-    );
+    // The colliding document can be a legacy sequence row with a missing or
+    // stale tenantId. The sequence _id embeds the tenant ID, so repair through
+    // that exact key, then normal tenant-scoped allocation can continue.
+    const existing = recovery
+      ? await recovery.findOneAndUpdate(
+          { _id: id },
+          { $max: { value: minimumValue }, $set: { tenantId } },
+          { returnDocument: "after" },
+        )
+      : await sequences.findOneAndUpdate(
+          { tenantId, _id: id },
+          { $max: { value: minimumValue } },
+          { returnDocument: "after" },
+        );
     if (!existing) throw error;
   }
 }
@@ -141,6 +152,7 @@ class MongoCampusSetupRepository implements CampusSetupRepository {
     private readonly campuses: TenantMongoCollection<CampusDocument>,
     private readonly units: TenantMongoCollection<UnitDocument>,
     private readonly sequences: TenantMongoCollection<SequenceDocument>,
+    private readonly sequenceRecovery: Collection<SequenceDocument>,
     private readonly env: MongoEnvLike,
   ) {}
   async create(tenantId: string, input: CampusSetupCreateInput) {
@@ -149,7 +161,7 @@ class MongoCampusSetupRepository implements CampusSetupRepository {
       .find({ tenantId: tenant }, { projection: { code: 1 } })
       .toArray();
     const highestExistingCode = campusSequenceFloor(existingCampuses.map((campus) => campus.code));
-    await ensureCampusSequence(this.sequences, tenant, highestExistingCode);
+    await ensureCampusSequence(this.sequences, tenant, highestExistingCode, this.sequenceRecovery);
     return withTransaction(
       async (session) => this.createInTransaction(tenant, input, session ?? undefined),
       { env: this.env, context: { tenantId: tenant } },
@@ -244,10 +256,12 @@ export async function createCampusSetupRepository(
     },
   );
   await units.createIndex({ tenantId: 1, unitKey: 1 }, { unique: true });
+  const sequenceCollection = db.collection<SequenceDocument>("settings_sequences");
   return new MongoCampusSetupRepository(
     createTenantMongoCollection(campuses),
     createTenantMongoCollection(units),
-    createTenantMongoCollection(db.collection<SequenceDocument>("settings_sequences")),
+    createTenantMongoCollection(sequenceCollection),
+    sequenceCollection,
     env,
   );
 }

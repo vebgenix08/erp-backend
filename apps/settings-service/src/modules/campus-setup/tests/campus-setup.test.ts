@@ -93,6 +93,36 @@ test("campus sequence initialization retries a duplicate-key upsert race", async
   assert.equal(records.get("campus:tenant_one")?.value, 4);
 });
 
+test("campus sequence initialization repairs a colliding legacy row by tenant-specific ID", async () => {
+  const records = new Map([
+    ["campus:tenant_one", { _id: "campus:tenant_one", tenantId: "", value: 3 }],
+  ]);
+  const duplicate = Object.assign(new Error("duplicate key"), { code: 11000 });
+  const sequences = {
+    async findOneAndUpdate() {
+      throw duplicate;
+    },
+  } as unknown as Parameters<typeof ensureCampusSequence>[0];
+  const recovery = {
+    async findOneAndUpdate(
+      filter: { _id: string },
+      update: { $max: { value: number }; $set: { tenantId: string } },
+    ) {
+      const record = records.get(filter._id);
+      if (!record) return null;
+      record.value = Math.max(record.value, update.$max.value);
+      record.tenantId = update.$set.tenantId;
+      return record;
+    },
+  } as unknown as NonNullable<Parameters<typeof ensureCampusSequence>[3]>;
+
+  await ensureCampusSequence(sequences, "tenant_one", 4, recovery);
+
+  assert.equal(records.get("campus:tenant_one")?._id, "campus:tenant_one");
+  assert.equal(records.get("campus:tenant_one")?.tenantId, "tenant_one");
+  assert.equal(records.get("campus:tenant_one")?.value, 4);
+});
+
 test("campus sequence floor follows the largest existing campus code", () => {
   assert.equal(campusSequenceFloor(["CAMP-003", "CAMP-001", "CAMP-004", "CAMP-002"]), 4);
   assert.equal(campusSequenceFloor(["legacy", "CAMP-9", "CAMP-010"]), 10);
