@@ -99,20 +99,26 @@ interface SequenceDocument {
   tenantId: string;
   value: number;
 }
-type SequenceCollection = Pick<TenantMongoCollection<SequenceDocument>, "findOne" | "insertOne">;
+type SequenceCollection = Pick<TenantMongoCollection<SequenceDocument>, "findOneAndUpdate">;
 
-export async function ensureCampusSequence(sequences: SequenceCollection, tenantId: string) {
+export async function ensureCampusSequence(
+  sequences: SequenceCollection,
+  tenantId: string,
+  minimumValue = 0,
+) {
   const id = `campus:${tenantId}`;
-  if (await sequences.findOne({ tenantId, _id: id })) return;
-  try {
-    await sequences.insertOne({ _id: id, tenantId, value: 0 });
-  } catch (error) {
-    // Concurrent first-time campus creation can race on the sequence _id.
-    // The winner inserted the shared counter; this request can safely use it.
-    if (typeof error !== "object" || error === null || !("code" in error) || error.code !== 11000) {
-      throw error;
-    }
-  }
+  await sequences.findOneAndUpdate(
+    { tenantId, _id: id },
+    { $max: { value: minimumValue }, $setOnInsert: { tenantId } },
+    { upsert: true, returnDocument: "after" },
+  );
+}
+
+export function campusSequenceFloor(codes: readonly string[]) {
+  return codes.reduce((highest, code) => {
+    const match = /^CAMP-(\d+)$/i.exec(code);
+    return match ? Math.max(highest, Number(match[1])) : highest;
+  }, 0);
 }
 
 class MongoCampusSetupRepository implements CampusSetupRepository {
@@ -124,7 +130,11 @@ class MongoCampusSetupRepository implements CampusSetupRepository {
   ) {}
   async create(tenantId: string, input: CampusSetupCreateInput) {
     const tenant = normalizeTenant(tenantId);
-    await ensureCampusSequence(this.sequences, tenant);
+    const existingCampuses = await this.campuses
+      .find({ tenantId: tenant }, { projection: { code: 1 } })
+      .toArray();
+    const highestExistingCode = campusSequenceFloor(existingCampuses.map((campus) => campus.code));
+    await ensureCampusSequence(this.sequences, tenant, highestExistingCode);
     return withTransaction(
       async (session) => this.createInTransaction(tenant, input, session ?? undefined),
       { env: this.env, context: { tenantId: tenant } },

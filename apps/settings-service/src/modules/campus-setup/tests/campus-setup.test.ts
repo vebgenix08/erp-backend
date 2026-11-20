@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { RequestContext } from "@school-erp/api";
 import { createCampusSetup } from "../campus-setup.service";
-import { ensureCampusSequence, InMemoryCampusSetupRepository } from "../campus-setup.repository";
+import {
+  campusSequenceFloor,
+  ensureCampusSequence,
+  InMemoryCampusSetupRepository,
+} from "../campus-setup.repository";
 
 const context: RequestContext = {
   requestId: "request_setup",
@@ -19,28 +23,40 @@ const context: RequestContext = {
     user: { id: "admin", permissions: ["settings.campuses.create"], source: "request" },
   },
 };
-test("campus sequence initialization tolerates concurrent first creation", async () => {
+test("campus sequence initialization is atomic and reconciles existing campus codes", async () => {
   const records = new Map<string, { _id: string; tenantId: string; value: number }>();
   const sequences = {
-    async findOne(filter: { _id: string }) {
+    async findOneAndUpdate(
+      filter: { _id: string; tenantId: string },
+      update: { $max: { value: number }; $setOnInsert: { tenantId: string } },
+    ) {
       await Promise.resolve();
-      return records.get(filter._id) ?? null;
-    },
-    async insertOne(record: { _id: string; tenantId: string; value: number }) {
-      if (records.has(record._id)) throw Object.assign(new Error("duplicate key"), { code: 11000 });
-      records.set(record._id, record);
+      const record = records.get(filter._id) ?? {
+        _id: filter._id,
+        tenantId: update.$setOnInsert.tenantId,
+        value: 0,
+      };
+      record.value = Math.max(record.value, update.$max.value);
+      records.set(filter._id, record);
       return record;
     },
   } as unknown as Parameters<typeof ensureCampusSequence>[0];
 
   await Promise.all([
-    ensureCampusSequence(sequences, "tenant_one"),
-    ensureCampusSequence(sequences, "tenant_one"),
+    ensureCampusSequence(sequences, "tenant_one", 4),
+    ensureCampusSequence(sequences, "tenant_one", 4),
   ]);
 
   assert.equal(records.size, 1);
   assert.equal(records.get("campus:tenant_one")?.tenantId, "tenant_one");
-  assert.equal(records.get("campus:tenant_one")?.value, 0);
+  assert.equal(records.get("campus:tenant_one")?.value, 4);
+  await ensureCampusSequence(sequences, "tenant_one", 6);
+  assert.equal(records.get("campus:tenant_one")?.value, 6);
+});
+
+test("campus sequence floor follows the largest existing campus code", () => {
+  assert.equal(campusSequenceFloor(["CAMP-003", "CAMP-001", "CAMP-004", "CAMP-002"]), 4);
+  assert.equal(campusSequenceFloor(["legacy", "CAMP-9", "CAMP-010"]), 10);
 });
 
 test("campus setup atomically creates a campus and all selected academic units", async () => {
