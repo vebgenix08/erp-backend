@@ -117,11 +117,7 @@ export async function ensureCampusSequence(
     // Two first-time campus requests can race: both observe no sequence row,
     // then the losing upsert collides with the winner on the collection _id.
     // Retry as an update so MongoDB applies the floor to the row that won.
-    if (
-      !error ||
-      typeof error !== "object" ||
-      (error as { code?: unknown }).code !== 11000
-    ) {
+    if (!error || typeof error !== "object" || (error as { code?: unknown }).code !== 11000) {
       throw error;
     }
     const existing = await sequences.findOneAndUpdate(
