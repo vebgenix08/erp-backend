@@ -27,13 +27,13 @@ test("campus sequence initialization is atomic and reconciles existing campus co
   const records = new Map<string, { _id: string; tenantId: string; value: number }>();
   const sequences = {
     async findOneAndUpdate(
-      filter: { _id: string; tenantId: string },
-      update: { $max: { value: number }; $setOnInsert: { tenantId: string } },
+      filter: { _id: string },
+      update: { $max: { value: number }; $set: { tenantId: string } },
     ) {
       await Promise.resolve();
       const record = records.get(filter._id) ?? {
         _id: filter._id,
-        tenantId: update.$setOnInsert.tenantId,
+        tenantId: update.$set.tenantId,
         value: 0,
       };
       record.value = Math.max(record.value, update.$max.value);
@@ -59,8 +59,8 @@ test("campus sequence initialization retries a duplicate-key upsert race", async
   let upsertAttempts = 0;
   const sequences = {
     async findOneAndUpdate(
-      filter: { _id: string; tenantId: string },
-      update: { $max?: { value: number }; $setOnInsert?: { tenantId: string } },
+      filter: { _id: string },
+      update: { $max?: { value: number }; $set?: { tenantId: string } },
       options?: { upsert?: boolean },
     ) {
       if (options?.upsert) {
@@ -75,7 +75,7 @@ test("campus sequence initialization retries a duplicate-key upsert race", async
       if (!record && options?.upsert) {
         record = {
           _id: filter._id,
-          tenantId: update.$setOnInsert?.tenantId ?? filter.tenantId,
+          tenantId: update.$set?.tenantId ?? "tenant_one",
           value: 0,
         };
         records.set(filter._id, record);
@@ -97,13 +97,7 @@ test("campus sequence initialization repairs a colliding legacy row by tenant-sp
   const records = new Map([
     ["campus:tenant_one", { _id: "campus:tenant_one", tenantId: "", value: 3 }],
   ]);
-  const duplicate = Object.assign(new Error("duplicate key"), { code: 11000 });
   const sequences = {
-    async findOneAndUpdate() {
-      throw duplicate;
-    },
-  } as unknown as Parameters<typeof ensureCampusSequence>[0];
-  const recovery = {
     async findOneAndUpdate(
       filter: { _id: string },
       update: { $max: { value: number }; $set: { tenantId: string } },
@@ -114,9 +108,8 @@ test("campus sequence initialization repairs a colliding legacy row by tenant-sp
       record.tenantId = update.$set.tenantId;
       return record;
     },
-  } as unknown as NonNullable<Parameters<typeof ensureCampusSequence>[3]>;
-
-  await ensureCampusSequence(sequences, "tenant_one", 4, recovery);
+  } as unknown as Parameters<typeof ensureCampusSequence>[0];
+  await ensureCampusSequence(sequences, "tenant_one", 4);
 
   assert.equal(records.get("campus:tenant_one")?._id, "campus:tenant_one");
   assert.equal(records.get("campus:tenant_one")?.tenantId, "tenant_one");
