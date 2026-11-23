@@ -1,6 +1,6 @@
 export interface ExaminationLogisticsHistoryEntry {
   version: number;
-  action: "ROOMS_ASSIGNED" | "SEATING_GENERATED";
+  action: "ROOMS_ASSIGNED" | "STAFF_ASSIGNED" | "LOGISTICS_UPDATED" | "SEATING_GENERATED";
   actorId: string;
   occurredAt: string;
   reason?: string;
@@ -13,6 +13,8 @@ export interface ExaminationLogisticsRecord {
   paperId: string;
   campusId: string;
   roomIds: string[];
+  invigilatorEmployeeIds: string[];
+  evaluatorEmployeeIds: string[];
   reservationSlots: string[];
   version: number;
   candidateCount: number;
@@ -57,6 +59,22 @@ export interface ExaminationSeatPage {
   totalPages: number;
 }
 
+export interface ExaminationStaffOption {
+  id: string;
+  fullName: string;
+  employeeCode: string;
+  staffCategory: "TEACHING" | "NON_TEACHING";
+  staffType: string;
+}
+
+export interface ExaminationStaffPage {
+  items: ExaminationStaffOption[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
 export interface ExaminationLogisticsWorkspace {
   eventId: string;
   paperId: string;
@@ -68,6 +86,8 @@ export interface ExaminationLogisticsWorkspace {
     capacity: number;
     roomType: string;
   }>;
+  availableStaff: ExaminationStaffPage;
+  availableEvaluators: ExaminationStaffPage;
   activeCandidateCount: number;
   seatingCurrent: boolean;
   seats: ExaminationSeatPage;

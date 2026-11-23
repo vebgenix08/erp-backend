@@ -7,6 +7,7 @@ import {
   type PlanningCollection,
   type PlanningStore,
 } from "../../planning-store/planning-store.repository";
+import type { PlanningReferenceReader } from "../../planning-store/planning-reference.repository";
 import { PlanningExaminationRepository } from "../examinations.repository";
 import type { ExaminationEventRecord } from "../examinations.model";
 import {
@@ -20,6 +21,44 @@ const campusId = "campus-exam-logistics";
 const eventId = "event-final-exam";
 const paperId = "paper-mathematics";
 const now = () => new Date("2026-11-23T10:00:00.000Z");
+const employees = [
+  {
+    id: "teacher-ada",
+    fullName: "Ada Raman",
+    employeeCode: "EMP-00421",
+    staffCategory: "TEACHING",
+    staffType: "LECTURER",
+    campusIds: [campusId],
+    status: "ACTIVE",
+  },
+  {
+    id: "teacher-bharat",
+    fullName: "Bharat Iyer",
+    employeeCode: "EMP-00422",
+    staffCategory: "TEACHING",
+    staffType: "TEACHER",
+    campusIds: [campusId],
+    status: "ACTIVE",
+  },
+  {
+    id: "campus-coordinator",
+    fullName: "Charu Desai",
+    employeeCode: "EMP-00423",
+    staffCategory: "NON_TEACHING",
+    staffType: "ADMIN_STAFF",
+    campusIds: [campusId],
+    status: "ACTIVE",
+  },
+  {
+    id: "teacher-elsewhere",
+    fullName: "Dev Shah",
+    employeeCode: "EMP-00424",
+    staffCategory: "TEACHING",
+    staffType: "TEACHER",
+    campusIds: ["campus-other"],
+    status: "ACTIVE",
+  },
+];
 
 function context(role = "TENANT_ADMIN", permissions: string[] = []): RequestContext {
   return {
@@ -157,7 +196,54 @@ async function fixture() {
       capacity,
       status: "ACTIVE",
     });
-  return { store, events, exam };
+  await store.insert("rooms", tenantId, {
+    _id: "room-c",
+    id: "room-c",
+    tenantId,
+    campusId,
+    code: "R-C",
+    name: "Examination Room R-C",
+    roomType: "EXAMINATION_HALL",
+    capacity: 4,
+    status: "ACTIVE",
+  });
+  const references = {
+    async getEmployees(_tenant: string, ids: string[]) {
+      return employees.filter((employee) => ids.includes(employee.id)) as never;
+    },
+    async getEmployee(_tenant: string, id: string) {
+      const employee = employees.find((item) => item.id === id);
+      if (!employee) throw new Error("employee was not found");
+      return employee as never;
+    },
+    async listActiveCampusEmployees(
+      _tenant: string,
+      selectedCampus: string,
+      input: {
+        page: number;
+        pageSize: number;
+        search?: string;
+        staffCategory?: "TEACHING" | "NON_TEACHING";
+      },
+    ) {
+      const selected = employees.filter(
+        (employee) =>
+          employee.status === "ACTIVE" &&
+          employee.campusIds.includes(selectedCampus) &&
+          (!input.staffCategory || employee.staffCategory === input.staffCategory) &&
+          (!input.search || employee.fullName.toLowerCase().includes(input.search.toLowerCase())),
+      );
+      const start = (input.page - 1) * input.pageSize;
+      return {
+        items: selected.slice(start, start + input.pageSize) as never,
+        page: input.page,
+        pageSize: input.pageSize,
+        total: selected.length,
+        totalPages: Math.max(1, Math.ceil(selected.length / input.pageSize)),
+      };
+    },
+  } as unknown as PlanningReferenceReader;
+  return { store, events, exam, references };
 }
 
 test("lists only active campus rooms and counts the frozen candidate roster", async () => {
@@ -168,9 +254,125 @@ test("lists only active campus rooms and counts the frozen candidate roster", as
     dependencies,
   );
   assert.equal(workspace.activeCandidateCount, 3);
-  assert.equal(workspace.rooms.length, 2);
+  assert.equal(workspace.rooms.length, 3);
   assert.equal(workspace.seatingCurrent, false);
   assert.equal(workspace.seats.total, 0);
+  const staffedWorkspace = await getExaminationLogisticsWorkspace(
+    { eventId, paperId, includeStaff: true, staffPage: 1, staffPageSize: 2 },
+    context(),
+    dependencies,
+  );
+  assert.equal(staffedWorkspace.availableStaff.total, 3);
+  assert.deepEqual(
+    staffedWorkspace.availableStaff.items.map(({ fullName }) => fullName),
+    ["Ada Raman", "Bharat Iyer"],
+  );
+  assert.equal(staffedWorkspace.availableEvaluators.total, 2);
+  assert.deepEqual(
+    staffedWorkspace.availableEvaluators.items.map(({ fullName }) => fullName),
+    ["Ada Raman", "Bharat Iyer"],
+  );
+});
+
+test("assigns campus staff by duty and prevents overlapping examination duty conflicts", async () => {
+  const dependencies = await fixture();
+  const plan = await saveExaminationLogistics(
+    {
+      eventId,
+      paperId,
+      roomIds: ["room-a", "room-b"],
+      invigilatorEmployeeIds: ["campus-coordinator"],
+      evaluatorEmployeeIds: ["teacher-ada"],
+    },
+    context(),
+    dependencies,
+  );
+  assert.deepEqual(plan.invigilatorEmployeeIds, ["campus-coordinator"]);
+  assert.deepEqual(plan.evaluatorEmployeeIds, ["teacher-ada"]);
+
+  await assert.rejects(
+    saveExaminationLogistics(
+      {
+        eventId,
+        paperId,
+        roomIds: ["room-a", "room-b"],
+        expectedVersion: plan.version,
+        invigilatorEmployeeIds: [],
+        evaluatorEmployeeIds: ["campus-coordinator"],
+      },
+      context(),
+      dependencies,
+    ),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some((field) => /evaluators must be teaching staff/.test(field.message)),
+  );
+  await assert.rejects(
+    saveExaminationLogistics(
+      {
+        eventId,
+        paperId,
+        roomIds: ["room-a", "room-b"],
+        expectedVersion: plan.version,
+        invigilatorEmployeeIds: ["teacher-elsewhere"],
+        evaluatorEmployeeIds: [],
+      },
+      context(),
+      dependencies,
+    ),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some((field) => /active at this examination campus/.test(field.message)),
+  );
+
+  const secondEvent = event({
+    id: "event-language-exam",
+    name: "Language Studies Examination",
+    nameKey: "language studies examination",
+    papers: [
+      {
+        id: "paper-language",
+        subjectOfferingId: "offering-language",
+        examDate: "2026-11-24",
+        startTime: "10:30",
+        durationMinutes: 90,
+        maximumMarks: 100,
+        passingMarks: 35,
+      },
+    ],
+  });
+  const secondRosterId = `exam_roster_${secondEvent.id}`;
+  await dependencies.store.insert("examination_rosters", tenantId, {
+    _id: secondRosterId,
+    id: secondRosterId,
+    tenantId,
+    eventId: secondEvent.id,
+    campusId,
+    academicYearId: secondEvent.academicYearId,
+    status: "FROZEN",
+    version: 1,
+    candidateCount: 1,
+  });
+  await dependencies.store.insert(
+    "examination_candidates",
+    tenantId,
+    candidate("student-language", "01", secondEvent.id),
+  );
+  await dependencies.events.save(secondEvent);
+  await assert.rejects(
+    saveExaminationLogistics(
+      {
+        eventId: secondEvent.id,
+        paperId: "paper-language",
+        roomIds: ["room-c"],
+        invigilatorEmployeeIds: ["campus-coordinator"],
+      },
+      context(),
+      dependencies,
+    ),
+    (error: unknown) =>
+      error instanceof ConflictError && /already assigned to an overlapping/.test(error.message),
+  );
 });
 
 test("room allocation rejects insufficient capacity and rooms from another campus", async () => {

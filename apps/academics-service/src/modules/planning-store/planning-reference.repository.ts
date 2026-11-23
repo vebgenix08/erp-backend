@@ -4,6 +4,22 @@ import type { PlanningDocument } from "./planning-store.repository";
 export interface PlanningReferenceReader {
   getEmployee(tenantId: string, employeeId: string): Promise<PlanningDocument>;
   getEmployees?(tenantId: string, employeeIds: string[]): Promise<PlanningDocument[]>;
+  listActiveCampusEmployees?(
+    tenantId: string,
+    campusId: string,
+    input: {
+      search?: string;
+      staffCategory?: "TEACHING" | "NON_TEACHING";
+      page: number;
+      pageSize: number;
+    },
+  ): Promise<{
+    items: PlanningDocument[];
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  }>;
   getEmployeeByPrincipal(tenantId: string, principalId: string): Promise<PlanningDocument | null>;
   getAcademicYear(tenantId: string, academicYearId: string): Promise<PlanningDocument>;
   listAcademicYears(tenantId: string): Promise<PlanningDocument[]>;
@@ -42,6 +58,38 @@ export class InternalPlanningReferenceReader implements PlanningReferenceReader 
       );
     }
     return records;
+  }
+
+  listActiveCampusEmployees(
+    tenantId: string,
+    campusId: string,
+    input: {
+      search?: string;
+      staffCategory?: "TEACHING" | "NON_TEACHING";
+      page: number;
+      pageSize: number;
+    },
+  ) {
+    return this.invoker.invoke<
+      {
+        tenantId: string;
+        campusId: string;
+        search?: string;
+        staffCategory?: "TEACHING" | "NON_TEACHING";
+        page: number;
+        pageSize: number;
+      },
+      {
+        items: PlanningDocument[];
+        page: number;
+        pageSize: number;
+        total: number;
+        totalPages: number;
+      }
+    >(this.identityFunctionName, {
+      operation: "LIST_ACTIVE_CAMPUS_EMPLOYEES",
+      payload: { tenantId, campusId, ...input },
+    });
   }
 
   getEmployeeByPrincipal(tenantId: string, principalId: string) {

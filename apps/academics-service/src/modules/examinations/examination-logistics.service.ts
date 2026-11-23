@@ -6,6 +6,10 @@ import {
   type PlanningStore,
 } from "../planning-store/planning-store.repository";
 import {
+  planningReferenceReader,
+  type PlanningReferenceReader,
+} from "../planning-store/planning-reference.repository";
+import {
   PlanningExaminationRepository,
   type ExaminationRepository,
 } from "./examinations.repository";
@@ -20,6 +24,7 @@ import type { ExaminationCandidateRecord } from "./examination-rosters.model";
 export interface ExaminationLogisticsDependencies {
   store?: PlanningStore;
   events?: ExaminationRepository;
+  references?: PlanningReferenceReader;
   now?: () => Date;
   makeGenerationId?: () => string;
 }
@@ -28,6 +33,19 @@ const fromDocument = <T>(document: PlanningDocument) => {
   const { _id: _ignored, ...record } = document;
   return structuredClone(record) as unknown as T;
 };
+
+function fromLogisticsDocument(document: PlanningDocument): ExaminationLogisticsRecord {
+  const record = fromDocument<ExaminationLogisticsRecord>(document);
+  return {
+    ...record,
+    invigilatorEmployeeIds: Array.isArray(record.invigilatorEmployeeIds)
+      ? record.invigilatorEmployeeIds
+      : [],
+    evaluatorEmployeeIds: Array.isArray(record.evaluatorEmployeeIds)
+      ? record.evaluatorEmployeeIds
+      : [],
+  };
+}
 
 function tenant(context: RequestContext) {
   const value = context.tenantContext?.tenantId?.trim();
@@ -146,6 +164,85 @@ function paperOverlaps(left: ExaminationPaperRecord, right: ExaminationPaperReco
   const leftEnd = leftStart + left.durationMinutes;
   const rightEnd = rightStart + right.durationMinutes;
   return leftStart < rightEnd && rightStart < leftEnd;
+}
+
+function stringIds(value: unknown, field: string, fallback: string[]) {
+  if (value === undefined) return fallback;
+  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim()))
+    throw new ValidationError([{ field, message: `${field} must contain valid staff records` }]);
+  const ids = value.map((item) => String(item).trim());
+  if (ids.length > 50 || new Set(ids).size !== ids.length)
+    throw new ValidationError([
+      { field, message: `${field} cannot contain duplicate entries or exceed 50 people` },
+    ]);
+  return ids;
+}
+
+async function validateStaffAssignments(
+  store: PlanningStore,
+  references: PlanningReferenceReader,
+  event: ExaminationEventRecord,
+  paper: ExaminationPaperRecord,
+  invigilatorEmployeeIds: string[],
+  evaluatorEmployeeIds: string[],
+  tenantId: string,
+  ignorePlanId?: string,
+) {
+  const allIds = [...invigilatorEmployeeIds, ...evaluatorEmployeeIds];
+  if (new Set(allIds).size !== allIds.length)
+    throw new ValidationError([
+      { field: "staff", message: "a person cannot hold two duties on the same paper" },
+    ]);
+  if (!allIds.length) return;
+  const employees = references.getEmployees
+    ? await references.getEmployees(tenantId, allIds)
+    : await Promise.all(allIds.map((id) => references.getEmployee(tenantId, id)));
+  const employeeById = new Map(employees.map((employee) => [String(employee.id), employee]));
+  for (const employeeId of allIds) {
+    const employee = employeeById.get(employeeId);
+    if (
+      !employee ||
+      employee.status !== "ACTIVE" ||
+      !Array.isArray(employee.campusIds) ||
+      !employee.campusIds.includes(event.campusId)
+    )
+      throw new ValidationError([
+        { field: "staff", message: "assigned staff must be active at this examination campus" },
+      ]);
+  }
+  if (
+    evaluatorEmployeeIds.some(
+      (employeeId) => employeeById.get(employeeId)?.staffCategory !== "TEACHING",
+    )
+  )
+    throw new ValidationError([
+      { field: "evaluatorEmployeeIds", message: "evaluators must be teaching staff" },
+    ]);
+
+  const [events, plans] = await Promise.all([
+    store.list("examination_events", tenantId, { campusId: event.campusId }),
+    store.list("examination_logistics", tenantId, { campusId: event.campusId }),
+  ]);
+  const eventById = new Map(
+    events.map((document) => [document.id, fromDocument<ExaminationEventRecord>(document)]),
+  );
+  for (const planDocument of plans) {
+    const plan = fromLogisticsDocument(planDocument);
+    if (plan.id === ignorePlanId) continue;
+    const otherEvent = eventById.get(plan.eventId);
+    if (!otherEvent || ["CANCELLED", "ARCHIVED"].includes(otherEvent.status)) continue;
+    const otherPaper = otherEvent.papers.find((item) => item.id === plan.paperId);
+    if (!otherPaper || !paperOverlaps(paper, otherPaper)) continue;
+    const assignedElsewhere = new Set([
+      ...plan.invigilatorEmployeeIds,
+      ...plan.evaluatorEmployeeIds,
+    ]);
+    const conflict = allIds.find((id) => assignedElsewhere.has(id));
+    if (conflict)
+      throw new ConflictError(
+        "a selected staff member is already assigned to an overlapping examination paper",
+      );
+  }
 }
 
 async function loadEvent(
@@ -279,6 +376,27 @@ function pageSeats(
   };
 }
 
+function pageStaff(
+  rows: PlanningDocument[],
+  page: number,
+  pageSize: number,
+  total: number,
+): ExaminationLogisticsWorkspace["availableStaff"] {
+  return {
+    items: rows.map((row) => ({
+      id: String(row.id),
+      fullName: String(row.fullName ?? ""),
+      employeeCode: String(row.employeeCode ?? ""),
+      staffCategory: row.staffCategory === "TEACHING" ? "TEACHING" : "NON_TEACHING",
+      staffType: String(row.staffType ?? "OTHER"),
+    })),
+    page,
+    pageSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+  };
+}
+
 export async function getExaminationLogisticsWorkspace(
   value: unknown,
   context: RequestContext,
@@ -292,13 +410,52 @@ export async function getExaminationLogisticsWorkspace(
   getPaper(event, paperId);
   const store = dependencies.store ?? planningStore();
   const tenantId = tenant(context);
+  const includeStaff = input.includeStaff === true;
+  const staffPage = pageNumber(input.staffPage, 1, 1_000_000);
+  const staffPageSize = pageNumber(input.staffPageSize, 50, 100);
+  const evaluatorPage = pageNumber(input.evaluatorPage, 1, 1_000_000);
+  const evaluatorPageSize = pageNumber(input.evaluatorPageSize, 50, 100);
+  const staffSearch = typeof input.staffSearch === "string" ? input.staffSearch.trim() : "";
+  const references = includeStaff
+    ? (dependencies.references ?? planningReferenceReader())
+    : undefined;
   const [rooms, count, roster, planDocument] = await Promise.all([
     activeRooms(store, event, tenantId),
     activeCandidateCount(store, eventId, tenantId),
     store.get("examination_rosters", tenantId, rosterId(eventId)),
     store.get("examination_logistics", tenantId, roomPlanId(eventId, paperId)),
   ]);
-  const plan = planDocument ? fromDocument<ExaminationLogisticsRecord>(planDocument) : null;
+  const [availableStaffResult, availableEvaluatorsResult] = references?.listActiveCampusEmployees
+    ? await Promise.all([
+        references.listActiveCampusEmployees(tenantId, event.campusId, {
+          search: staffSearch,
+          page: staffPage,
+          pageSize: staffPageSize,
+        }),
+        references.listActiveCampusEmployees(tenantId, event.campusId, {
+          search: staffSearch,
+          staffCategory: "TEACHING",
+          page: evaluatorPage,
+          pageSize: evaluatorPageSize,
+        }),
+      ])
+    : [
+        { items: [], page: staffPage, pageSize: staffPageSize, total: 0, totalPages: 1 },
+        { items: [], page: evaluatorPage, pageSize: evaluatorPageSize, total: 0, totalPages: 1 },
+      ];
+  const availableStaff = pageStaff(
+    availableStaffResult.items,
+    availableStaffResult.page,
+    availableStaffResult.pageSize,
+    availableStaffResult.total,
+  );
+  const availableEvaluators = pageStaff(
+    availableEvaluatorsResult.items,
+    availableEvaluatorsResult.page,
+    availableEvaluatorsResult.pageSize,
+    availableEvaluatorsResult.total,
+  );
+  const plan = planDocument ? fromLogisticsDocument(planDocument) : null;
   const rosterVersion = roster ? Number(roster.version) : undefined;
   const seatingCurrent = Boolean(
     plan?.seatingGeneration &&
@@ -326,6 +483,8 @@ export async function getExaminationLogisticsWorkspace(
     paperId,
     plan,
     rooms,
+    availableStaff,
+    availableEvaluators,
     activeCandidateCount: count,
     seatingCurrent,
     seats: pageSeats(result.items, page, pageSize, result.total),
@@ -356,18 +515,48 @@ export async function saveExaminationLogistics(
     throw new ConflictError("candidate roster count changed; reload the examination roster");
   const id = roomPlanId(eventId, paperId);
   const currentDocument = await store.get("examination_logistics", tenantId, id);
-  const current = currentDocument
-    ? fromDocument<ExaminationLogisticsRecord>(currentDocument)
-    : null;
+  const current = currentDocument ? fromLogisticsDocument(currentDocument) : null;
   const expected = expectedVersion(input, Boolean(current));
   if (current && current.version !== expected)
     throw new ConflictError("room plan changed; reload it before saving");
   if (!current && expected !== undefined)
     throw new ConflictError("room plan does not exist; reload before saving");
+  const invigilatorEmployeeIds = stringIds(
+    input.invigilatorEmployeeIds,
+    "invigilatorEmployeeIds",
+    current?.invigilatorEmployeeIds ?? [],
+  );
+  const evaluatorEmployeeIds = stringIds(
+    input.evaluatorEmployeeIds,
+    "evaluatorEmployeeIds",
+    current?.evaluatorEmployeeIds ?? [],
+  );
+  const staffInputProvided =
+    input.invigilatorEmployeeIds !== undefined || input.evaluatorEmployeeIds !== undefined;
+  if (staffInputProvided)
+    await validateStaffAssignments(
+      store,
+      dependencies.references ?? planningReferenceReader(),
+      event,
+      paper,
+      invigilatorEmployeeIds,
+      evaluatorEmployeeIds,
+      tenantId,
+      current?.id ?? id,
+    );
   await validateRoomSelection(store, event, paper, roomIds, candidateCount, tenantId, current?.id);
   const now = (dependencies.now ?? (() => new Date()))().toISOString();
   const actorId = actor(context);
   const reservationSlots = roomReservationSlots(paper, roomIds);
+  const staffChanged =
+    JSON.stringify(invigilatorEmployeeIds) !==
+      JSON.stringify(current?.invigilatorEmployeeIds ?? []) ||
+    JSON.stringify(evaluatorEmployeeIds) !== JSON.stringify(current?.evaluatorEmployeeIds ?? []);
+  const historyAction = staffChanged
+    ? current && JSON.stringify(current.roomIds) !== JSON.stringify(roomIds)
+      ? "LOGISTICS_UPDATED"
+      : "STAFF_ASSIGNED"
+    : "ROOMS_ASSIGNED";
   if (!current) {
     const record: ExaminationLogisticsRecord = {
       id,
@@ -376,17 +565,19 @@ export async function saveExaminationLogistics(
       paperId,
       campusId: event.campusId,
       roomIds,
+      invigilatorEmployeeIds,
+      evaluatorEmployeeIds,
       reservationSlots,
       version: 1,
       candidateCount,
-      history: [{ version: 1, action: "ROOMS_ASSIGNED", actorId, occurredAt: now }],
+      history: [{ version: 1, action: historyAction, actorId, occurredAt: now }],
       createdBy: actorId,
       createdAt: now,
       updatedBy: actorId,
       updatedAt: now,
     };
     try {
-      return fromDocument<ExaminationLogisticsRecord>(
+      return fromLogisticsDocument(
         await store.insert("examination_logistics", tenantId, { ...record, _id: id }),
       );
     } catch (error) {
@@ -401,12 +592,14 @@ export async function saveExaminationLogistics(
   const updated: ExaminationLogisticsRecord = {
     ...current,
     roomIds,
+    invigilatorEmployeeIds,
+    evaluatorEmployeeIds,
     reservationSlots,
     candidateCount,
     version: current.version + 1,
     history: [
       ...current.history,
-      { version: current.version + 1, action: "ROOMS_ASSIGNED", actorId, occurredAt: now },
+      { version: current.version + 1, action: historyAction, actorId, occurredAt: now },
     ],
     updatedBy: actorId,
     updatedAt: now,
@@ -425,7 +618,7 @@ export async function saveExaminationLogistics(
   if (!saved) {
     throw new ConflictError("room plan changed; reload it before saving");
   }
-  return fromDocument<ExaminationLogisticsRecord>(saved);
+  return fromLogisticsDocument(saved);
 }
 
 export async function generateExaminationSeating(
@@ -448,7 +641,7 @@ export async function generateExaminationSeating(
   const id = roomPlanId(eventId, paperId);
   const planDocument = await store.get("examination_logistics", tenantId, id);
   if (!planDocument) throw new ConflictError("assign exam rooms before generating seating");
-  const plan = fromDocument<ExaminationLogisticsRecord>(planDocument);
+  const plan = fromLogisticsDocument(planDocument);
   if (plan.version !== version)
     throw new ConflictError("room plan changed; reload before generating seating");
   const candidateCount = await activeCandidateCount(store, eventId, tenantId);
@@ -548,5 +741,5 @@ export async function generateExaminationSeating(
   });
   if (!saved)
     throw new ConflictError("room plan changed while seating was generated; reload and try again");
-  return fromDocument<ExaminationLogisticsRecord>(saved);
+  return fromLogisticsDocument(saved);
 }

@@ -301,12 +301,38 @@ export async function getExaminationEventWorkspace(
   if (!campusAllowed(context, event.campusId))
     throw new ForbiddenError("examination event is outside the user's campus scope");
   const store = dependencies.store ?? planningStore();
-  const [offerings, schemes] = await Promise.all([
+  const [offerings, schemes, curriculumSubjects, catalogue] = await Promise.all([
     store.list("subject_offerings", event.tenantId),
     store.list("examination_schemes", event.tenantId),
+    store.list("curriculum_subjects", event.tenantId),
+    store.list("subject_catalogue", event.tenantId),
   ]);
+  const catalogueIdByCurriculumSubject = new Map(
+    curriculumSubjects.map((subject) => [subject.id, String(subject.subjectCatalogueId ?? "")]),
+  );
+  const subjectNameByCatalogueId = new Map(
+    catalogue.map((subject) => [subject.id, String(subject.name ?? "Subject")]),
+  );
+  const subjectNameByOfferingId = new Map(
+    offerings.map((offering) => {
+      const catalogueId = catalogueIdByCurriculumSubject.get(
+        String(offering.curriculumSubjectId ?? ""),
+      );
+      return [
+        offering.id,
+        catalogueId ? (subjectNameByCatalogueId.get(catalogueId) ?? "Subject") : "Subject",
+      ];
+    }),
+  );
+  const eventWithSubjectNames = {
+    ...event,
+    papers: event.papers.map((paper) => ({
+      ...paper,
+      subjectName: subjectNameByOfferingId.get(paper.subjectOfferingId) ?? "Subject",
+    })),
+  };
   return {
-    event: { ...event, paperCount: event.papers.length },
+    event: { ...eventWithSubjectNames, paperCount: event.papers.length },
     issues: scheduleIssues(event, offerings, schemes),
     canManage:
       ["TENANT_ADMIN", "ADMIN"].includes(context.authContext?.user?.role ?? "") ||

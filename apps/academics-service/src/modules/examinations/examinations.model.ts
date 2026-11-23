@@ -17,6 +17,7 @@ export type ExaminationEventAction = "PLAN" | "VALIDATE" | "PUBLISH" | "START" |
 export interface ExaminationPaperRecord {
   id: string;
   subjectOfferingId: string;
+  subjectName?: string;
   examinationSchemeId?: string;
   examDate: string;
   startTime: string;

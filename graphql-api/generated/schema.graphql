@@ -3032,6 +3032,7 @@ input DeleteExaminationEventInput {
 type ExaminationPaper {
   id: ID!
   subjectOfferingId: ID!
+  subjectName: String
   examinationSchemeId: ID
   examDate: AWSDate!
   startTime: String!
@@ -3183,11 +3184,19 @@ input ExaminationLogisticsWorkspaceInput {
   search: String
   page: Int = 1
   pageSize: Int = 50
+  includeStaff: Boolean = false
+  staffSearch: String
+  staffPage: Int = 1
+  staffPageSize: Int = 50
+  evaluatorPage: Int = 1
+  evaluatorPageSize: Int = 50
 }
 input SaveExaminationLogisticsInput {
   eventId: ID!
   paperId: ID!
   roomIds: [ID!]!
+  invigilatorEmployeeIds: [ID!]
+  evaluatorEmployeeIds: [ID!]
   expectedVersion: Int
 }
 input GenerateExaminationSeatingInput {
@@ -3322,6 +3331,8 @@ type ExaminationLogistics {
   paperId: ID!
   campusId: ID!
   roomIds: [ID!]!
+  invigilatorEmployeeIds: [ID!]!
+  evaluatorEmployeeIds: [ID!]!
   version: Int!
   candidateCount: Int!
   rosterVersion: Int
@@ -3341,6 +3352,20 @@ type ExaminationLogisticsRoom {
   name: String!
   capacity: Int!
   roomType: String!
+}
+type ExaminationStaffOption {
+  id: ID!
+  fullName: String!
+  employeeCode: String!
+  staffCategory: String!
+  staffType: String!
+}
+type ExaminationStaffPage {
+  items: [ExaminationStaffOption!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
 }
 type ExaminationSeat {
   id: ID!
@@ -3372,6 +3397,8 @@ type ExaminationLogisticsWorkspace {
   paperId: ID!
   plan: ExaminationLogistics
   rooms: [ExaminationLogisticsRoom!]!
+  availableStaff: ExaminationStaffPage!
+  availableEvaluators: ExaminationStaffPage!
   activeCandidateCount: Int!
   seatingCurrent: Boolean!
   seats: ExaminationSeatPage!

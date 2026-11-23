@@ -344,6 +344,58 @@ export async function handler(event: IdentityGraphqlEvent | unknown): Promise<un
           ]),
         };
       }
+      if (graphqlEvent.operation === "LIST_ACTIVE_CAMPUS_EMPLOYEES") {
+        const campusId = graphqlEvent.payload?.campusId;
+        const search = graphqlEvent.payload?.search;
+        const staffCategory = graphqlEvent.payload?.staffCategory;
+        const page = Number(graphqlEvent.payload?.page ?? 1);
+        const pageSize = Number(graphqlEvent.payload?.pageSize ?? 50);
+        if (typeof campusId !== "string" || !campusId.trim()) {
+          throw new ValidationError([{ field: "campusId", message: "campusId is required" }]);
+        }
+        if (
+          !Number.isInteger(page) ||
+          page < 1 ||
+          !Number.isInteger(pageSize) ||
+          pageSize < 1 ||
+          pageSize > 100 ||
+          (search !== undefined && typeof search !== "string") ||
+          (staffCategory !== undefined &&
+            staffCategory !== "TEACHING" &&
+            staffCategory !== "NON_TEACHING")
+        ) {
+          throw new ValidationError([
+            { field: "page", message: "employee page and search values are invalid" },
+          ]);
+        }
+        const result = await employeeRepository.listPage(tenantId.trim(), {
+          campusId: campusId.trim(),
+          status: "ACTIVE",
+          ...(staffCategory ? { staffCategory } : {}),
+          ...(typeof search === "string" && search.trim() ? { search: search.trim() } : {}),
+          page,
+          pageSize,
+          sortBy: "fullName",
+          sortDirection: "ASC",
+        });
+        return {
+          result: {
+            items: result.items.map((employee) => ({
+              id: employee.id,
+              fullName: employee.fullName,
+              employeeCode: employee.employeeCode,
+              staffCategory: employee.staffCategory,
+              staffType: employee.staffType,
+              status: employee.status,
+              campusIds: employee.campusIds,
+            })),
+            page: result.page,
+            pageSize: result.pageSize,
+            total: result.total,
+            totalPages: result.totalPages,
+          },
+        };
+      }
       if (graphqlEvent.operation === "GET_EMPLOYEE") {
         const employeeId = graphqlEvent.payload?.employeeId;
         if (typeof employeeId !== "string" || !employeeId.trim()) {

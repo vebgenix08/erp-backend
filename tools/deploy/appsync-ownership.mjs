@@ -57,6 +57,28 @@ const desired = new Set(
     .filter((resource) => resource.Type === "AWS::AppSync::Resolver")
     .map((resource) => `${resource.Properties.TypeName}:${resource.Properties.FieldName}`),
 );
+const requiredExaminationResolvers = [
+  "Query:examinationEventPage",
+  "Query:examinationEventWorkspace",
+  "Query:examinationSchemePage",
+  "Query:examinationRosterWorkspace",
+  "Query:examinationLogisticsWorkspace",
+  "Mutation:saveExaminationEvent",
+  "Mutation:deleteExaminationEvent",
+  "Mutation:transitionExaminationEvent",
+  "Mutation:saveExaminationScheme",
+  "Mutation:transitionExaminationScheme",
+  "Mutation:freezeExaminationRoster",
+  "Mutation:amendExaminationRoster",
+  "Mutation:saveExaminationLogistics",
+  "Mutation:generateExaminationSeating",
+];
+const missingExaminationResolvers = requiredExaminationResolvers.filter((key) => !desired.has(key));
+if (missingExaminationResolvers.length) {
+  throw new Error(
+    `formal examination AppSync resolvers are missing from the synthesized stack: ${missingExaminationResolvers.join(", ")}`,
+  );
+}
 const live = [];
 for (const typeName of ["Query", "Mutation", "Subscription"]) {
   const resolvers = aws([

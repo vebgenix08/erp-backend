@@ -114,7 +114,20 @@ async function fixture() {
     programId,
     classId,
     sectionId: "section-a",
+    curriculumSubjectId: "curriculum-mathematics",
     status: "ACTIVE",
+  });
+  await store.insert("curriculum_subjects", tenantId, {
+    _id: "curriculum-mathematics",
+    id: "curriculum-mathematics",
+    tenantId,
+    subjectCatalogueId: "subject-mathematics",
+  });
+  await store.insert("subject_catalogue", tenantId, {
+    _id: "subject-mathematics",
+    id: "subject-mathematics",
+    tenantId,
+    name: "Applied Mathematics",
   });
   await store.insert("examination_schemes", tenantId, {
     _id: "scheme-active",
@@ -154,6 +167,7 @@ test("creates an audited draft event with a versioned paper schedule", async () 
   const workspace = await getExaminationEventWorkspace({ id: event.id }, context(), dependencies);
   assert.equal(workspace.canManage, true);
   assert.deepEqual(workspace.issues, []);
+  assert.equal(workspace.event.papers[0]?.subjectName, "Applied Mathematics");
 });
 
 test("requires current campus/year references and rejects offerings outside the event scope", async () => {
