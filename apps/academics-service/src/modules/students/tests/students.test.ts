@@ -450,7 +450,13 @@ test("keeps exactly one class representative within the selected section", async
   };
 
   await setClassRepresentative({ ...selection, studentId: first.id }, context(), deps);
-  await setClassRepresentative({ ...selection, studentId: second.id }, context(), deps);
+  const assigned = await setClassRepresentative(
+    { ...selection, studentId: second.id },
+    context(),
+    deps,
+  );
+  assert.equal(assigned.id, second.id);
+  assert.equal(assigned.enrollment.isClassRepresentative, true);
 
   const students = await deps.repository.list("tenant_one", selection);
   assert.equal(

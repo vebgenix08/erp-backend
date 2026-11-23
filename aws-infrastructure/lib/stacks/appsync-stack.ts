@@ -476,6 +476,7 @@ export class AppSyncStack extends Stack {
       "revokeStudentDocument",
       "changeStudentEnrollment",
       "updateStudent",
+      "setClassRepresentative",
       "generateClassRegistrationNumbers",
       "generateSectionRollNumbers",
       "createCampusTransfer",

@@ -58,7 +58,7 @@ async function firstAggregate(
   return (await collection.aggregate<AggregateResult>(pipeline).toArray())[0] ?? {};
 }
 
-class MongoFinanceDashboardRepository implements FinanceDashboardRepository {
+export class MongoFinanceDashboardRepository implements FinanceDashboardRepository {
   constructor(
     private readonly orders: TenantMongoCollection<FinanceTenantDocument>,
     private readonly payments: TenantMongoCollection<FinanceTenantDocument>,
@@ -102,12 +102,10 @@ class MongoFinanceDashboardRepository implements FinanceDashboardRepository {
         },
       ]),
       firstAggregate(this.payments, [
-        {
-          $match: {
-            ...transactionMatch,
-            status: { $nin: ["VOIDED", "REFUNDED"] },
-          },
-        },
+        // Keep original receipts in gross totals. The adjustment ledger is
+        // subtracted below; filtering reversed payments here would subtract
+        // the same void/refund twice.
+        { $match: transactionMatch },
         {
           $group: {
             _id: null,

@@ -80,7 +80,7 @@ export function validateCreateStudentFromAdmission(
     academicYearId: required(value.academicYearId, "academicYearId"),
     classId: required(value.classId, "classId"),
     studentName: required(value.studentName, "studentName"),
-    phone: required(value.phone, "phone"),
+    phone: optional(value.phone) ?? "",
     ...(parentName ? { parentName } : {}),
     confirmedBy: required(value.confirmedBy, "confirmedBy"),
     confirmedAt,

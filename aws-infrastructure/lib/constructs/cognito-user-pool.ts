@@ -4,6 +4,7 @@ import type { EnvironmentConfig } from "../config";
 
 export interface CognitoUserPoolProps {
   config: EnvironmentConfig;
+  loginUrl: string;
 }
 
 export class CognitoUserPool extends Construct {
@@ -12,10 +13,6 @@ export class CognitoUserPool extends Construct {
 
   constructor(scope: Construct, id: string, props: CognitoUserPoolProps) {
     super(scope, id);
-    const loginOrigin =
-      props.config.allowedOrigins.find((origin) => origin.includes(".cloudfront.net")) ??
-      props.config.allowedOrigins[0];
-
     this.userPool = new cognito.UserPool(this, "UserPool", {
       userPoolName: `userpool-${props.config.environment}`,
       selfSignUpEnabled: false,
@@ -36,11 +33,11 @@ export class CognitoUserPool extends Construct {
       userInvitation: {
         emailSubject: "Your Vebgenix ERP account is ready",
         emailBody: [
-          "<p>Dear {username},</p>",
+          "<p>Respected user,</p>",
           "<p>Welcome to your institution's Vebgenix ERP workspace. Your account has been created by your institution administrator.</p>",
           "<h3>Login Credentials</h3>",
           '<p><strong>Username:</strong> {username}<br/><strong>Temporary Password:</strong> {####}<br/><strong>Login Portal:</strong> <a href="' +
-            `${loginOrigin}/login` +
+            props.loginUrl +
             '">Open the Vebgenix ERP login page</a></p>',
           "<h3>First-Time Login</h3>",
           "<ol><li>Open the login page using the link above.</li><li>Sign in with your username and temporary password.</li><li>Create a permanent password when prompted.</li><li>Sign in again to access the features assigned to your role.</li></ol>",

@@ -319,7 +319,14 @@ export async function setClassRepresentative(
     section.classId !== payload.classId
   )
     throw new BadRequestError("section does not belong to the selected class and campus");
-  return toStudentView(await (await repo(deps)).setClassRepresentative(tid, payload));
+  const repository = await repo(deps);
+  await repository.setClassRepresentative(tid, payload);
+  const updated = await repository.getById(tid, payload.studentId);
+  if (!updated)
+    throw new NotFoundError(
+      "student enrollment was not available after assigning class representative",
+    );
+  return toStudentView(updated);
 }
 export async function changeStudentEnrollment(
   id: string,

@@ -1,18 +1,27 @@
 import { spawnSync } from "node:child_process";
 
 const base = process.env.CHECK_FORMAT_BASE;
-let files;
-if (base && !/^0+$/.test(base)) {
-  const diff = spawnSync("git", ["diff", "--name-only", "--diff-filter=ACMR", `${base}..HEAD`], {
-    encoding: "utf8",
-  });
+const changed = new Set();
+
+function collectGitFiles(args) {
+  const diff = spawnSync("git", args, { encoding: "utf8" });
   if (diff.status !== 0) {
     process.stderr.write(
       diff.stderr || "Unable to determine changed files for formatting check.\n",
     );
     process.exit(diff.status ?? 1);
   }
-  files = diff.stdout.split(/\r?\n/).filter(Boolean);
+  for (const file of diff.stdout.split(/\r?\n/).filter(Boolean)) changed.add(file);
+}
+
+let files;
+if (base && !/^0+$/.test(base)) {
+  collectGitFiles(["diff", "--name-only", "--diff-filter=ACMR", `${base}..HEAD`]);
+  collectGitFiles(["diff", "--name-only", "--diff-filter=ACMR", "HEAD"]);
+  collectGitFiles(["ls-files", "--others", "--exclude-standard"]);
+  files = [...changed]
+    .filter((file) => file.startsWith("backend/"))
+    .map((file) => file.slice("backend/".length));
 } else {
   files = ["."];
 }

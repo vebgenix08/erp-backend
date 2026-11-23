@@ -55,6 +55,7 @@ export interface NumberingContext {
 
 export interface NumberingGateway {
   issue(context: NumberingContext): Promise<string>;
+  synchronize?(context: NumberingContext, highWatermark: number): Promise<number>;
   cancel(
     context: Pick<NumberingContext, "tenantId" | "stream" | "idempotencyKey">,
     reason: string,

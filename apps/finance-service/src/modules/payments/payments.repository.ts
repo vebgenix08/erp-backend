@@ -7,7 +7,7 @@ import {
   type TenantMongoCollection,
   withTransaction,
 } from "@school-erp/mongodb";
-import { issueConfiguredNumber } from "@school-erp/service-client";
+import { issueConfiguredNumber, synchronizeConfiguredNumber } from "@school-erp/service-client";
 import { paymentDateBoundary } from "../../lib/india-date";
 import type { FeeOrderRecord } from "../fee-orders/fee-orders.model";
 import {
@@ -354,85 +354,137 @@ class MongoPaymentRepository implements PaymentRepository {
     });
     if (existing) return clone(existing);
     try {
-      return await withTransaction(
-        async (session) => {
-          const options = session ? { session } : {};
-          const documents = await this.orders
-            .find(
-              {
-                tenantId: normalizedTenant,
-                _id: { $in: input.allocations.map((item) => item.feeOrderId) },
-              },
-              options,
-            )
-            .toArray();
-          const authoritative = documents.map((item) => item.record);
-          const first = validateOrders(authoritative, input);
-          const at = input.paidAt ? new Date(input.paidAt) : new Date();
-          const results = authoritative.map((order) =>
-            allocate(
-              order,
-              input.allocations.find((item) => item.feeOrderId === order.id)?.amountMinor ?? 0,
-              at,
-              input.allocations.find((item) => item.feeOrderId === order.id)?.chargeAllocations,
-            ),
-          );
-          const updated = results.map((result) => result.order);
-          const allocations = results.map((result) => result.allocation);
-          const amountMinor = allocations.reduce((sum, item) => sum + item.amountMinor, 0);
-          const now = new Date();
-          const configuredReceiptNumber = await issueConfiguredNumber({
-            tenantId: normalizedTenant,
-            stream: "RECEIPT",
-            idempotencyKey: input.idempotencyKey,
-            campusId: first.campusId,
-            academicYearId: first.academicYearId,
-            at,
-          });
-          const record: PaymentRecord = {
-            id: `payment_${crypto.randomUUID()}`,
-            tenantId: normalizedTenant,
-            campusId: first.campusId,
-            academicYearId: first.academicYearId,
-            studentId: first.studentId,
-            studentName: first.studentName,
-            receiptNumber: configuredReceiptNumber,
-            amountMinor,
-            reversedMinor: 0,
-            currency: "INR",
-            method: input.method,
-            allocations,
-            status: "SUCCESS",
-            idempotencyKey: input.idempotencyKey,
-            collectedBy: actorId,
-            paidAt: at,
-            createdAt: now,
-            updatedAt: now,
-            ...(input.reference ? { reference: input.reference } : {}),
-            ...(input.note ? { note: input.note } : {}),
-          };
-          for (const order of updated) {
-            const optimisticFilter = {
-              tenantId: normalizedTenant,
-              _id: order.id,
-              "record.updatedAt": documents.find((item) => item._id === order.id)?.record.updatedAt,
-            } as TenantFilter<FeeOrderDocument>;
-            const result = await this.orders.replaceOne(
-              optimisticFilter,
-              { _id: order.id, tenantId: normalizedTenant, record: order },
-              options,
-            );
-            if (result.modifiedCount !== 1)
-              throw new ConflictError("fee order changed during payment collection");
+      // Number issuance is handled by a separate service and cannot participate in
+      // this Mongo transaction. If a stale counter returns a receipt already in
+      // finance_payments, the transaction rolls back but that issued number remains
+      // reserved. Retry only this specific collision with a fresh numbering key.
+      let receiptContext:
+        | {
+            tenantId: string;
+            stream: "RECEIPT";
+            idempotencyKey: string;
+            campusId: string;
+            academicYearId: string;
+            at: Date;
           }
-          await this.payments.insertOne({ ...record, _id: record.id }, options);
-          return clone(record);
-        },
-        {
-          env: this.env,
-          context: { tenantId: normalizedTenant, userId: actorId },
-        },
-      );
+        | undefined;
+      for (let receiptAttempt = 0; receiptAttempt < 3; receiptAttempt += 1) {
+        try {
+          return await withTransaction(
+            async (session) => {
+              const options = session ? { session } : {};
+              const documents = await this.orders
+                .find(
+                  {
+                    tenantId: normalizedTenant,
+                    _id: { $in: input.allocations.map((item) => item.feeOrderId) },
+                  },
+                  options,
+                )
+                .toArray();
+              const authoritative = documents.map((item) => item.record);
+              const first = validateOrders(authoritative, input);
+              const at = input.paidAt ? new Date(input.paidAt) : new Date();
+              receiptContext = {
+                tenantId: normalizedTenant,
+                stream: "RECEIPT",
+                idempotencyKey: input.idempotencyKey,
+                campusId: first.campusId,
+                academicYearId: first.academicYearId,
+                at,
+              };
+              const results = authoritative.map((order) =>
+                allocate(
+                  order,
+                  input.allocations.find((item) => item.feeOrderId === order.id)?.amountMinor ?? 0,
+                  at,
+                  input.allocations.find((item) => item.feeOrderId === order.id)?.chargeAllocations,
+                ),
+              );
+              const updated = results.map((result) => result.order);
+              const allocations = results.map((result) => result.allocation);
+              const amountMinor = allocations.reduce((sum, item) => sum + item.amountMinor, 0);
+              const now = new Date();
+              const configuredReceiptNumber = await issueConfiguredNumber({
+                tenantId: normalizedTenant,
+                stream: "RECEIPT",
+                idempotencyKey:
+                  receiptAttempt === 0
+                    ? input.idempotencyKey
+                    : createReceiptCollisionKey(input.idempotencyKey, receiptAttempt),
+                campusId: first.campusId,
+                academicYearId: first.academicYearId,
+                at,
+              });
+              const record: PaymentRecord = {
+                id: `payment_${crypto.randomUUID()}`,
+                tenantId: normalizedTenant,
+                campusId: first.campusId,
+                academicYearId: first.academicYearId,
+                studentId: first.studentId,
+                studentName: first.studentName,
+                receiptNumber: configuredReceiptNumber,
+                amountMinor,
+                reversedMinor: 0,
+                currency: "INR",
+                method: input.method,
+                allocations,
+                status: "SUCCESS",
+                idempotencyKey: input.idempotencyKey,
+                collectedBy: actorId,
+                paidAt: at,
+                createdAt: now,
+                updatedAt: now,
+                ...(input.reference ? { reference: input.reference } : {}),
+                ...(input.note ? { note: input.note } : {}),
+              };
+              for (const order of updated) {
+                const optimisticFilter = {
+                  tenantId: normalizedTenant,
+                  _id: order.id,
+                  "record.updatedAt": documents.find((item) => item._id === order.id)?.record
+                    .updatedAt,
+                } as TenantFilter<FeeOrderDocument>;
+                const result = await this.orders.replaceOne(
+                  optimisticFilter,
+                  { _id: order.id, tenantId: normalizedTenant, record: order },
+                  options,
+                );
+                if (result.modifiedCount !== 1)
+                  throw new ConflictError("fee order changed during payment collection");
+              }
+              await this.payments.insertOne({ ...record, _id: record.id }, options);
+              return clone(record);
+            },
+            {
+              env: this.env,
+              context: { tenantId: normalizedTenant, userId: actorId },
+            },
+          );
+        } catch (error) {
+          if (isDuplicateReceiptNumber(error) && receiptAttempt < 2) {
+            if (!receiptContext) throw error;
+            const existingReceipts = await this.payments
+              .find({ tenantId: normalizedTenant })
+              .project<{ receiptNumber?: string }>({ receiptNumber: 1 })
+              .toArray();
+            const receiptHighWatermark = existingReceipts.reduce((highest, payment) => {
+              const match = payment.receiptNumber?.match(/(\d+)\s*$/);
+              return match ? Math.max(highest, Number(match[1])) : highest;
+            }, 0);
+            await synchronizeConfiguredNumber(
+              {
+                ...receiptContext,
+                idempotencyKey: createReceiptCollisionKey(input.idempotencyKey, receiptAttempt + 1),
+              },
+              receiptHighWatermark,
+            );
+            continue;
+          }
+          throw error;
+        }
+      }
+      throw new ConflictError("could not allocate a unique receipt number; retry collection");
     } catch (error) {
       const retry = await this.payments.findOne({
         tenantId: normalizedTenant,
@@ -512,6 +564,25 @@ class MongoPaymentRepository implements PaymentRepository {
     );
     return result.modifiedCount;
   }
+}
+
+export function isDuplicateReceiptNumber(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as {
+    code?: unknown;
+    message?: unknown;
+    keyPattern?: Record<string, unknown>;
+  };
+  const receiptIndexCollision =
+    typeof candidate.message === "string" &&
+    candidate.message.includes("tenantId_1_receiptNumber_1");
+  if (candidate.code !== 11000 && !receiptIndexCollision) return false;
+  if (candidate.keyPattern?.receiptNumber === 1) return true;
+  return receiptIndexCollision;
+}
+
+export function createReceiptCollisionKey(idempotencyKey: string, attempt: number) {
+  return `${idempotencyKey}:receipt-collision:${attempt}:${crypto.randomUUID()}`;
 }
 
 function runtimeEnv(): MongoEnvLike {

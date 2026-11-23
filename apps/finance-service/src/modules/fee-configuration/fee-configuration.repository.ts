@@ -1,6 +1,15 @@
 import { BadRequestError, ConflictError, NotFoundError } from "@school-erp/errors";
-import type { CollectionAdapter, MongoEnvLike, TenantFilter } from "@school-erp/mongodb";
-import { createMongoCollectionAdapter, getCollection } from "@school-erp/mongodb";
+import type {
+  CollectionAdapter,
+  MongoEnvLike,
+  PlatformCollectionAdapter,
+  TenantFilter,
+} from "@school-erp/mongodb";
+import {
+  createMongoCollectionAdapter,
+  createPlatformMongoCollectionAdapter,
+  getCollection,
+} from "@school-erp/mongodb";
 import type {
   CreateFeeHeadInput,
   CreateFeeMappingInput,
@@ -88,6 +97,9 @@ const targetKey = (input: CreateFeeMappingInput) =>
     input.target.classId,
     input.target.sectionId ?? "*",
   ].join(":");
+export const feeSequenceFilter = (tenantId: string, key: string) => ({
+  _id: `${tenantId}:${key}`,
+});
 
 abstract class BaseFeeConfigurationRepository implements FeeConfigurationRepository {
   protected abstract listDocuments(
@@ -396,7 +408,7 @@ export class InMemoryFeeConfigurationRepository extends BaseFeeConfigurationRepo
 class MongoFeeConfigurationRepository extends BaseFeeConfigurationRepository {
   constructor(
     private readonly collection: CollectionAdapter<EntityDocument>,
-    private readonly sequences: CollectionAdapter<SequenceDocument>,
+    private readonly sequences: PlatformCollectionAdapter<SequenceDocument>,
   ) {
     super();
   }
@@ -427,9 +439,11 @@ class MongoFeeConfigurationRepository extends BaseFeeConfigurationRepository {
     );
   }
   protected async nextCode(tenantId: string, key: string, prefix: string) {
+    // Sequence IDs include the tenant ID, and older rows may not have tenantId populated.
+    // Keep the upsert keyed by this namespaced _id so old rows match instead of colliding.
     const result = await this.sequences.findOneAndUpdate(
-      { tenantId, _id: `${tenantId}:${key}` },
-      { $inc: { value: 1 }, $setOnInsert: { tenantId } },
+      feeSequenceFilter(tenantId, key),
+      { $inc: { value: 1 }, $set: { tenantId } },
       { upsert: true, returnDocument: "after" },
     );
     return `${prefix}-${String(result?.value ?? 1).padStart(4, "0")}`;
@@ -454,7 +468,7 @@ export async function createFeeConfigurationRepository(
   await collection.createIndex({ tenantId: 1, _id: 1 }, { unique: true });
   return new MongoFeeConfigurationRepository(
     createMongoCollectionAdapter(collection),
-    createMongoCollectionAdapter(sequences),
+    createPlatformMongoCollectionAdapter(sequences),
   );
 }
 

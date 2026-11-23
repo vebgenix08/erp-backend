@@ -47,14 +47,20 @@ test("recommended permission profiles only contain unique catalog permissions", 
   });
 });
 
-test("accountant recommendation excludes access administration and gateway secrets", () => {
+test("accountant recommendation supports assigned finance and admissions operations only", () => {
   const accountant = SYSTEM_ROLE_PERMISSION_PROFILES.ACCOUNTANT ?? [];
 
   assert.ok(accountant.includes("finance.payment.collect"));
   assert.ok(accountant.includes("finance.reconciliation.manage"));
+  assert.ok(accountant.includes("settings.templates.read"));
+  assert.ok(accountant.includes("admissions.enquiry.create"));
   assert.ok(accountant.includes("admissions.application.read"));
-  assert.ok(!accountant.includes("admissions.application.approve"));
-  assert.ok(!accountant.includes("admissions.admission.confirm"));
+  assert.ok(accountant.includes("admissions.application.create"));
+  assert.ok(accountant.includes("admissions.application.approve"));
+  assert.ok(accountant.includes("admissions.admission.confirm"));
+  assert.ok(accountant.includes("academics.student.create"));
+  assert.ok(!accountant.includes("academics.student.update"));
+  assert.ok(!accountant.includes("academics.enrollment.create"));
   assert.ok(!accountant.includes("identity.permissions.assign"));
   assert.ok(!accountant.includes("finance.payment-gateway.manage"));
   assert.ok(!accountant.includes("finance.setup.manage"));

@@ -91,6 +91,7 @@ export function highestTrailingSequence(values: unknown[]) {
 
 export interface NumberingEngineRepository {
   issue(context: NumberingContext): Promise<string>;
+  synchronize?(context: NumberingContext, highWatermark: number): Promise<number>;
   cancel(
     context: Pick<NumberingContext, "tenantId" | "stream" | "idempotencyKey">,
     reason: string,
@@ -134,6 +135,10 @@ export class InMemoryNumberingEngineRepository implements NumberingEngineReposit
     policy.issuedCount = (policy.issuedCount ?? 0) + 1;
     policy.nextNumber = sequence + 1;
     return number;
+  }
+
+  async synchronize(_context: NumberingContext, highWatermark: number) {
+    return highWatermark;
   }
 
   async cancel(
@@ -263,6 +268,51 @@ export class MongoNumberingEngineRepository implements NumberingEngineRepository
       },
       { env: this.env, context: { tenantId: context.tenantId } },
     );
+  }
+
+  async synchronize(input: NumberingContext, observedHighWatermark: number) {
+    const policy = await this.policies.findOne({
+      tenantId: input.tenantId,
+      stream: input.stream,
+    });
+    if (!policy?.active) throw inactivePolicy(input.stream);
+    const context = await this.resolveLocalCodes(input, policy);
+    const counterKey = buildCounterKey(policy, context);
+    const highWatermark = Math.max(
+      observedHighWatermark,
+      await this.legacyHighWatermark(context.tenantId, context.stream),
+    );
+    const now = new Date();
+    await withTransaction(
+      async (session) => {
+        const options = session ? { session } : {};
+        await this.counters.updateOne(
+          { tenantId: context.tenantId, _id: counterKey },
+          {
+            $setOnInsert: {
+              _id: counterKey,
+              tenantId: context.tenantId,
+              stream: context.stream,
+              scopeKey: numberingScopeKey(policy, context),
+              resetKey: numberingResetKey(policy, context),
+              value: Math.max(0, Number(policy.nextNumber ?? 1) - 1),
+              createdAt: now,
+            },
+          },
+          { upsert: true, ...options },
+        );
+        await this.counters.updateOne(
+          { tenantId: context.tenantId, _id: counterKey },
+          {
+            $max: { value: highWatermark },
+            $set: { referencesSynced: true, updatedAt: now },
+          },
+          options,
+        );
+      },
+      { env: this.env, context: { tenantId: context.tenantId } },
+    );
+    return highWatermark;
   }
 
   private async legacyHighWatermark(tenantId: string, stream: NumberingStream) {

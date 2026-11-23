@@ -362,6 +362,9 @@ importers:
       '@school-erp/mongodb':
         specifier: workspace:*
         version: link:../../packages/mongodb
+      '@school-erp/service-client':
+        specifier: workspace:*
+        version: link:../../packages/service-client
       '@school-erp/types':
         specifier: workspace:*
         version: link:../../packages/types

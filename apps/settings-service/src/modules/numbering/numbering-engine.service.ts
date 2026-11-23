@@ -58,6 +58,28 @@ export async function issueNumbers(
   return numbers;
 }
 
+export async function synchronizeNumberCounter(
+  input: unknown,
+  observedHighWatermark: unknown,
+  repository?: NumberingEngineRepository,
+  policies: NumberingRepository = numberingRepository,
+) {
+  const context = parseContext(input);
+  if (
+    typeof observedHighWatermark !== "number" ||
+    !Number.isSafeInteger(observedHighWatermark) ||
+    observedHighWatermark < 0
+  ) {
+    throw new ValidationError([
+      { field: "highWatermark", message: "highWatermark must be a non-negative integer" },
+    ]);
+  }
+  await ensureDefaultNumberingPolicies(policies, context.tenantId);
+  const target = repository ?? (await numberingEngineRepository());
+  if (!target.synchronize) throw new Error("numbering counter synchronization is unavailable");
+  return target.synchronize(context, observedHighWatermark);
+}
+
 export async function cancelNumber(
   input: unknown,
   reason: unknown,

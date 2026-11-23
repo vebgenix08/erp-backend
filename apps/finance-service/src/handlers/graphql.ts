@@ -234,6 +234,21 @@ export async function handler(event: Event) {
     }
     return await handleFinanceGraphql(event);
   } catch (error) {
+    if (process.env.STAGE === "dev") {
+      const name = error instanceof Error ? error.name : "UnknownError";
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(
+        JSON.stringify({
+          event: "finance_graphql_error",
+          fieldName: event.info?.fieldName ?? "unknown",
+          errorName: name,
+          errorMessage: message.replace(
+            /mongodb(?:\+srv)?:\/\/[^\s]+/gi,
+            "[redacted database URI]",
+          ),
+        }),
+      );
+    }
     throw toGraphqlError(error, event.request?.headers?.["x-amzn-trace-id"]);
   }
 }

@@ -59,6 +59,43 @@ test("issues idempotent tenant and campus scoped numbers", async () => {
   assert.equal(second, "RCP/MAIN/2026-27/00002");
 });
 
+test("receipt numbers stay unique across campuses when the format omits campus code", async () => {
+  const target = new InMemoryNumberingEngineRepository();
+  target.seedPolicy({
+    _id: "numbering_tenant_1_RECEIPT",
+    id: "numbering_tenant_1_RECEIPT",
+    tenantId: "tenant_1",
+    stream: "RECEIPT",
+    format: "RCP/{ACADEMIC_YEAR}/{SEQUENCE}",
+    padding: 6,
+    scope: "ACADEMIC_YEAR",
+    reset: "ACADEMIC_YEAR",
+    active: true,
+    version: 1,
+    nextNumber: 1,
+    issuedCount: 0,
+    updatedAt: new Date("2026-08-01T00:00:00Z"),
+  });
+  const base = {
+    tenantId: "tenant_1",
+    stream: "RECEIPT" as const,
+    academicYearId: "year_1",
+    academicYearCode: "2026-27",
+  };
+  const first = await target.issue({
+    ...base,
+    idempotencyKey: "payment_campus_a",
+    campusId: "campus_a",
+  });
+  const second = await target.issue({
+    ...base,
+    idempotencyKey: "payment_campus_b",
+    campusId: "campus_b",
+  });
+  assert.equal(first, "RCP/2026-27/000001");
+  assert.equal(second, "RCP/2026-27/000002");
+});
+
 test("requires the scope demanded by the configured policy", async () => {
   const target = repository();
   let thrown: unknown;

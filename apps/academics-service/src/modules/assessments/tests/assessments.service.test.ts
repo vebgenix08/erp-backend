@@ -334,6 +334,30 @@ test("assessment setup pages definitions on the server and retains all-class ass
       updatedAt: "2026-08-01T00:00:00.000Z",
     });
   }
+  const listDefinitionPage = repository.listDefinitionPage.bind(repository);
+  repository.listDefinitionPage = async (requestedTenantId, filter) => {
+    const result = await listDefinitionPage(requestedTenantId, filter);
+    return {
+      ...result,
+      items: result.items.map((item) =>
+        item.id === "assessment-global"
+          ? ({
+              ...item,
+              assessmentKind: undefined,
+              passMarks: undefined,
+              weightage: undefined,
+              decimalPlaces: undefined,
+              deliveryMode: undefined,
+              scoringMode: undefined,
+              commentsEnabled: undefined,
+              moderationRequired: undefined,
+              gradeScale: undefined,
+              rubricCriteria: undefined,
+            } as unknown as typeof item)
+          : item,
+      ),
+    };
+  };
   const page = await listAssessmentDefinitionPage(
     { academicYearId, campusId: "campus-main", classId: "class-eight", page: 2, pageSize: 1 },
     context("TENANT_ADMIN"),
@@ -345,6 +369,15 @@ test("assessment setup pages definitions on the server and retains all-class ass
     page.items.map((item) => item.id),
     ["assessment-global"],
   );
+  assert.equal(page.items[0]?.assessmentKind, "INSTITUTION_TEST");
+  assert.equal(page.items[0]?.passMarks, 0);
+  assert.equal(page.items[0]?.weightage, 100);
+  assert.equal(page.items[0]?.deliveryMode, "OFFLINE");
+  assert.equal(page.items[0]?.scoringMode, "MARKS");
+  assert.equal(page.items[0]?.commentsEnabled, true);
+  assert.equal(page.items[0]?.moderationRequired, true);
+  assert.deepEqual(page.items[0]?.gradeScale, []);
+  assert.deepEqual(page.items[0]?.rubricCriteria, []);
   const filtered = await listAssessmentDefinitionPage(
     {
       academicYearId,

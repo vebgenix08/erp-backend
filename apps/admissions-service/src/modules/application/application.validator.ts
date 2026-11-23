@@ -28,6 +28,8 @@ function required(value: unknown, field: string): string {
   return result.value;
 }
 function phone(value: unknown, field: string): string {
+  if (value === undefined || value === null || (typeof value === "string" && !value.trim()))
+    return "";
   const result = validatePhone(value, field);
   if (!result.success)
     throw new ValidationError([{ field, message: result.errors[0] ?? `${field} is invalid` }]);

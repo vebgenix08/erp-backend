@@ -1222,6 +1222,7 @@ export class LambdaServicesStack extends Stack {
       this.financeGraphqlFunction,
       this.academicsDocumentFunction,
       this.financeReceiptFunction,
+      this.storageOperationalFunction,
     ]) {
       addInternalTarget(caller, "IDENTITY_FUNCTION_NAME", functionName("identity-service-graphql"));
     }

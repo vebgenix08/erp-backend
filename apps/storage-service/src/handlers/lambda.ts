@@ -1,8 +1,10 @@
+import type { RequestContext } from "@school-erp/api";
 import { filePermissions } from "../modules/files/files.permissions";
 import { createS3StorageUrlPort } from "../modules/files/s3-storage-url.port";
 import { createStorageApp } from "../app";
 import { hydrateStorageRuntimeConfig } from "./runtime-config";
 import { fileRepository } from "../modules/files/files.repository";
+import { hydrateConfiguredAuthorization } from "@school-erp/service-client";
 
 interface HttpApiEvent {
   source?: string;
@@ -78,13 +80,14 @@ export async function handler(event: HttpApiEvent) {
       urlPort: createS3StorageUrlPort(),
       documentsBucketName: runtimeEnv().DOCUMENTS_BUCKET_NAME,
     });
-    const response = await router.handle({
-      requestId: event.requestContext?.requestId,
-      method: event.requestContext?.http?.method ?? "GET",
+    const requestContext: RequestContext = {
+      requestId: event.requestContext?.requestId ?? `storage_${crypto.randomUUID()}`,
+      method: (event.requestContext?.http?.method ?? "GET") as RequestContext["method"],
       path: event.rawPath ?? event.requestContext?.http?.path ?? "/",
-      headers: event.headers,
+      headers: event.headers ?? {},
       query: parseQuery(event.rawQueryString),
       body: parseBody(event),
+      params: {},
       tenantContext: { tenantId, source: "jwt-claims", resolvedAt: new Date() },
       authContext: {
         source: "jwt-claims",
@@ -97,7 +100,9 @@ export async function handler(event: HttpApiEvent) {
           source: "jwt-claims",
         },
       },
-    });
+    };
+    await hydrateConfiguredAuthorization(requestContext);
+    const response = await router.handle(requestContext);
     return {
       statusCode: response.statusCode,
       headers: {

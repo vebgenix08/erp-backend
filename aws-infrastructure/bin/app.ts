@@ -62,6 +62,7 @@ const secretsStack = new SecretsStack(app, `secrets-${config.environment}`, {
 const cognitoStack = new CognitoStack(app, `cognito-${config.environment}`, {
   env: config.cdkEnvironment,
   config: runtimeConfig,
+  loginUrl: `https://${frontendStack.distribution.distributionDomainName}/login`,
   mongodbSecretArn: secretsStack.mongodbSecret.attrId,
 });
 cognitoStack.addStackDependency(secretsStack);

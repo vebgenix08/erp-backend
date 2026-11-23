@@ -127,6 +127,13 @@ export class ServiceNumberingGateway implements NumberingGateway {
     });
   }
 
+  synchronize(context: NumberingContext, highWatermark: number): Promise<number> {
+    return this.invoker.invoke(this.functionName, {
+      operation: "SYNC_NUMBER_COUNTER",
+      payload: { context: serializeNumberingContext(context), highWatermark },
+    });
+  }
+
   issueBatch(contexts: NumberingContext[]): Promise<string[]> {
     return this.invoker.invoke(this.functionName, {
       operation: "ISSUE_NUMBER_BATCH",
@@ -160,6 +167,12 @@ function resolvedNumberingGateway() {
 
 export function issueConfiguredNumber(context: NumberingContext) {
   return resolvedNumberingGateway().issue(context);
+}
+
+export function synchronizeConfiguredNumber(context: NumberingContext, highWatermark: number) {
+  const gateway = resolvedNumberingGateway();
+  if (!gateway.synchronize) throw new Error("numbering synchronization is not supported");
+  return gateway.synchronize(context, highWatermark);
 }
 
 export async function issueConfiguredNumbers(contexts: NumberingContext[]) {

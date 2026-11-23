@@ -1,6 +1,7 @@
 import * as path from "path";
 import {
   CfnOutput,
+  Duration,
   Stack,
   StackProps,
   aws_cognito as cognito,
@@ -16,6 +17,7 @@ import { CognitoUserPool } from "../constructs/cognito-user-pool";
 export interface CognitoStackProps extends StackProps {
   config: EnvironmentConfig;
   mongodbSecretArn: string;
+  loginUrl: string;
 }
 
 export class CognitoStack extends Stack {
@@ -27,6 +29,7 @@ export class CognitoStack extends Stack {
 
     const userPoolConstruct = new CognitoUserPool(this, "CognitoUserPool", {
       config: props.config,
+      loginUrl: props.loginUrl,
     });
     this.userPoolId = userPoolConstruct.userPool.userPoolId;
     this.userPoolClientId = userPoolConstruct.userPoolClient.userPoolClientId;
@@ -60,6 +63,34 @@ export class CognitoStack extends Stack {
       logGroupName: `/aws/lambda/${postAuthentication.functionName}`,
       retention: props.config.logRetentionDays,
     });
+
+    if (props.config.cognitoEmailMode === "SES") {
+      const customMessage = new NodejsFunction(this, "CustomMessageFunction", {
+        functionName: `cognito-custom-message-${props.config.environment}`,
+        runtime: lambda.Runtime.NODEJS_24_X,
+        entry: path.resolve(
+          process.cwd(),
+          "..",
+          "workers",
+          "cognito-sync",
+          "src",
+          "custom-message.ts",
+        ),
+        handler: "handler",
+        depsLockFilePath: path.resolve(process.cwd(), "..", "pnpm-lock.yaml"),
+        timeout: Duration.seconds(5),
+        memorySize: 256,
+        environment: { LOGIN_URL: props.loginUrl },
+      });
+      userPoolConstruct.userPool.addTrigger(
+        cognito.UserPoolOperation.CUSTOM_MESSAGE,
+        customMessage,
+      );
+      new logs.LogRetention(this, "CustomMessageLogRetention", {
+        logGroupName: `/aws/lambda/${customMessage.functionName}`,
+        retention: props.config.logRetentionDays,
+      });
+    }
 
     new CfnOutput(this, "UserPoolId", { value: this.userPoolId });
     new CfnOutput(this, "UserPoolClientId", { value: this.userPoolClientId });

@@ -4,10 +4,39 @@ import { PDFDocument } from "pdf-lib";
 import { PNG } from "pngjs";
 import type { RequestContext } from "@school-erp/api";
 import { InMemoryFeeOrderRepository } from "../../fee-orders/fee-orders.repository";
-import { InMemoryPaymentRepository } from "../payments.repository";
+import {
+  createReceiptCollisionKey,
+  InMemoryPaymentRepository,
+  isDuplicateReceiptNumber,
+} from "../payments.repository";
 import { collectPayment, getReceipt, getReceiptDocument } from "../payments.service";
 import { InMemoryReceiptTemplateRepository } from "../../receipt-template/receipt-template.repository";
 import { downsamplePngLogo } from "../receipt-pdf.renderer";
+
+test("receipt allocator retries only the receipt number unique-index collision", () => {
+  assert.equal(
+    isDuplicateReceiptNumber({
+      code: 11000,
+      message: "duplicate key error index: tenantId_1_receiptNumber_1",
+    }),
+    true,
+  );
+  assert.equal(
+    isDuplicateReceiptNumber({
+      message: "duplicate key error index: tenantId_1_receiptNumber_1",
+    }),
+    true,
+  );
+  assert.equal(isDuplicateReceiptNumber({ code: 11000, keyPattern: { idempotencyKey: 1 } }), false);
+  assert.equal(isDuplicateReceiptNumber(new Error("network timeout")), false);
+});
+
+test("receipt collision retries use a fresh numbering idempotency key", () => {
+  const first = createReceiptCollisionKey("payment-request-1", 1);
+  const second = createReceiptCollisionKey("payment-request-1", 1);
+  assert.notEqual(first, second);
+  assert.match(first, /^payment-request-1:receipt-collision:1:/);
+});
 
 test("receipt logo PNGs are downsampled to a print-suitable size", () => {
   const source = new PNG({ width: 1200, height: 900 });

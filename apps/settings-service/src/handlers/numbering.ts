@@ -4,11 +4,12 @@ import {
   cancelNumber,
   issueNumber,
   issueNumbers,
+  synchronizeNumberCounter,
 } from "../modules/numbering/numbering-engine.service";
 
 interface NumberingEvent {
   source?: string;
-  operation?: "ISSUE_NUMBER" | "ISSUE_NUMBER_BATCH" | "CANCEL_NUMBER";
+  operation?: "ISSUE_NUMBER" | "ISSUE_NUMBER_BATCH" | "SYNC_NUMBER_COUNTER" | "CANCEL_NUMBER";
   payload?: unknown;
 }
 
@@ -23,6 +24,15 @@ export async function handler(event: NumberingEvent) {
     }
     if (event.operation === "ISSUE_NUMBER_BATCH") {
       return { result: await issueNumbers(event.payload) };
+    }
+    if (event.operation === "SYNC_NUMBER_COUNTER") {
+      const payload =
+        event.payload && typeof event.payload === "object"
+          ? (event.payload as Record<string, unknown>)
+          : {};
+      const highWatermark = await synchronizeNumberCounter(payload.context, payload.highWatermark);
+      console.info("Receipt numbering counter synchronized", { highWatermark });
+      return { result: highWatermark };
     }
     if (event.operation === "CANCEL_NUMBER") {
       const payload =

@@ -177,7 +177,9 @@ export const DEFAULT_NUMBERING_POLICIES: NumberingPolicyInput[] = [
     prefix: "RCP",
     separator: "/",
     padding: 6,
-    scope: "CAMPUS",
+    // The receipt format does not include a campus code, so campus-scoped counters
+    // can issue duplicate receipt numbers across campuses in the same academic year.
+    scope: "ACADEMIC_YEAR",
     reset: "ACADEMIC_YEAR",
     active: true,
   },
