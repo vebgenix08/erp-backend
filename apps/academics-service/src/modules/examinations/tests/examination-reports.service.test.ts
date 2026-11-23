@@ -65,7 +65,6 @@ async function fixture() {
       {
         id: paperId,
         subjectOfferingId: "offering-report-test",
-        subjectName: "Physics",
         examDate: "2026-10-10",
         startTime: "09:00",
         maximumMarks: 100,
@@ -82,10 +81,15 @@ async function fixture() {
   await insert("subject_offerings", "offering-report-test", {
     campusId,
     academicYearId: "year-report-test",
+    curriculumSubjectId: "curriculum-subject-report-test",
     targetType: "SECTION",
     sectionId: "section-report-test",
     status: "ACTIVE",
   });
+  await insert("curriculum_subjects", "curriculum-subject-report-test", {
+    subjectCatalogueId: "catalogue-report-test",
+  });
+  await insert("subject_catalogue", "catalogue-report-test", { name: "Physics" });
   await insert("examination_rosters", `exam_roster_${eventId}`, {
     eventId,
     status: "FROZEN",
@@ -149,6 +153,7 @@ test("operations report reconciles event attendance, marks, logistics and approv
     now: () => new Date("2026-11-23T10:00:00.000Z"),
   });
   assert.equal(report.event.name, "Term examination");
+  assert.equal(report.papers[0]?.subjectName, "Physics");
   assert.equal(report.roster.candidateCount, 1);
   assert.equal(report.summary.attendanceExpected, 1);
   assert.equal(report.summary.attendanceRecorded, 1);

@@ -23,6 +23,61 @@ function text(value: unknown) {
   return typeof value === "string" ? value : "";
 }
 
+async function subjectNamesByOffering(
+  store: PlanningStore,
+  tenantId: string,
+  offeringIds: string[],
+) {
+  const ids = [...new Set(offeringIds.filter(Boolean))];
+  if (ids.length === 0) return new Map<string, string>();
+  const offerings = (
+    await store.listPage(
+      "subject_offerings",
+      tenantId,
+      { id: { $in: ids } },
+      { skip: 0, limit: ids.length },
+    )
+  ).items;
+  const curriculumSubjectIds = [
+    ...new Set(offerings.map((offering) => text(offering.curriculumSubjectId)).filter(Boolean)),
+  ];
+  if (curriculumSubjectIds.length === 0) return new Map<string, string>();
+  const curriculumSubjects = (
+    await store.listPage(
+      "curriculum_subjects",
+      tenantId,
+      { id: { $in: curriculumSubjectIds } },
+      { skip: 0, limit: curriculumSubjectIds.length },
+    )
+  ).items;
+  const catalogueIds = [
+    ...new Set(
+      curriculumSubjects.map((subject) => text(subject.subjectCatalogueId)).filter(Boolean),
+    ),
+  ];
+  if (catalogueIds.length === 0) return new Map<string, string>();
+  const catalogue = (
+    await store.listPage(
+      "subject_catalogue",
+      tenantId,
+      { id: { $in: catalogueIds } },
+      { skip: 0, limit: catalogueIds.length },
+    )
+  ).items;
+  const namesByCatalogueId = new Map(
+    catalogue.map((subject) => [text(subject.id), text(subject.name) || "Subject"]),
+  );
+  const catalogueIdByCurriculumSubjectId = new Map(
+    curriculumSubjects.map((subject) => [text(subject.id), text(subject.subjectCatalogueId)]),
+  );
+  return new Map(
+    offerings.map((offering) => {
+      const catalogueId = catalogueIdByCurriculumSubjectId.get(text(offering.curriculumSubjectId));
+      return [text(offering.id), namesByCatalogueId.get(catalogueId ?? "") ?? "Subject"];
+    }),
+  );
+}
+
 export async function generateExaminationOperationsReport(
   value: unknown,
   context: RequestContext,
@@ -37,6 +92,11 @@ export async function generateExaminationOperationsReport(
   const store = dependencies.store ?? planningStore();
   const event = await new PlanningExaminationRepository(store).get(tenantId, eventId);
   if (!event) throw new NotFoundError("examination event was not found");
+  const subjectNames = await subjectNamesByOffering(
+    store,
+    tenantId,
+    event.papers.map((paper) => paper.subjectOfferingId),
+  );
   const user = context.authContext?.user;
   const tenantAdmin = [user?.role, ...(user?.scopes ?? []).map((scope) => scope.roleCode)].some(
     (role) => ["ADMIN", "TENANT_ADMIN"].includes(String(role).toUpperCase()),
@@ -158,7 +218,8 @@ export async function generateExaminationOperationsReport(
       const marksRecorded = Math.min(eligible.candidateCount, marksPage.total);
       return {
         paperId: paper.id,
-        subjectName: paper.subjectName ?? "Subject",
+        subjectName:
+          paper.subjectName?.trim() || subjectNames.get(paper.subjectOfferingId) || "Subject",
         examDate: paper.examDate,
         startTime: paper.startTime,
         candidateCount: eligible.candidateCount,
