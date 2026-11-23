@@ -513,7 +513,8 @@ export async function saveExaminationEvent(
     ...next.history,
     history(existing ?? { ...next, version: 0 }, context, existing ? "UPDATED" : "CREATED", now),
   ];
-  return repository.save(next, existing?.version);
+  const saved = await repository.save(next, existing?.version);
+  return { ...saved, paperCount: saved.papers.length };
 }
 
 export async function deleteExaminationEvent(

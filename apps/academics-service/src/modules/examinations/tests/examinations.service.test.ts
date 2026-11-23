@@ -164,6 +164,7 @@ test("creates an audited draft event with a versioned paper schedule", async () 
   assert.equal(event.status, "DRAFT");
   assert.equal(event.version, 1);
   assert.equal(event.papers.length, 1);
+  assert.equal(event.paperCount, 1);
   assert.equal(event.papers[0]?.maximumMarks, 100);
   assert.equal(event.papers[0]?.schemeComponentId, "component-final");
   assert.deepEqual(
