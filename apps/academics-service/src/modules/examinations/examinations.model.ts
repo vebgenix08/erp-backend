@@ -12,11 +12,18 @@ export type ExaminationEventStatus =
   | "CLOSED"
   | "ARCHIVED"
   | "CANCELLED";
-export type ExaminationEventAction = "PLAN" | "VALIDATE" | "PUBLISH" | "START" | "CANCEL";
+export type ExaminationEventAction =
+  | "PLAN"
+  | "VALIDATE"
+  | "PUBLISH"
+  | "START"
+  | "COMPLETE_CONDUCT"
+  | "CANCEL";
 
 export interface ExaminationPaperRecord {
   id: string;
   subjectOfferingId: string;
+  schemeComponentId?: string;
   subjectName?: string;
   examinationSchemeId?: string;
   examDate: string;

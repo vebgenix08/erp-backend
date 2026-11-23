@@ -23,6 +23,7 @@ import {
   validateExaminationEventPage,
   validateSaveExaminationEvent,
 } from "./examinations.validator";
+import { paperCandidateIds } from "./examination-candidate-scope";
 
 export interface ExaminationDependencies {
   repository?: ExaminationRepository;
@@ -182,6 +183,20 @@ function scheduleIssues(
       message:
         "The selected examination scheme does not match this event's campus, year or programme.",
     });
+  else {
+    const components = Array.isArray(scheme.components)
+      ? (scheme.components as Array<Record<string, unknown>>)
+      : [];
+    const componentIds = new Set(components.map((component) => String(component.id)));
+    for (const paper of event.papers) {
+      if (!paper.schemeComponentId || !componentIds.has(paper.schemeComponentId))
+        issues.push({
+          code: "EXAMINATION_COMPONENT_REQUIRED",
+          message: "Map this paper to a component in the selected result scheme.",
+          paperId: paper.id,
+        });
+    }
+  }
   if (event.papers.length === 0)
     issues.push({
       code: "NO_PAPERS",
@@ -248,6 +263,7 @@ function nextStatus(
     VALIDATE: { PLANNED: "VALIDATED" },
     PUBLISH: { VALIDATED: "PUBLISHED" },
     START: { PUBLISHED: "IN_PROGRESS" },
+    COMPLETE_CONDUCT: { IN_PROGRESS: "EVALUATION_PENDING" },
     CANCEL: {
       DRAFT: "CANCELLED",
       PLANNED: "CANCELLED",
@@ -256,6 +272,59 @@ function nextStatus(
     },
   };
   return transitions[action][status];
+}
+
+async function requireCompleteExaminationAttendance(
+  event: ExaminationEventRecord,
+  tenantId: string,
+  store: PlanningStore,
+) {
+  if (!event.papers.length)
+    throw new ConflictError(
+      "an examination needs at least one scheduled paper before conduct can be completed",
+    );
+  const roster = await store.get("examination_rosters", tenantId, `exam_roster_${event.id}`);
+  if (!roster || !["FROZEN", "AMENDED"].includes(String(roster.status)))
+    throw new ConflictError("freeze the candidate roster before completing exam attendance");
+  const expectedCandidateCount = Number(roster.candidateCount);
+  const pageSize = 500;
+  const firstCandidates = await store.listPage(
+    "examination_candidates",
+    tenantId,
+    { eventId: event.id, status: "ACTIVE" },
+    { skip: 0, limit: pageSize, sort: { classId: 1, rollNumber: 1, admissionNumber: 1 } },
+  );
+  if (firstCandidates.total < 1 || firstCandidates.total !== expectedCandidateCount)
+    throw new ConflictError(
+      "candidate roster changed; reload the roster before completing attendance",
+    );
+  for (const paper of event.papers) {
+    const scopedCandidates = await paperCandidateIds(store, tenantId, event.id, paper, {
+      campusId: event.campusId,
+      academicYearId: event.academicYearId,
+    });
+    if (scopedCandidates.candidateCount < 1)
+      throw new ConflictError(
+        `${paper.subjectName ?? "this paper"} has no active candidates in its subject offering`,
+      );
+    for (let offset = 0; offset < scopedCandidates.candidateIds.length; offset += pageSize) {
+      const candidateIds = scopedCandidates.candidateIds.slice(offset, offset + pageSize);
+      const recorded = await store.listPage(
+        "examination_attendance",
+        tenantId,
+        {
+          eventId: event.id,
+          paperId: paper.id,
+          candidateId: { $in: candidateIds },
+        },
+        { skip: 0, limit: candidateIds.length, sort: { candidateId: 1 } },
+      );
+      if (recorded.total !== candidateIds.length)
+        throw new ConflictError(
+          `record attendance for every eligible candidate in ${paper.subjectName ?? "this paper"} before completing exam conduct`,
+        );
+    }
+  }
 }
 
 export async function listExaminationEventPage(
@@ -368,13 +437,37 @@ export async function saveExaminationEvent(
 
   const store = dependencies.store ?? planningStore();
   const references = dependencies.references ?? planningReferenceReader();
+  let papers = input.papers;
+  if (input.examinationSchemeId) {
+    const scheme = await store.get("examination_schemes", tenantId, input.examinationSchemeId);
+    if (scheme) {
+      const components = Array.isArray(scheme.components)
+        ? (scheme.components as Array<Record<string, unknown>>)
+        : [];
+      const componentIds = new Set(components.map((component) => String(component.id)));
+      papers = input.papers.map((paper) => {
+        if (paper.schemeComponentId && !componentIds.has(paper.schemeComponentId))
+          throw new ValidationError([
+            {
+              field: "papers.schemeComponentId",
+              message: "selected result component is not part of this examination scheme",
+            },
+          ]);
+        if (!paper.schemeComponentId && components.length === 1) {
+          const componentId = String(components[0]?.id ?? "");
+          return componentId ? { ...paper, schemeComponentId: componentId } : paper;
+        }
+        return paper;
+      });
+    }
+  }
   await validateReferences(
     tenantId,
     input.campusId,
     input.academicYearId,
     input.programIds,
     input.classIds,
-    input.papers,
+    papers,
     store,
     references,
   );
@@ -407,7 +500,7 @@ export async function saveExaminationEvent(
     ...(input.examinationSchemeId ? { examinationSchemeId: input.examinationSchemeId } : {}),
     startDate: input.startDate,
     endDate: input.endDate,
-    papers: input.papers,
+    papers,
     status: existing?.status ?? "DRAFT",
     version: (existing?.version ?? 0) + 1,
     history: existing?.history ?? [],
@@ -458,15 +551,33 @@ async function requireCurrentSeating(
     ),
   );
   const rosterVersion = Number(roster.version);
-  const seatingReady = plans.every(
-    (plan) =>
-      plan &&
-      typeof plan.seatingGeneration === "string" &&
-      Number(plan.rosterVersion) === rosterVersion &&
-      Number(plan.candidateCount) === Number(roster.candidateCount) &&
-      Array.isArray(plan.roomIds) &&
-      JSON.stringify(plan.roomIds) === JSON.stringify(plan.seatingRoomIds),
-  );
+  const [activeCandidates, scopedCandidates] = await Promise.all([
+    store.listPage(
+      "examination_candidates",
+      tenantId,
+      { eventId: event.id, status: "ACTIVE" },
+      { skip: 0, limit: 1, sort: { id: 1 } },
+    ),
+    Promise.all(
+      event.papers.map((paper) =>
+        paperCandidateIds(store, tenantId, event.id, paper, {
+          campusId: event.campusId,
+          academicYearId: event.academicYearId,
+        }),
+      ),
+    ),
+  ]);
+  const seatingReady =
+    activeCandidates.total === Number(roster.candidateCount) &&
+    plans.every(
+      (plan, index) =>
+        plan &&
+        typeof plan.seatingGeneration === "string" &&
+        Number(plan.rosterVersion) === rosterVersion &&
+        Number(plan.candidateCount) === scopedCandidates[index]?.candidateCount &&
+        Array.isArray(plan.roomIds) &&
+        JSON.stringify(plan.roomIds) === JSON.stringify(plan.seatingRoomIds),
+    );
   if (!seatingReady)
     throw new ConflictError(
       "assign rooms and generate a current seating plan for every paper before publishing or starting the examination",
@@ -540,6 +651,13 @@ export async function transitionExaminationEvent(
       throw new ConflictError(
         "the examination event can start only within its scheduled date range",
       );
+  }
+  if (input.action === "COMPLETE_CONDUCT") {
+    await requireCompleteExaminationAttendance(
+      event,
+      tenantId,
+      dependencies.store ?? planningStore(),
+    );
   }
   const now = (dependencies.now ?? (() => new Date()))();
   const updated: ExaminationEventRecord = {

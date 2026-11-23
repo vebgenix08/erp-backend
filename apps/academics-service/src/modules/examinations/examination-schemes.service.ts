@@ -27,7 +27,14 @@ export interface ExaminationSchemeDependencies {
 
 const fromDocument = (document: PlanningDocument) => {
   const { _id: _ignored, ...record } = document;
-  return structuredClone(record) as unknown as ExaminationSchemeRecord;
+  return structuredClone({
+    ...record,
+    absentTreatment: record.absentTreatment ?? "WITHHOLD",
+    exemptTreatment: record.exemptTreatment ?? "WITHHOLD",
+    resultAggregation:
+      record.resultAggregation ??
+      (record.scoringModel === "CREDITS" ? "CREDIT_WEIGHTED" : "EQUAL_SUBJECT"),
+  }) as unknown as ExaminationSchemeRecord;
 };
 
 function tenant(context: RequestContext) {
@@ -220,6 +227,7 @@ export async function saveExaminationScheme(
     name: input.name,
     nameKey,
     scoringModel: input.scoringModel,
+    resultAggregation: input.resultAggregation,
     passRule: input.passRule,
     overallPassPercentage: input.overallPassPercentage,
     decimalPlaces: input.decimalPlaces,
@@ -228,6 +236,8 @@ export async function saveExaminationScheme(
     gradeBands: input.gradeBands,
     approvalRoles: input.approvalRoles,
     moderationRequired: input.moderationRequired,
+    absentTreatment: input.absentTreatment,
+    exemptTreatment: input.exemptTreatment,
     status: "DRAFT",
     version,
     history: existing?.history ?? [],

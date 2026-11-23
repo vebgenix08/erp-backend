@@ -63,6 +63,10 @@ const requiredExaminationResolvers = [
   "Query:examinationSchemePage",
   "Query:examinationRosterWorkspace",
   "Query:examinationLogisticsWorkspace",
+  "Query:examinationAttendanceWorkspace",
+  "Query:examinationMarksWorkspace",
+  "Query:examinationEvaluatorQueue",
+  "Query:examinationMarkReviewQueue",
   "Mutation:saveExaminationEvent",
   "Mutation:deleteExaminationEvent",
   "Mutation:transitionExaminationEvent",
@@ -72,6 +76,10 @@ const requiredExaminationResolvers = [
   "Mutation:amendExaminationRoster",
   "Mutation:saveExaminationLogistics",
   "Mutation:generateExaminationSeating",
+  "Mutation:saveExaminationAttendance",
+  "Mutation:saveExaminationMarks",
+  "Mutation:submitExaminationMarkSheet",
+  "Mutation:reviewExaminationMarkSheet",
 ];
 const missingExaminationResolvers = requiredExaminationResolvers.filter((key) => !desired.has(key));
 if (missingExaminationResolvers.length) {

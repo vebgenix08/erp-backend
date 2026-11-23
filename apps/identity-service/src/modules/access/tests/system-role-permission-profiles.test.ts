@@ -83,5 +83,27 @@ test("institution examinations are configured only by administrative exam roles"
   assert.ok(hod.includes("academics.assessment.read"));
   assert.ok(hod.includes("academics.examination.read"));
   assert.ok(teacher.includes("academics.assessment.read"));
+  assert.ok(teacher.includes("academics.examination.read"));
+  assert.ok(teacher.includes("academics.examination.conduct"));
+  assert.ok(teacher.includes("academics.examination.evaluate"));
+  assert.ok(!teacher.includes("academics.examination.manage"));
   assert.ok(teacher.includes("academics.teacher-content.manage"));
+  assert.ok(admin.includes("academics.examination.conduct"));
+  assert.ok(!admin.includes("academics.examination.evaluate"));
+  assert.ok(
+    !(SYSTEM_ROLE_PERMISSION_PROFILES.PRINCIPAL ?? []).includes("academics.examination.evaluate"),
+  );
+  assert.ok(
+    !(SYSTEM_ROLE_PERMISSION_PROFILES.VICE_PRINCIPAL ?? []).includes(
+      "academics.examination.evaluate",
+    ),
+  );
+  assert.ok(
+    !(SYSTEM_ROLE_PERMISSION_PROFILES.EXAM_COORDINATOR ?? []).includes(
+      "academics.examination.evaluate",
+    ),
+  );
+  assert.ok(
+    !(SYSTEM_ROLE_PERMISSION_PROFILES.EXAM_COORDINATOR ?? []).includes("academics.marks.record"),
+  );
 });

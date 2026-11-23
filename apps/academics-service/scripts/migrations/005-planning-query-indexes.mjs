@@ -47,7 +47,9 @@ const commonCollections = [
   "examination_attendance",
   "examination_marks",
   "examination_results",
+  "examination_result_runs",
   "examination_approvals",
+  "examination_correction_cases",
   "marks_sheets",
 ];
 
@@ -67,6 +69,7 @@ const workloadIndexes = [
   ["examination_events", { tenantId: 1, campusId: 1, academicYearId: 1, startDate: 1 }],
   ["examination_events", { tenantId: 1, campusId: 1, status: 1, updatedAt: -1 }],
   ["examination_logistics", { tenantId: 1, campusId: 1, eventId: 1, paperId: 1 }],
+  ["examination_logistics", { tenantId: 1, evaluatorEmployeeIds: 1, updatedAt: -1 }],
   ["examination_schemes", { tenantId: 1, campusId: 1, academicYearId: 1, status: 1 }],
   ["examination_schemes", { tenantId: 1, programId: 1, status: 1 }],
   [
@@ -80,6 +83,9 @@ const workloadIndexes = [
   ["examination_attendance", { tenantId: 1, eventId: 1, paperId: 1, status: 1 }],
   ["examination_marks", { tenantId: 1, eventId: 1, paperId: 1, status: 1 }],
   ["examination_approvals", { tenantId: 1, eventId: 1, resultVersion: 1, status: 1 }],
+  ["examination_result_runs", { tenantId: 1, campusId: 1, status: 1, updatedAt: -1 }],
+  ["examination_correction_cases", { tenantId: 1, eventId: 1, status: 1, requestedAt: -1 }],
+  ["examination_correction_cases", { tenantId: 1, markId: 1, status: 1 }],
 ];
 
 const uniqueIndexes = [
@@ -92,6 +98,7 @@ const uniqueIndexes = [
   ["examination_attendance", { tenantId: 1, eventId: 1, paperId: 1, candidateId: 1 }],
   ["examination_marks", { tenantId: 1, eventId: 1, paperId: 1, candidateId: 1 }],
   ["examination_results", { tenantId: 1, eventId: 1, resultVersion: 1, candidateId: 1 }],
+  ["examination_result_runs", { tenantId: 1, eventId: 1, resultVersion: 1 }],
   ["examination_approvals", { tenantId: 1, eventId: 1, resultVersion: 1, sequence: 1 }],
 ];
 

@@ -156,6 +156,7 @@ import {
   resolveTeacherSectionFollowUp,
   saveTeacherSectionFollowUp,
 } from "../modules/teacher-section/teacher-section.service";
+import { getTeacherSectionExaminationWorkspace } from "../modules/teacher-section/teacher-section-examinations.service";
 import {
   getTeacherCoordinationWorkspace,
   getTeacherDepartmentWorkspace,
@@ -199,6 +200,28 @@ import {
   getExaminationLogisticsWorkspace,
   saveExaminationLogistics,
 } from "../modules/examinations/examination-logistics.service";
+import {
+  getExaminationAttendanceWorkspace,
+  saveExaminationAttendance,
+} from "../modules/examinations/examination-attendance.service";
+import {
+  getExaminationMarksWorkspace,
+  reviewExaminationMarkSheet,
+  getExaminationEvaluatorQueue,
+  getExaminationMarkReviewQueue,
+  saveExaminationMarks,
+  submitExaminationMarkSheet,
+} from "../modules/examinations/examination-marks.service";
+import {
+  approveExaminationResults,
+  applyExaminationCorrection,
+  calculateExaminationResults,
+  decideExaminationCorrection,
+  getExaminationResultsWorkspace,
+  openExaminationCorrection,
+  publishExaminationResults,
+} from "../modules/examinations/examination-results.service";
+import { generateExaminationOperationsReport } from "../modules/examinations/examination-reports.service";
 import {
   archiveTeacherDailyStudentUpdate,
   listTeacherDailyStudentUpdates,
@@ -479,6 +502,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return getTeacherMenteeWorkspace(input(args), ctx);
     case "teacherSectionWorkspace":
       return getTeacherSectionWorkspace(input(args), ctx);
+    case "teacherSectionExaminationWorkspace":
+      return getTeacherSectionExaminationWorkspace(input(args), ctx);
     case "teacherDepartmentWorkspace":
       return getTeacherDepartmentWorkspace(input(args), ctx);
     case "teacherCoordinationWorkspace":
@@ -497,12 +522,24 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return listExaminationEventPage(input(args), ctx);
     case "examinationEventWorkspace":
       return getExaminationEventWorkspace({ id: id(args) }, ctx);
+    case "generateExaminationOperationsReport":
+      return generateExaminationOperationsReport({ eventId: args.eventId }, ctx);
     case "examinationSchemePage":
       return listExaminationSchemePage(input(args), ctx);
     case "examinationRosterWorkspace":
       return getExaminationRosterWorkspace(input(args), ctx);
     case "examinationLogisticsWorkspace":
       return getExaminationLogisticsWorkspace(input(args), ctx);
+    case "examinationAttendanceWorkspace":
+      return getExaminationAttendanceWorkspace(input(args), ctx);
+    case "examinationMarksWorkspace":
+      return getExaminationMarksWorkspace(input(args), ctx);
+    case "examinationEvaluatorQueue":
+      return getExaminationEvaluatorQueue(input(args), ctx);
+    case "examinationMarkReviewQueue":
+      return getExaminationMarkReviewQueue(input(args), ctx);
+    case "examinationResultsWorkspace":
+      return getExaminationResultsWorkspace(input(args), ctx);
     case "teacherMarksWorkspace":
       return getTeacherMarksWorkspace(input(args), ctx);
     case "marksModerationQueue":
@@ -745,6 +782,26 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return saveExaminationLogistics(input(args), ctx);
     case "generateExaminationSeating":
       return generateExaminationSeating(input(args), ctx);
+    case "saveExaminationAttendance":
+      return saveExaminationAttendance(input(args), ctx);
+    case "saveExaminationMarks":
+      return saveExaminationMarks(input(args), ctx);
+    case "submitExaminationMarkSheet":
+      return submitExaminationMarkSheet(input(args), ctx);
+    case "reviewExaminationMarkSheet":
+      return reviewExaminationMarkSheet(input(args), ctx);
+    case "calculateExaminationResults":
+      return calculateExaminationResults(input(args), ctx);
+    case "approveExaminationResults":
+      return approveExaminationResults(input(args), ctx);
+    case "publishExaminationResults":
+      return publishExaminationResults(input(args), ctx);
+    case "openExaminationCorrection":
+      return openExaminationCorrection(input(args), ctx);
+    case "decideExaminationCorrection":
+      return decideExaminationCorrection(input(args), ctx);
+    case "applyExaminationCorrection":
+      return applyExaminationCorrection(input(args), ctx);
     case "saveTeacherMarks":
       return saveTeacherMarks(input(args), ctx);
     case "moderateMarksSheet":

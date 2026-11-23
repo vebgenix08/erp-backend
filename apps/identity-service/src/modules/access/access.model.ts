@@ -155,6 +155,8 @@ const SERVICE_PERMISSION_CODES = [
   "academics.assessment.manage",
   "academics.examination.read",
   "academics.examination.manage",
+  "academics.examination.conduct",
+  "academics.examination.evaluate",
   "academics.marks.record",
   "academics.marks.approve",
   "academics.attendance.read",

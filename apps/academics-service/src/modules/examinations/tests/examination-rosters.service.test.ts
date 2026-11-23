@@ -108,6 +108,7 @@ async function fixture() {
     academicYearId: yearId,
     programId,
     status: "ACTIVE",
+    version: 1,
   });
   await store.insert("subject_offerings", tenantId, {
     _id: "offering-a",
@@ -128,6 +129,10 @@ async function fixture() {
     academicYearId: yearId,
     programId,
     status: "ACTIVE",
+    version: 1,
+    components: [
+      { id: "component-final", code: "FINAL", name: "Final examination", maximumMarks: 100 },
+    ],
   });
   const references = {
     listCampuses: async () => [{ _id: campusId, id: campusId, tenantId, name: "Main Campus" }],

@@ -53,8 +53,11 @@ export const planningCollections = [
   "examination_seats",
   "examination_attendance",
   "examination_marks",
+  "examination_mark_sheets",
   "examination_results",
+  "examination_result_runs",
   "examination_approvals",
+  "examination_correction_cases",
   "marks_sheets",
 ] as const;
 export type PlanningCollection = (typeof planningCollections)[number];
@@ -132,10 +135,17 @@ function matchesInMemoryFilter(document: PlanningDocument, filter: Record<string
       const range = expected as {
         $gte?: unknown;
         $lte?: unknown;
+        $in?: unknown[];
         $exists?: unknown;
         $regex?: unknown;
         $options?: unknown;
       };
+      if (Array.isArray(range.$in)) {
+        const matches = Array.isArray(actual)
+          ? actual.some((item) => range.$in?.includes(item))
+          : range.$in.includes(actual);
+        if (!matches) return false;
+      }
       if (range.$gte !== undefined && String(actual ?? "") < String(range.$gte)) return false;
       if (range.$lte !== undefined && String(actual ?? "") > String(range.$lte)) return false;
       if (range.$exists !== undefined && (actual !== undefined) !== Boolean(range.$exists))
@@ -147,6 +157,7 @@ function matchesInMemoryFilter(document: PlanningDocument, filter: Record<string
       }
       return true;
     }
+    if (Array.isArray(actual)) return actual.includes(expected);
     return actual === expected;
   });
 }
@@ -218,6 +229,13 @@ export class InMemoryPlanningStore implements PlanningStore {
     if (collection === "examination_logistics") {
       if (documents.has(document.id)) throw new Error("duplicate examination logistics record");
       this.assertUniqueExaminationSlots(document);
+    }
+    if (
+      collection === "examination_attendance" ||
+      collection === "examination_marks" ||
+      collection === "examination_mark_sheets"
+    ) {
+      if (documents.has(document.id)) throw new Error(`duplicate ${collection} record`);
     }
     documents.set(document.id, structuredClone(document));
     return structuredClone(document);
@@ -348,6 +366,7 @@ class MongoPlanningStore implements PlanningStore {
           await Promise.all([
             collection.createIndex({ tenantId: 1, eventId: 1, paperId: 1 }, { unique: true }),
             collection.createIndex({ tenantId: 1, campusId: 1, eventId: 1, paperId: 1 }),
+            collection.createIndex({ tenantId: 1, evaluatorEmployeeIds: 1, updatedAt: -1 }),
             collection.createIndex(
               { tenantId: 1, campusId: 1, reservationSlots: 1 },
               { unique: true },
@@ -388,11 +407,23 @@ class MongoPlanningStore implements PlanningStore {
             collection.createIndex({ tenantId: 1, eventId: 1, paperId: 1, status: 1 }),
           ]);
         }
+        if (name === "examination_mark_sheets") {
+          await Promise.all([
+            collection.createIndex({ tenantId: 1, eventId: 1, paperId: 1 }, { unique: true }),
+            collection.createIndex({ tenantId: 1, campusId: 1, status: 1, updatedAt: -1 }),
+          ]);
+        }
         if (name === "examination_results") {
           await collection.createIndex(
             { tenantId: 1, eventId: 1, resultVersion: 1, candidateId: 1 },
             { unique: true },
           );
+        }
+        if (name === "examination_result_runs") {
+          await Promise.all([
+            collection.createIndex({ tenantId: 1, eventId: 1, resultVersion: 1 }, { unique: true }),
+            collection.createIndex({ tenantId: 1, campusId: 1, status: 1, updatedAt: -1 }),
+          ]);
         }
         if (name === "examination_approvals") {
           await Promise.all([
@@ -401,6 +432,12 @@ class MongoPlanningStore implements PlanningStore {
               { unique: true },
             ),
             collection.createIndex({ tenantId: 1, eventId: 1, resultVersion: 1, status: 1 }),
+          ]);
+        }
+        if (name === "examination_correction_cases") {
+          await Promise.all([
+            collection.createIndex({ tenantId: 1, eventId: 1, status: 1, requestedAt: -1 }),
+            collection.createIndex({ tenantId: 1, markId: 1, status: 1 }),
           ]);
         }
         return createMongoCollectionAdapter(collection);

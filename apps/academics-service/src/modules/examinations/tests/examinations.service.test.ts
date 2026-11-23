@@ -114,6 +114,7 @@ async function fixture() {
     programId,
     classId,
     sectionId: "section-a",
+    targetType: "SECTION",
     curriculumSubjectId: "curriculum-mathematics",
     status: "ACTIVE",
   });
@@ -137,6 +138,10 @@ async function fixture() {
     academicYearId,
     programId,
     status: "ACTIVE",
+    version: 1,
+    components: [
+      { id: "component-final", code: "FINAL", name: "Final examination", maximumMarks: 100 },
+    ],
   });
   const references = {
     listCampuses: async () => [{ _id: campusId, id: campusId, tenantId, name: "Main Campus" }],
@@ -160,6 +165,7 @@ test("creates an audited draft event with a versioned paper schedule", async () 
   assert.equal(event.version, 1);
   assert.equal(event.papers.length, 1);
   assert.equal(event.papers[0]?.maximumMarks, 100);
+  assert.equal(event.papers[0]?.schemeComponentId, "component-final");
   assert.deepEqual(
     event.history.map((item) => [item.action, item.version]),
     [["CREATED", 1]],
@@ -168,6 +174,44 @@ test("creates an audited draft event with a versioned paper schedule", async () 
   assert.equal(workspace.canManage, true);
   assert.deepEqual(workspace.issues, []);
   assert.equal(workspace.event.papers[0]?.subjectName, "Applied Mathematics");
+});
+
+test("requires each paper to map a component when the result scheme has several components", async () => {
+  const dependencies = await fixture();
+  const scheme = await dependencies.store.get("examination_schemes", tenantId, "scheme-active");
+  if (!scheme) throw new Error("expected the active scheme to exist");
+  await dependencies.store.replace("examination_schemes", tenantId, scheme.id, 1, {
+    ...scheme,
+    _id: scheme.id,
+    version: 2,
+    components: [
+      { id: "component-internal", code: "IA", name: "Internal", maximumMarks: 20 },
+      { id: "component-final", code: "SA", name: "Final", maximumMarks: 80 },
+    ],
+  });
+
+  const event = await saveExaminationEvent(eventInput(), context(), dependencies);
+  const workspace = await getExaminationEventWorkspace({ id: event.id }, context(), dependencies);
+  assert.ok(workspace.issues.some((issue) => issue.code === "EXAMINATION_COMPONENT_REQUIRED"));
+
+  const mapped = await saveExaminationEvent(
+    eventInput({
+      id: event.id,
+      expectedVersion: event.version,
+      papers: [{ ...eventInput().papers[0], schemeComponentId: "component-final" }],
+    }),
+    context(),
+    dependencies,
+  );
+  assert.equal(mapped.papers[0]?.schemeComponentId, "component-final");
+  const mappedWorkspace = await getExaminationEventWorkspace(
+    { id: event.id },
+    context(),
+    dependencies,
+  );
+  assert.ok(
+    !mappedWorkspace.issues.some((issue) => issue.code === "EXAMINATION_COMPONENT_REQUIRED"),
+  );
 });
 
 test("requires current campus/year references and rejects offerings outside the event scope", async () => {
@@ -275,6 +319,27 @@ test("uses optimistic versions and prevents editing after publication", async ()
     status: "FROZEN",
     version: 1,
     candidateCount: 1,
+  });
+  await dependencies.store.insert("examination_candidates", tenantId, {
+    _id: `exam_candidate_${created.id}_candidate-one`,
+    id: `exam_candidate_${created.id}_candidate-one`,
+    tenantId,
+    eventId: created.id,
+    enrollmentId: "enrollment-candidate-one",
+    studentId: "student-candidate-one",
+    campusId,
+    academicYearId,
+    programId,
+    classId,
+    sectionId: "section-a",
+    studentName: "Candidate One",
+    admissionNumber: "ADM/26-27/000001",
+    registrationNumber: "REG/26-27/000001",
+    status: "ACTIVE",
+    version: 1,
+    history: [],
+    createdAt: now().toISOString(),
+    updatedAt: now().toISOString(),
   });
   await assert.rejects(
     transitionExaminationEvent(

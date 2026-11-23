@@ -74,6 +74,9 @@ function paper(value: unknown, index: number): ExaminationPaperRecord {
   return {
     id: optionalText(row.id) ?? `paper-${index + 1}`,
     subjectOfferingId: text(row.subjectOfferingId, `${field}.subjectOfferingId`),
+    ...(optionalText(row.schemeComponentId)
+      ? { schemeComponentId: optionalText(row.schemeComponentId)! }
+      : {}),
     ...(optionalText(row.examinationSchemeId)
       ? { examinationSchemeId: optionalText(row.examinationSchemeId)! }
       : {}),
@@ -126,16 +129,20 @@ export function validateSaveExaminationEvent(value: unknown) {
   if (papers.length > 1000)
     throw new ValidationError([{ field: "papers", message: "an event cannot exceed 1000 papers" }]);
   const paperIds = new Set<string>();
-  const offerings = new Set<string>();
+  const offeringComponents = new Set<string>();
   for (const item of papers) {
     if (paperIds.has(item.id))
       throw new ValidationError([{ field: "papers", message: "paper ids must be unique" }]);
-    if (offerings.has(item.subjectOfferingId))
+    const offeringComponent = `${item.subjectOfferingId}:${item.schemeComponentId ?? "UNMAPPED"}`;
+    if (offeringComponents.has(offeringComponent))
       throw new ValidationError([
-        { field: "papers", message: "a subject offering can appear only once in an event" },
+        {
+          field: "papers",
+          message: "a subject offering can appear once per result component in an event",
+        },
       ]);
     paperIds.add(item.id);
-    offerings.add(item.subjectOfferingId);
+    offeringComponents.add(offeringComponent);
     if (item.examDate < startDate || item.examDate > endDate)
       throw new ValidationError([
         { field: "papers", message: "each paper date must fall inside the event date range" },
@@ -206,6 +213,7 @@ export function validateExaminationEventAction(value: unknown) {
       "VALIDATE",
       "PUBLISH",
       "START",
+      "COMPLETE_CONDUCT",
       "CANCEL",
     ] as const) as ExaminationEventAction,
     ...(optionalText(input.reason) ? { reason: optionalText(input.reason)! } : {}),

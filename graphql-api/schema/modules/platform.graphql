@@ -309,6 +309,9 @@ type Query {
   teacherMentees(input: TeacherMentoringPageInput!): TeacherMentoringPage!
   teacherMenteeWorkspace(input: TeacherMenteeWorkspaceInput!): TeacherMenteeWorkspace!
   teacherSectionWorkspace(input: TeacherSectionWorkspaceInput!): TeacherSectionWorkspace!
+  teacherSectionExaminationWorkspace(
+    input: TeacherSectionExaminationWorkspaceInput!
+  ): TeacherSectionExaminationWorkspace!
   teacherDepartmentWorkspace(input: TeacherDepartmentWorkspaceInput!): TeacherDepartmentWorkspace!
   teacherCoordinationWorkspace(input: TeacherDepartmentWorkspaceInput!): TeacherDepartmentWorkspace!
   teacherLeadershipWorkspace(input: TeacherDepartmentWorkspaceInput!): TeacherDepartmentWorkspace!
@@ -318,11 +321,21 @@ type Query {
   assessmentDefinitionPage(input: AssessmentDefinitionPageInput!): AssessmentDefinitionPage!
   examinationEventPage(input: ExaminationEventPageInput!): ExaminationEventPage!
   examinationEventWorkspace(id: ID!): ExaminationEventWorkspace!
+  generateExaminationOperationsReport(eventId: ID!): ExaminationOperationsReport!
   examinationSchemePage(input: ExaminationSchemePageInput!): ExaminationSchemePage!
   examinationRosterWorkspace(input: ExaminationRosterWorkspaceInput!): ExaminationRosterWorkspace!
   examinationLogisticsWorkspace(
     input: ExaminationLogisticsWorkspaceInput!
   ): ExaminationLogisticsWorkspace!
+  examinationAttendanceWorkspace(
+    input: ExaminationAttendanceWorkspaceInput!
+  ): ExaminationAttendanceWorkspace!
+  examinationMarksWorkspace(input: ExaminationMarksWorkspaceInput!): ExaminationMarksWorkspace!
+  examinationEvaluatorQueue(input: ExaminationMarkQueuePageInput!): ExaminationMarkQueuePage!
+  examinationMarkReviewQueue(input: ExaminationMarkQueuePageInput!): ExaminationMarkQueuePage!
+  examinationResultsWorkspace(
+    input: ExaminationResultsWorkspaceInput!
+  ): ExaminationResultsWorkspace!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
   marksModerationQueue(input: MarksModerationQueueInput!): MarksModerationQueue!
   teacherDailyStudentUpdates(input: DailyStudentUpdatePageInput!): DailyStudentUpdatePage!
@@ -491,6 +504,18 @@ type Mutation {
   amendExaminationRoster(input: AmendExaminationRosterInput!): ExaminationRoster!
   saveExaminationLogistics(input: SaveExaminationLogisticsInput!): ExaminationLogistics!
   generateExaminationSeating(input: GenerateExaminationSeatingInput!): ExaminationLogistics!
+  saveExaminationAttendance(
+    input: SaveExaminationAttendanceInput!
+  ): ExaminationAttendanceBatchResult!
+  saveExaminationMarks(input: SaveExaminationMarksInput!): ExaminationMarksBatchResult!
+  submitExaminationMarkSheet(input: SubmitExaminationMarkSheetInput!): ExaminationMarkSheet!
+  reviewExaminationMarkSheet(input: ReviewExaminationMarkSheetInput!): ExaminationMarkSheet!
+  calculateExaminationResults(input: CalculateExaminationResultsInput!): ExaminationResultRun!
+  approveExaminationResults(input: ApproveExaminationResultsInput!): ExaminationResultRun!
+  publishExaminationResults(input: ExaminationResultsActionInput!): ExaminationResultRun!
+  openExaminationCorrection(input: OpenExaminationCorrectionInput!): ExaminationCorrectionCase!
+  decideExaminationCorrection(input: DecideExaminationCorrectionInput!): ExaminationCorrectionCase!
+  applyExaminationCorrection(input: ApplyExaminationCorrectionInput!): ExaminationCorrectionCase!
   deleteAssessmentDefinition(input: DeleteAssessmentDefinitionInput!): Boolean!
   setAssessmentDefinitionStatus(input: SetAssessmentDefinitionStatusInput!): AssessmentDefinition!
   saveTeacherMarks(input: SaveTeacherMarksInput!): MarksSheet!

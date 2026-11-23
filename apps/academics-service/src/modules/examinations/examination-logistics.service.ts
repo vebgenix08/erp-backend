@@ -20,6 +20,7 @@ import type {
   ExaminationSeatRecord,
 } from "./examination-logistics.model";
 import type { ExaminationCandidateRecord } from "./examination-rosters.model";
+import { paperCandidateFilter, paperCandidateIds } from "./examination-candidate-scope";
 
 export interface ExaminationLogisticsDependencies {
   store?: PlanningStore;
@@ -419,12 +420,17 @@ export async function getExaminationLogisticsWorkspace(
   const references = includeStaff
     ? (dependencies.references ?? planningReferenceReader())
     : undefined;
-  const [rooms, count, roster, planDocument] = await Promise.all([
+  const [rooms, activeRosterCount, roster, planDocument, scopedCandidates] = await Promise.all([
     activeRooms(store, event, tenantId),
     activeCandidateCount(store, eventId, tenantId),
     store.get("examination_rosters", tenantId, rosterId(eventId)),
     store.get("examination_logistics", tenantId, roomPlanId(eventId, paperId)),
+    paperCandidateIds(store, tenantId, eventId, getPaper(event, paperId), {
+      campusId: event.campusId,
+      academicYearId: event.academicYearId,
+    }),
   ]);
+  const count = scopedCandidates.candidateCount;
   const [availableStaffResult, availableEvaluatorsResult] = references?.listActiveCampusEmployees
     ? await Promise.all([
         references.listActiveCampusEmployees(tenantId, event.campusId, {
@@ -461,6 +467,7 @@ export async function getExaminationLogisticsWorkspace(
     plan?.seatingGeneration &&
       plan.rosterVersion === rosterVersion &&
       plan.candidateCount === count &&
+      activeRosterCount === Number(roster?.candidateCount ?? 0) &&
       JSON.stringify(plan.roomIds) === JSON.stringify(plan.seatingRoomIds),
   );
   const page = pageNumber(input.page, 1, 1_000_000);
@@ -510,9 +517,14 @@ export async function saveExaminationLogistics(
   const store = dependencies.store ?? planningStore();
   const tenantId = tenant(context);
   const roster = await loadRoster(store, event, tenantId);
-  const candidateCount = await activeCandidateCount(store, eventId, tenantId);
-  if (candidateCount !== roster.candidateCount)
+  const activeRosterCount = await activeCandidateCount(store, eventId, tenantId);
+  if (activeRosterCount !== roster.candidateCount)
     throw new ConflictError("candidate roster count changed; reload the examination roster");
+  const expectedScope = { campusId: event.campusId, academicYearId: event.academicYearId };
+  const scopedCandidates = await paperCandidateIds(store, tenantId, eventId, paper, expectedScope);
+  const candidateCount = scopedCandidates.candidateCount;
+  if (candidateCount < 1)
+    throw new ConflictError("this paper has no active candidates in its subject offering");
   const id = roomPlanId(eventId, paperId);
   const currentDocument = await store.get("examination_logistics", tenantId, id);
   const current = currentDocument ? fromLogisticsDocument(currentDocument) : null;
@@ -644,9 +656,16 @@ export async function generateExaminationSeating(
   const plan = fromLogisticsDocument(planDocument);
   if (plan.version !== version)
     throw new ConflictError("room plan changed; reload before generating seating");
-  const candidateCount = await activeCandidateCount(store, eventId, tenantId);
-  if (candidateCount !== roster.candidateCount)
+  const activeRosterCount = await activeCandidateCount(store, eventId, tenantId);
+  if (activeRosterCount !== roster.candidateCount)
     throw new ConflictError("candidate roster count changed; reload the examination roster");
+  const expectedScope = { campusId: event.campusId, academicYearId: event.academicYearId };
+  const scopedCandidates = await paperCandidateIds(store, tenantId, eventId, paper, expectedScope);
+  const candidateCount = scopedCandidates.candidateCount;
+  if (candidateCount < 1)
+    throw new ConflictError("this paper has no active candidates in its subject offering");
+  if (plan.candidateCount !== candidateCount)
+    throw new ConflictError("paper eligibility changed; reload and save room assignments again");
   const rooms = await validateRoomSelection(
     store,
     event,
@@ -657,12 +676,13 @@ export async function generateExaminationSeating(
     plan.id,
   );
   const candidates: ExaminationCandidateRecord[] = [];
+  const paperScope = await paperCandidateFilter(store, tenantId, paper, expectedScope);
   let skip = 0;
   while (skip < candidateCount) {
     const batch = await store.listPage(
       "examination_candidates",
       tenantId,
-      { eventId, status: "ACTIVE" },
+      { eventId, status: "ACTIVE", ...paperScope },
       { skip, limit: 500, sort: { classId: 1, rollNumber: 1, admissionNumber: 1 } },
     );
     candidates.push(...batch.items.map((row) => fromDocument<ExaminationCandidateRecord>(row)));

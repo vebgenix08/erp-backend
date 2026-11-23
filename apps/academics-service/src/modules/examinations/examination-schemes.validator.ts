@@ -145,6 +145,11 @@ export function validateSaveExaminationScheme(value: unknown) {
     "CREDITS",
     "PASS_FAIL",
   ] as const) as ExaminationScoringModel;
+  const resultAggregation = oneOf(
+    input.resultAggregation ?? (scoringModel === "CREDITS" ? "CREDIT_WEIGHTED" : "EQUAL_SUBJECT"),
+    "resultAggregation",
+    ["EQUAL_SUBJECT", "TOTAL_MARKS", "CREDIT_WEIGHTED"] as const,
+  );
   const approvalRoles = Array.isArray(input.approvalRoles)
     ? input.approvalRoles.map((role, index) =>
         oneOf(role, `approvalRoles.${index}`, [
@@ -174,6 +179,10 @@ export function validateSaveExaminationScheme(value: unknown) {
       },
     ]);
   const gradeRows = gradeBands(input.gradeBands, scoringModel);
+  if (scoringModel === "CREDITS" && gradeRows.some((band) => band.gradePoint === undefined))
+    throw new ValidationError([
+      { field: "gradeBands", message: "credit-based results require a grade point on every band" },
+    ]);
   const decimalPlaces = Number(input.decimalPlaces ?? 0);
   if (!Number.isInteger(decimalPlaces) || decimalPlaces < 0 || decimalPlaces > 4)
     throw new ValidationError([
@@ -189,6 +198,7 @@ export function validateSaveExaminationScheme(value: unknown) {
     ...(optionalText(input.programId) ? { programId: optionalText(input.programId)! } : {}),
     name: text(input.name, "name"),
     scoringModel,
+    resultAggregation,
     passRule,
     overallPassPercentage: number(
       input.overallPassPercentage ?? 0,
@@ -207,6 +217,15 @@ export function validateSaveExaminationScheme(value: unknown) {
     gradeBands: gradeRows,
     approvalRoles: approvalRoles as ExaminationApprovalRole[],
     moderationRequired: boolean(input.moderationRequired, "moderationRequired", true),
+    absentTreatment: oneOf(input.absentTreatment ?? "WITHHOLD", "absentTreatment", [
+      "ZERO",
+      "WITHHOLD",
+    ] as const),
+    exemptTreatment: oneOf(input.exemptTreatment ?? "WITHHOLD", "exemptTreatment", [
+      "EXCLUDE",
+      "ZERO",
+      "WITHHOLD",
+    ] as const),
     ...(input.expectedVersion === undefined
       ? {}
       : {

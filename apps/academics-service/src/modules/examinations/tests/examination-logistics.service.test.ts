@@ -162,6 +162,16 @@ async function fixture() {
   const events = new PlanningExaminationRepository(store);
   const exam = event();
   await events.save(exam);
+  await store.insert("subject_offerings", tenantId, {
+    _id: "offering-mathematics",
+    id: "offering-mathematics",
+    tenantId,
+    campusId,
+    academicYearId: exam.academicYearId,
+    targetType: "SECTION",
+    sectionId: "section-a",
+    status: "ACTIVE",
+  });
   await store.insert("examination_rosters", tenantId, {
     _id: `exam_roster_${eventId}`,
     id: `exam_roster_${eventId}`,
@@ -342,6 +352,16 @@ test("assigns campus staff by duty and prevents overlapping examination duty con
     ],
   });
   const secondRosterId = `exam_roster_${secondEvent.id}`;
+  await dependencies.store.insert("subject_offerings", tenantId, {
+    _id: "offering-language",
+    id: "offering-language",
+    tenantId,
+    campusId,
+    academicYearId: secondEvent.academicYearId,
+    targetType: "SECTION",
+    sectionId: "section-a",
+    status: "ACTIVE",
+  });
   await dependencies.store.insert("examination_rosters", tenantId, {
     _id: secondRosterId,
     id: secondRosterId,
@@ -416,6 +436,16 @@ test("room allocation detects overlapping papers reserving the same campus room"
     ],
   });
   const secondRosterId = `exam_roster_${secondPaperEvent.id}`;
+  await dependencies.store.insert("subject_offerings", tenantId, {
+    _id: "offering-physics",
+    id: "offering-physics",
+    tenantId,
+    campusId,
+    academicYearId: secondPaperEvent.academicYearId,
+    targetType: "SECTION",
+    sectionId: "section-a",
+    status: "ACTIVE",
+  });
   await dependencies.store.insert("examination_rosters", tenantId, {
     _id: secondRosterId,
     id: secondRosterId,
@@ -469,6 +499,16 @@ test("simultaneous overlapping room allocations are serialized by reservation cl
     ],
   });
   const secondRosterId = `exam_roster_${secondEvent.id}`;
+  await dependencies.store.insert("subject_offerings", tenantId, {
+    _id: "offering-physics",
+    id: "offering-physics",
+    tenantId,
+    campusId,
+    academicYearId: secondEvent.academicYearId,
+    targetType: "SECTION",
+    sectionId: "section-a",
+    status: "ACTIVE",
+  });
   await dependencies.store.insert("examination_rosters", tenantId, {
     _id: secondRosterId,
     id: secondRosterId,

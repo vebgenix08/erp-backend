@@ -1,6 +1,9 @@
 export type ExaminationScoringModel = "MARKS" | "CREDITS" | "PASS_FAIL";
+export type ExaminationResultAggregation = "EQUAL_SUBJECT" | "TOTAL_MARKS" | "CREDIT_WEIGHTED";
 export type ExaminationPassRule = "OVERALL" | "EACH_COMPONENT";
 export type ExaminationRoundingMode = "HALF_UP" | "HALF_EVEN" | "DOWN" | "UP";
+export type ExaminationAbsentTreatment = "ZERO" | "WITHHOLD";
+export type ExaminationExemptTreatment = "EXCLUDE" | "ZERO" | "WITHHOLD";
 export type ExaminationSchemeStatus = "DRAFT" | "ACTIVE" | "INACTIVE";
 export type ExaminationApprovalRole =
   | "PRINCIPAL"
@@ -47,6 +50,7 @@ export interface ExaminationSchemeRecord {
   name: string;
   nameKey: string;
   scoringModel: ExaminationScoringModel;
+  resultAggregation: ExaminationResultAggregation;
   passRule: ExaminationPassRule;
   overallPassPercentage: number;
   decimalPlaces: number;
@@ -55,6 +59,8 @@ export interface ExaminationSchemeRecord {
   gradeBands: ExaminationSchemeGradeBand[];
   approvalRoles: ExaminationApprovalRole[];
   moderationRequired: boolean;
+  absentTreatment: ExaminationAbsentTreatment;
+  exemptTreatment: ExaminationExemptTreatment;
   status: ExaminationSchemeStatus;
   version: number;
   history: ExaminationSchemeHistoryEntry[];
