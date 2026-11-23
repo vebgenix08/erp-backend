@@ -3177,6 +3177,24 @@ input AmendExaminationRosterInput {
   expectedVersion: Int!
   reason: String!
 }
+input ExaminationLogisticsWorkspaceInput {
+  eventId: ID!
+  paperId: ID!
+  search: String
+  page: Int = 1
+  pageSize: Int = 50
+}
+input SaveExaminationLogisticsInput {
+  eventId: ID!
+  paperId: ID!
+  roomIds: [ID!]!
+  expectedVersion: Int
+}
+input GenerateExaminationSeatingInput {
+  eventId: ID!
+  paperId: ID!
+  expectedVersion: Int!
+}
 type ExaminationSchemeComponent {
   id: ID!
   code: String!
@@ -3290,6 +3308,73 @@ type ExaminationRosterWorkspace {
   eventId: ID!
   roster: ExaminationRoster
   candidates: ExaminationCandidatePage!
+}
+type ExaminationLogisticsHistoryEntry {
+  version: Int!
+  action: String!
+  actorId: ID!
+  occurredAt: AWSDateTime!
+  reason: String
+}
+type ExaminationLogistics {
+  id: ID!
+  eventId: ID!
+  paperId: ID!
+  campusId: ID!
+  roomIds: [ID!]!
+  version: Int!
+  candidateCount: Int!
+  rosterVersion: Int
+  seatingGeneration: String
+  seatingRoomIds: [ID!]
+  seatingGeneratedBy: ID
+  seatingGeneratedAt: AWSDateTime
+  history: [ExaminationLogisticsHistoryEntry!]!
+  createdBy: ID!
+  createdAt: AWSDateTime!
+  updatedBy: ID!
+  updatedAt: AWSDateTime!
+}
+type ExaminationLogisticsRoom {
+  id: ID!
+  code: String!
+  name: String!
+  capacity: Int!
+  roomType: String!
+}
+type ExaminationSeat {
+  id: ID!
+  eventId: ID!
+  paperId: ID!
+  candidateId: ID!
+  studentId: ID!
+  studentName: String!
+  admissionNumber: String!
+  registrationNumber: String!
+  classId: ID!
+  sectionId: ID
+  rollNumber: String
+  roomId: ID!
+  roomCode: String!
+  roomName: String!
+  seatLabel: String!
+  createdAt: AWSDateTime!
+}
+type ExaminationSeatPage {
+  items: [ExaminationSeat!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+}
+type ExaminationLogisticsWorkspace {
+  eventId: ID!
+  paperId: ID!
+  plan: ExaminationLogistics
+  rooms: [ExaminationLogisticsRoom!]!
+  activeCandidateCount: Int!
+  seatingCurrent: Boolean!
+  seats: ExaminationSeatPage!
 }
 type AssessmentGradeBand {
   code: String!
@@ -5710,6 +5795,9 @@ type Query {
   examinationEventWorkspace(id: ID!): ExaminationEventWorkspace!
   examinationSchemePage(input: ExaminationSchemePageInput!): ExaminationSchemePage!
   examinationRosterWorkspace(input: ExaminationRosterWorkspaceInput!): ExaminationRosterWorkspace!
+  examinationLogisticsWorkspace(
+    input: ExaminationLogisticsWorkspaceInput!
+  ): ExaminationLogisticsWorkspace!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
   marksModerationQueue(input: MarksModerationQueueInput!): MarksModerationQueue!
   teacherDailyStudentUpdates(input: DailyStudentUpdatePageInput!): DailyStudentUpdatePage!
@@ -5876,6 +5964,8 @@ type Mutation {
   transitionExaminationScheme(input: ExaminationSchemeActionInput!): ExaminationScheme!
   freezeExaminationRoster(input: FreezeExaminationRosterInput!): ExaminationRoster!
   amendExaminationRoster(input: AmendExaminationRosterInput!): ExaminationRoster!
+  saveExaminationLogistics(input: SaveExaminationLogisticsInput!): ExaminationLogistics!
+  generateExaminationSeating(input: GenerateExaminationSeatingInput!): ExaminationLogistics!
   deleteAssessmentDefinition(input: DeleteAssessmentDefinitionInput!): Boolean!
   setAssessmentDefinitionStatus(input: SetAssessmentDefinitionStatusInput!): AssessmentDefinition!
   saveTeacherMarks(input: SaveTeacherMarksInput!): MarksSheet!

@@ -320,6 +320,9 @@ type Query {
   examinationEventWorkspace(id: ID!): ExaminationEventWorkspace!
   examinationSchemePage(input: ExaminationSchemePageInput!): ExaminationSchemePage!
   examinationRosterWorkspace(input: ExaminationRosterWorkspaceInput!): ExaminationRosterWorkspace!
+  examinationLogisticsWorkspace(
+    input: ExaminationLogisticsWorkspaceInput!
+  ): ExaminationLogisticsWorkspace!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
   marksModerationQueue(input: MarksModerationQueueInput!): MarksModerationQueue!
   teacherDailyStudentUpdates(input: DailyStudentUpdatePageInput!): DailyStudentUpdatePage!
@@ -486,6 +489,8 @@ type Mutation {
   transitionExaminationScheme(input: ExaminationSchemeActionInput!): ExaminationScheme!
   freezeExaminationRoster(input: FreezeExaminationRosterInput!): ExaminationRoster!
   amendExaminationRoster(input: AmendExaminationRosterInput!): ExaminationRoster!
+  saveExaminationLogistics(input: SaveExaminationLogisticsInput!): ExaminationLogistics!
+  generateExaminationSeating(input: GenerateExaminationSeatingInput!): ExaminationLogistics!
   deleteAssessmentDefinition(input: DeleteAssessmentDefinitionInput!): Boolean!
   setAssessmentDefinitionStatus(input: SetAssessmentDefinitionStatusInput!): AssessmentDefinition!
   saveTeacherMarks(input: SaveTeacherMarksInput!): MarksSheet!

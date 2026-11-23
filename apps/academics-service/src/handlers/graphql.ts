@@ -195,6 +195,11 @@ import {
   getExaminationRosterWorkspace,
 } from "../modules/examinations/examination-rosters.service";
 import {
+  generateExaminationSeating,
+  getExaminationLogisticsWorkspace,
+  saveExaminationLogistics,
+} from "../modules/examinations/examination-logistics.service";
+import {
   archiveTeacherDailyStudentUpdate,
   listTeacherDailyStudentUpdates,
   publishTeacherDailyStudentUpdate,
@@ -496,6 +501,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return listExaminationSchemePage(input(args), ctx);
     case "examinationRosterWorkspace":
       return getExaminationRosterWorkspace(input(args), ctx);
+    case "examinationLogisticsWorkspace":
+      return getExaminationLogisticsWorkspace(input(args), ctx);
     case "teacherMarksWorkspace":
       return getTeacherMarksWorkspace(input(args), ctx);
     case "marksModerationQueue":
@@ -734,6 +741,10 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return freezeExaminationRoster(input(args), ctx);
     case "amendExaminationRoster":
       return amendExaminationRoster(input(args), ctx);
+    case "saveExaminationLogistics":
+      return saveExaminationLogistics(input(args), ctx);
+    case "generateExaminationSeating":
+      return generateExaminationSeating(input(args), ctx);
     case "saveTeacherMarks":
       return saveTeacherMarks(input(args), ctx);
     case "moderateMarksSheet":

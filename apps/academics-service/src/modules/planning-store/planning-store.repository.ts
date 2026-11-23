@@ -49,6 +49,8 @@ export const planningCollections = [
   "examination_schemes",
   "examination_rosters",
   "examination_candidates",
+  "examination_logistics",
+  "examination_seats",
   "examination_attendance",
   "examination_marks",
   "examination_results",
@@ -159,6 +161,25 @@ export class InMemoryPlanningStore implements PlanningStore {
     }
     return value;
   }
+  private assertUniqueExaminationSlots(document: PlanningDocument, excludingId?: string) {
+    const slots = new Set(
+      Array.isArray(document.reservationSlots)
+        ? document.reservationSlots.filter((slot): slot is string => typeof slot === "string")
+        : [],
+    );
+    if (!slots.size) return;
+    for (const existing of this.collection("examination_logistics").values()) {
+      if (
+        existing.id === excludingId ||
+        existing.tenantId !== document.tenantId ||
+        existing.campusId !== document.campusId ||
+        !Array.isArray(existing.reservationSlots)
+      )
+        continue;
+      if (existing.reservationSlots.some((slot) => typeof slot === "string" && slots.has(slot)))
+        throw new Error("duplicate examination room slot reservation");
+    }
+  }
   async list(
     collection: PlanningCollection,
     tenantId: string,
@@ -193,7 +214,12 @@ export class InMemoryPlanningStore implements PlanningStore {
   }
   async insert(collection: PlanningCollection, tenantId: string, document: PlanningDocument) {
     if (document.tenantId !== tenantId) throw new Error("tenant mismatch");
-    this.collection(collection).set(document.id, structuredClone(document));
+    const documents = this.collection(collection);
+    if (collection === "examination_logistics") {
+      if (documents.has(document.id)) throw new Error("duplicate examination logistics record");
+      this.assertUniqueExaminationSlots(document);
+    }
+    documents.set(document.id, structuredClone(document));
     return structuredClone(document);
   }
   async insertMany(
@@ -214,6 +240,7 @@ export class InMemoryPlanningStore implements PlanningStore {
   ) {
     const current = await this.get(collection, tenantId, id);
     if (!current || current.version !== expectedVersion) return null;
+    if (collection === "examination_logistics") this.assertUniqueExaminationSlots(document, id);
     this.collection(collection).set(id, structuredClone(document));
     return structuredClone(document);
   }
@@ -310,9 +337,36 @@ class MongoPlanningStore implements PlanningStore {
             collection.createIndex({
               tenantId: 1,
               eventId: 1,
+              status: 1,
               classId: 1,
-              sectionId: 1,
               rollNumber: 1,
+              admissionNumber: 1,
+            }),
+          ]);
+        }
+        if (name === "examination_logistics") {
+          await Promise.all([
+            collection.createIndex({ tenantId: 1, eventId: 1, paperId: 1 }, { unique: true }),
+            collection.createIndex({ tenantId: 1, campusId: 1, eventId: 1, paperId: 1 }),
+            collection.createIndex(
+              { tenantId: 1, campusId: 1, reservationSlots: 1 },
+              { unique: true },
+            ),
+          ]);
+        }
+        if (name === "examination_seats") {
+          await Promise.all([
+            collection.createIndex(
+              { tenantId: 1, eventId: 1, paperId: 1, generation: 1, candidateId: 1 },
+              { unique: true },
+            ),
+            collection.createIndex({
+              tenantId: 1,
+              eventId: 1,
+              paperId: 1,
+              generation: 1,
+              classId: 1,
+              seatLabel: 1,
             }),
           ]);
         }

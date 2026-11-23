@@ -259,12 +259,59 @@ test("uses optimistic versions and prevents editing after publication", async ()
     tenantId,
     eventId: created.id,
     status: "FROZEN",
+    version: 1,
     candidateCount: 1,
+  });
+  await assert.rejects(
+    transitionExaminationEvent(
+      { id: created.id, action: "PUBLISH", expectedVersion: validated.version },
+      context(),
+      dependencies,
+    ),
+    /assign rooms and generate a current seating plan for every paper/,
+  );
+  const logisticsId = `exam_logistics_${created.id}_paper-math`;
+  await dependencies.store.insert("examination_logistics", tenantId, {
+    _id: logisticsId,
+    id: logisticsId,
+    tenantId,
+    eventId: created.id,
+    paperId: "paper-math",
+    campusId,
+    roomIds: ["room-main"],
+    version: 2,
+    candidateCount: 1,
+    rosterVersion: 1,
+    seatingGeneration: "generation-1",
+    seatingRoomIds: ["room-main"],
   });
   const published = await transitionExaminationEvent(
     { id: created.id, action: "PUBLISH", expectedVersion: validated.version },
     context(),
     dependencies,
+  );
+  await dependencies.store.replace(
+    "examination_rosters",
+    tenantId,
+    `exam_roster_${created.id}`,
+    1,
+    {
+      _id: `exam_roster_${created.id}`,
+      id: `exam_roster_${created.id}`,
+      tenantId,
+      eventId: created.id,
+      status: "AMENDED",
+      version: 2,
+      candidateCount: 1,
+    },
+  );
+  await assert.rejects(
+    transitionExaminationEvent(
+      { id: created.id, action: "START", expectedVersion: published.version },
+      context(),
+      dependencies,
+    ),
+    /assign rooms and generate a current seating plan for every paper/,
   );
   await assert.rejects(
     saveExaminationEvent(

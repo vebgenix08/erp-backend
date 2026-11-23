@@ -1,6 +1,10 @@
 import type { RequestContext } from "@school-erp/api";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@school-erp/errors";
-import { planningStore, type PlanningStore } from "../planning-store/planning-store.repository";
+import {
+  planningStore,
+  type PlanningDocument,
+  type PlanningStore,
+} from "../planning-store/planning-store.repository";
 import {
   planningReferenceReader,
   type PlanningReferenceReader,
@@ -414,6 +418,35 @@ export async function deleteExaminationEvent(
   return repository.delete(tenant(context), id, expectedVersion);
 }
 
+async function requireCurrentSeating(
+  event: ExaminationEventRecord,
+  roster: PlanningDocument,
+  tenantId: string,
+  store: PlanningStore,
+) {
+  if (!event.papers.length)
+    throw new ConflictError("add examination papers before publishing or starting the event");
+  const plans = await Promise.all(
+    event.papers.map((paper) =>
+      store.get("examination_logistics", tenantId, `exam_logistics_${event.id}_${paper.id}`),
+    ),
+  );
+  const rosterVersion = Number(roster.version);
+  const seatingReady = plans.every(
+    (plan) =>
+      plan &&
+      typeof plan.seatingGeneration === "string" &&
+      Number(plan.rosterVersion) === rosterVersion &&
+      Number(plan.candidateCount) === Number(roster.candidateCount) &&
+      Array.isArray(plan.roomIds) &&
+      JSON.stringify(plan.roomIds) === JSON.stringify(plan.seatingRoomIds),
+  );
+  if (!seatingReady)
+    throw new ConflictError(
+      "assign rooms and generate a current seating plan for every paper before publishing or starting the examination",
+    );
+}
+
 export async function transitionExaminationEvent(
   value: unknown,
   context: RequestContext,
@@ -452,11 +485,8 @@ export async function transitionExaminationEvent(
       );
   }
   if (input.action === "PUBLISH") {
-    const roster = await (dependencies.store ?? planningStore()).get(
-      "examination_rosters",
-      tenantId,
-      `exam_roster_${event.id}`,
-    );
+    const store = dependencies.store ?? planningStore();
+    const roster = await store.get("examination_rosters", tenantId, `exam_roster_${event.id}`);
     if (
       !roster ||
       !["FROZEN", "AMENDED"].includes(String(roster.status)) ||
@@ -465,8 +495,20 @@ export async function transitionExaminationEvent(
       throw new ConflictError(
         "freeze a non-empty candidate roster before publishing the examination timetable",
       );
+    await requireCurrentSeating(event, roster, tenantId, store);
   }
   if (input.action === "START") {
+    const store = dependencies.store ?? planningStore();
+    const roster = await store.get("examination_rosters", tenantId, `exam_roster_${event.id}`);
+    if (
+      !roster ||
+      !["FROZEN", "AMENDED"].includes(String(roster.status)) ||
+      Number(roster.candidateCount) < 1
+    )
+      throw new ConflictError(
+        "a non-empty frozen candidate roster is required to start the examination",
+      );
+    await requireCurrentSeating(event, roster, tenantId, store);
     const now = (dependencies.now ?? (() => new Date()))().toISOString().slice(0, 10);
     if (now < event.startDate || now > event.endDate)
       throw new ConflictError(
