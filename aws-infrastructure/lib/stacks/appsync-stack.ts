@@ -318,6 +318,7 @@ export class AppSyncStack extends Stack {
       "assessmentDefinitionPage",
       "examinationEventPage",
       "examinationEventWorkspace",
+      "generateExaminationOperationsReport",
       "examinationSchemePage",
       "examinationRosterWorkspace",
       "examinationLogisticsWorkspace",
