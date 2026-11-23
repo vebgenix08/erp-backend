@@ -165,6 +165,7 @@ import {
   getTeacherAttendanceWorkspace,
   saveTeacherAttendance,
 } from "../modules/attendance/attendance.service";
+import { getStudentAcademicProgress } from "../modules/student-academic-progress/student-academic-progress.service";
 import {
   getTeacherMarksWorkspace,
   getMarksModerationQueue,
@@ -464,6 +465,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return getTeacherLeadershipWorkspace(input(args), ctx);
     case "teacherAttendanceWorkspace":
       return getTeacherAttendanceWorkspace(input(args), ctx);
+    case "studentAcademicProgress":
+      return getStudentAcademicProgress(input(args), ctx);
     case "assessmentDefinitions":
       return listAssessmentDefinitions(input(args), ctx);
     case "assessmentDefinitionPage":

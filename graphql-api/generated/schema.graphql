@@ -2687,6 +2687,58 @@ type TeacherAttendanceWorkspace {
   students: [TeacherAttendanceStudent!]!
   canEdit: Boolean!
 }
+input StudentAcademicProgressInput {
+  studentId: ID!
+  academicYearId: ID
+}
+type StudentAttendanceSubjectSummary {
+  subjectName: String!
+  held: Int!
+  attended: Int!
+  percentage: Float!
+}
+type StudentAttendanceSession {
+  date: AWSDate!
+  subjectName: String!
+  className: String
+  sectionName: String
+  status: StudentAttendanceValue!
+  submittedAt: AWSDateTime
+}
+enum StudentAttendanceValue {
+  PRESENT
+  ABSENT
+}
+type StudentAttendanceSummary {
+  held: Int!
+  attended: Int!
+  absent: Int!
+  percentage: Float
+  bySubject: [StudentAttendanceSubjectSummary!]!
+  sessions: [StudentAttendanceSession!]!
+}
+type StudentGradeRecord {
+  marksSheetId: ID!
+  assessmentId: ID!
+  assessmentName: String!
+  assessmentDate: AWSDate!
+  subjectName: String!
+  maximumMarks: Float!
+  status: StudentMarkStatus!
+  marks: Float
+  percentage: Float
+  gradeCode: String
+  gradeLabel: String
+  gradePoint: Float
+  comment: String
+  sheetStatus: MarksSheetStatus!
+}
+type StudentAcademicProgress {
+  studentId: ID!
+  academicYearId: ID!
+  attendance: StudentAttendanceSummary!
+  grades: [StudentGradeRecord!]!
+}
 
 enum AssessmentDefinitionStatus {
   DRAFT
@@ -5270,6 +5322,7 @@ type Query {
   teacherCoordinationWorkspace(input: TeacherDepartmentWorkspaceInput!): TeacherDepartmentWorkspace!
   teacherLeadershipWorkspace(input: TeacherDepartmentWorkspaceInput!): TeacherDepartmentWorkspace!
   teacherAttendanceWorkspace(input: TeacherAttendanceWorkspaceInput!): TeacherAttendanceWorkspace!
+  studentAcademicProgress(input: StudentAcademicProgressInput!): StudentAcademicProgress!
   assessmentDefinitions(input: AssessmentDefinitionFilterInput!): [AssessmentDefinition!]!
   assessmentDefinitionPage(input: AssessmentDefinitionPageInput!): AssessmentDefinitionPage!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!

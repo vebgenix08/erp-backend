@@ -13,6 +13,7 @@ const workspaceOperationPermissions: Readonly<Record<string, string>> = {
   teacherCoordinationWorkspace: "academics.faculty-planning.read",
   teacherLeadershipWorkspace: "academics.faculty-planning.read",
   teacherAttendanceWorkspace: "academics.attendance.read",
+  studentAcademicProgress: "academics.student.read",
   assessmentDefinitions: "academics.assessment.read",
   assessmentDefinitionPage: "academics.assessment.read",
   teacherMarksWorkspace: "academics.assessment.read",

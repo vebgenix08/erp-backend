@@ -313,6 +313,7 @@ type Query {
   teacherCoordinationWorkspace(input: TeacherDepartmentWorkspaceInput!): TeacherDepartmentWorkspace!
   teacherLeadershipWorkspace(input: TeacherDepartmentWorkspaceInput!): TeacherDepartmentWorkspace!
   teacherAttendanceWorkspace(input: TeacherAttendanceWorkspaceInput!): TeacherAttendanceWorkspace!
+  studentAcademicProgress(input: StudentAcademicProgressInput!): StudentAcademicProgress!
   assessmentDefinitions(input: AssessmentDefinitionFilterInput!): [AssessmentDefinition!]!
   assessmentDefinitionPage(input: AssessmentDefinitionPageInput!): AssessmentDefinitionPage!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
