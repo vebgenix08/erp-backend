@@ -1,12 +1,26 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { parse } from "graphql";
 
 const root = new URL("../schema/root.graphql", import.meta.url);
 const platform = new URL("../schema/modules/platform.graphql", import.meta.url);
 const settings = new URL("../schema/modules/settings.graphql", import.meta.url);
 const academics = new URL("../schema/modules/academics.graphql", import.meta.url);
 const admissions = new URL("../schema/modules/admissions.graphql", import.meta.url);
+
+test("generated AppSync schema defines each named type only once", async () => {
+  const schema = await readFile(new URL("../generated/schema.graphql", import.meta.url), "utf8");
+  const seen = new Set();
+  const duplicates = [];
+  for (const definition of parse(schema).definitions) {
+    if (!("name" in definition) || !definition.name) continue;
+    const name = definition.name.value;
+    if (seen.has(name)) duplicates.push(name);
+    seen.add(name);
+  }
+  assert.deepEqual(duplicates, []);
+});
 
 test("schema keeps authenticated platform operations in GraphQL", async () => {
   const schema = `${await readFile(root, "utf8")}\n${await readFile(platform, "utf8")}`;
