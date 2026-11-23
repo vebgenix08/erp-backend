@@ -57,9 +57,27 @@ const desired = new Set(
     .filter((resource) => resource.Type === "AWS::AppSync::Resolver")
     .map((resource) => `${resource.Properties.TypeName}:${resource.Properties.FieldName}`),
 );
+const schema = readFileSync(path.resolve("graphql-api", "generated", "schema.graphql"), "utf8");
+const missingSchemaResolvers = ["Query", "Mutation"].flatMap((typeName) => {
+  const body = schema.match(new RegExp(`^type ${typeName} \\{([\\s\\S]*?)^\\}`, "m"))?.[1] ?? "";
+  const fields = [...body.matchAll(/^  ([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(|:)/gm)].map(
+    ([, name]) => name,
+  );
+  return fields
+    .filter((fieldName) => !desired.has(`${typeName}:${fieldName}`))
+    .map((fieldName) => `${typeName}:${fieldName}`);
+});
+if (missingSchemaResolvers.length) {
+  throw new Error(
+    `GraphQL operations are missing AppSync resolvers from the synthesized stack: ${missingSchemaResolvers.join(", ")}`,
+  );
+}
 const requiredExaminationResolvers = [
   "Query:examinationEventPage",
   "Query:examinationEventWorkspace",
+  "Query:generateExaminationOperationsReport",
+  "Query:examinationResultsWorkspace",
+  "Query:teacherSectionExaminationWorkspace",
   "Query:examinationSchemePage",
   "Query:examinationRosterWorkspace",
   "Query:examinationLogisticsWorkspace",
@@ -80,6 +98,12 @@ const requiredExaminationResolvers = [
   "Mutation:saveExaminationMarks",
   "Mutation:submitExaminationMarkSheet",
   "Mutation:reviewExaminationMarkSheet",
+  "Mutation:calculateExaminationResults",
+  "Mutation:approveExaminationResults",
+  "Mutation:publishExaminationResults",
+  "Mutation:openExaminationCorrection",
+  "Mutation:decideExaminationCorrection",
+  "Mutation:applyExaminationCorrection",
 ];
 const missingExaminationResolvers = requiredExaminationResolvers.filter((key) => !desired.has(key));
 if (missingExaminationResolvers.length) {
