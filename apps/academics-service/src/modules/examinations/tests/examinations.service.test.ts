@@ -299,11 +299,13 @@ test("uses optimistic versions and prevents editing after publication", async ()
     context(),
     dependencies,
   );
+  assert.equal(planned.paperCount, created.papers.length);
   const validated = await transitionExaminationEvent(
     { id: created.id, action: "VALIDATE", expectedVersion: planned.version },
     context(),
     dependencies,
   );
+  assert.equal(validated.paperCount, created.papers.length);
   await assert.rejects(
     transitionExaminationEvent(
       { id: created.id, action: "PUBLISH", expectedVersion: validated.version },

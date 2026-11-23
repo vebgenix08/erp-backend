@@ -672,5 +672,6 @@ export async function transitionExaminationEvent(
       history(event, context, input.action, now, { from: event.status, to: target }, input.reason),
     ],
   };
-  return repository.save(updated, event.version);
+  const saved = await repository.save(updated, event.version);
+  return { ...saved, paperCount: saved.papers.length };
 }
