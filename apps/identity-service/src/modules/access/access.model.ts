@@ -153,6 +153,8 @@ const SERVICE_PERMISSION_CODES = [
   "academics.academic-offering.deactivate",
   "academics.assessment.read",
   "academics.assessment.manage",
+  "academics.examination.read",
+  "academics.examination.manage",
   "academics.marks.record",
   "academics.marks.approve",
   "academics.attendance.read",

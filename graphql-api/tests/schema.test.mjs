@@ -39,6 +39,27 @@ test("schema keeps authenticated platform operations in GraphQL", async () => {
   assert.doesNotMatch(schema, /upload|download|webhook|pdf/i);
 });
 
+test("formal examinations use a distinct event lifecycle and paper schedule contract", async () => {
+  const schema = `${await readFile(root, "utf8")}\n${await readFile(platform, "utf8")}\n${await readFile(academics, "utf8")}`;
+  for (const operation of [
+    "examinationEventPage(input:",
+    "examinationEventWorkspace(id:",
+    "saveExaminationEvent(input:",
+    "transitionExaminationEvent(input:",
+    "examinationRosterWorkspace(input:",
+    "freezeExaminationRoster(input:",
+    "amendExaminationRoster(input:",
+    "ExaminationPaperInput",
+    "ExaminationCandidate",
+    "RESULTS_PUBLISHED",
+    "EXTERNAL",
+  ]) {
+    assert.ok(schema.includes(operation), `missing formal examination contract: ${operation}`);
+  }
+  assert.match(schema, /enum AssessmentKind\s*\{[^}]*INSTITUTION_TEST/s);
+  assert.match(schema, /enum ExaminationEventStatus\s*\{[^}]*RESULTS_PUBLISHED/s);
+});
+
 test("critical tenant mutations require idempotency", async () => {
   const schema = await readFile(platform, "utf8");
   assert.match(schema, /clientRequestId: ID!/);

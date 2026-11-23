@@ -2771,6 +2771,86 @@ enum StudentMarkStatus {
   RECORDED
   ABSENT
 }
+enum ExaminationEventType {
+  INSTITUTION
+  BOARD
+  UNIVERSITY
+  OTHER
+}
+enum ExaminationMode {
+  ON_CAMPUS
+  ONLINE
+  EXTERNAL
+}
+enum ExaminationEventStatus {
+  DRAFT
+  PLANNED
+  VALIDATED
+  PUBLISHED
+  IN_PROGRESS
+  EVALUATION_PENDING
+  RESULTS_APPROVED
+  RESULTS_PUBLISHED
+  CLOSED
+  ARCHIVED
+  CANCELLED
+}
+enum ExaminationEventAction {
+  PLAN
+  VALIDATE
+  PUBLISH
+  START
+  CANCEL
+}
+enum ExaminationScoringModel {
+  MARKS
+  CREDITS
+  PASS_FAIL
+}
+enum ExaminationPassRule {
+  OVERALL
+  EACH_COMPONENT
+}
+enum ExaminationRoundingMode {
+  HALF_UP
+  HALF_EVEN
+  DOWN
+  UP
+}
+enum ExaminationSchemeStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+}
+enum ExaminationSchemeAction {
+  ACTIVATE
+  DEACTIVATE
+}
+enum ExaminationCandidateStatus {
+  ACTIVE
+  WITHDRAWN
+}
+enum ExaminationCandidateStatusFilter {
+  ACTIVE
+  WITHDRAWN
+  ALL
+}
+enum ExaminationRosterStatus {
+  FROZEN
+  AMENDED
+}
+enum ExaminationRosterAmendmentAction {
+  ADD
+  WITHDRAW
+}
+enum ExaminationApprovalRole {
+  PRINCIPAL
+  VICE_PRINCIPAL
+  DEAN
+  HOD
+  ACADEMIC_COORDINATOR
+  TENANT_ADMIN
+}
 input AssessmentDefinitionFilterInput {
   academicYearId: ID!
   campusId: ID
@@ -2905,6 +2985,311 @@ type AssessmentDefinitionPage {
   pageSize: Int!
   total: Int!
   totalPages: Int!
+}
+input ExaminationPaperInput {
+  id: ID
+  subjectOfferingId: ID!
+  examinationSchemeId: ID
+  examDate: AWSDate!
+  startTime: String!
+  durationMinutes: Int!
+  maximumMarks: Float!
+  passingMarks: Float!
+}
+input SaveExaminationEventInput {
+  id: ID
+  campusId: ID!
+  academicYearId: ID!
+  examinationSchemeId: ID
+  programIds: [ID!]!
+  classIds: [ID!]!
+  name: String!
+  eventType: ExaminationEventType!
+  mode: ExaminationMode!
+  startDate: AWSDate!
+  endDate: AWSDate!
+  papers: [ExaminationPaperInput!]!
+  expectedVersion: Int
+}
+input ExaminationEventPageInput {
+  campusId: ID
+  academicYearId: ID
+  status: ExaminationEventStatus
+  search: String
+  page: Int = 1
+  pageSize: Int = 25
+}
+input ExaminationEventActionInput {
+  id: ID!
+  action: ExaminationEventAction!
+  reason: String
+  expectedVersion: Int!
+}
+input DeleteExaminationEventInput {
+  id: ID!
+  expectedVersion: Int!
+}
+type ExaminationPaper {
+  id: ID!
+  subjectOfferingId: ID!
+  examinationSchemeId: ID
+  examDate: AWSDate!
+  startTime: String!
+  durationMinutes: Int!
+  maximumMarks: Float!
+  passingMarks: Float!
+}
+type ExaminationEventHistoryEntry {
+  version: Int!
+  action: String!
+  fromStatus: ExaminationEventStatus
+  toStatus: ExaminationEventStatus
+  reason: String
+  actorId: ID!
+  occurredAt: AWSDateTime!
+}
+type ExaminationEvent {
+  id: ID!
+  campusId: ID!
+  academicYearId: ID!
+  programIds: [ID!]!
+  classIds: [ID!]!
+  name: String!
+  eventType: ExaminationEventType!
+  mode: ExaminationMode!
+  examinationSchemeId: ID
+  startDate: AWSDate!
+  endDate: AWSDate!
+  papers: [ExaminationPaper!]!
+  paperCount: Int!
+  status: ExaminationEventStatus!
+  version: Int!
+  history: [ExaminationEventHistoryEntry!]!
+  createdBy: ID!
+  createdAt: AWSDateTime!
+  updatedBy: ID!
+  updatedAt: AWSDateTime!
+}
+type ExaminationEventPage {
+  items: [ExaminationEventSummary!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+}
+type ExaminationEventSummary {
+  id: ID!
+  campusId: ID!
+  academicYearId: ID!
+  programIds: [ID!]!
+  classIds: [ID!]!
+  name: String!
+  eventType: ExaminationEventType!
+  mode: ExaminationMode!
+  examinationSchemeId: ID
+  startDate: AWSDate!
+  endDate: AWSDate!
+  paperCount: Int!
+  status: ExaminationEventStatus!
+  version: Int!
+  createdBy: ID!
+  createdAt: AWSDateTime!
+  updatedBy: ID!
+  updatedAt: AWSDateTime!
+}
+type ExaminationEventValidationIssue {
+  code: String!
+  message: String!
+  paperId: ID
+}
+type ExaminationEventWorkspace {
+  event: ExaminationEvent!
+  issues: [ExaminationEventValidationIssue!]!
+  canManage: Boolean!
+}
+input ExaminationSchemeComponentInput {
+  id: ID
+  code: String!
+  name: String!
+  maximumMarks: Float!
+  passingMarks: Float!
+  weightagePercentage: Float!
+  mandatory: Boolean = true
+}
+input ExaminationSchemeGradeBandInput {
+  id: ID
+  code: String!
+  label: String!
+  minimumPercentage: Float!
+  maximumPercentage: Float!
+  gradePoint: Float
+}
+input SaveExaminationSchemeInput {
+  id: ID
+  campusId: ID!
+  academicYearId: ID!
+  academicUnitId: ID
+  programId: ID
+  name: String!
+  scoringModel: ExaminationScoringModel!
+  passRule: ExaminationPassRule!
+  overallPassPercentage: Float = 0
+  decimalPlaces: Int = 0
+  roundingMode: ExaminationRoundingMode = HALF_UP
+  components: [ExaminationSchemeComponentInput!]!
+  gradeBands: [ExaminationSchemeGradeBandInput!]
+  approvalRoles: [ExaminationApprovalRole!]!
+  moderationRequired: Boolean = true
+  expectedVersion: Int
+}
+input ExaminationSchemePageInput {
+  campusId: ID
+  academicYearId: ID
+  programId: ID
+  search: String
+  status: ExaminationSchemeStatus
+  page: Int = 1
+  pageSize: Int = 25
+}
+input ExaminationSchemeActionInput {
+  id: ID!
+  action: ExaminationSchemeAction!
+  expectedVersion: Int!
+  reason: String
+}
+input ExaminationRosterWorkspaceInput {
+  eventId: ID!
+  classId: ID
+  search: String
+  status: ExaminationCandidateStatusFilter = ACTIVE
+  page: Int = 1
+  pageSize: Int = 25
+}
+input FreezeExaminationRosterInput {
+  eventId: ID!
+  expectedEventVersion: Int!
+}
+input AmendExaminationRosterInput {
+  eventId: ID!
+  action: ExaminationRosterAmendmentAction!
+  candidateId: ID
+  studentId: ID
+  expectedVersion: Int!
+  reason: String!
+}
+type ExaminationSchemeComponent {
+  id: ID!
+  code: String!
+  name: String!
+  maximumMarks: Float!
+  passingMarks: Float!
+  weightagePercentage: Float!
+  mandatory: Boolean!
+}
+type ExaminationSchemeGradeBand {
+  id: ID!
+  code: String!
+  label: String!
+  minimumPercentage: Float!
+  maximumPercentage: Float!
+  gradePoint: Float
+}
+type ExaminationSchemeHistoryEntry {
+  version: Int!
+  action: String!
+  actorId: ID!
+  occurredAt: AWSDateTime!
+  reason: String
+}
+type ExaminationScheme {
+  id: ID!
+  campusId: ID!
+  academicYearId: ID!
+  academicUnitId: ID
+  programId: ID
+  name: String!
+  scoringModel: ExaminationScoringModel!
+  passRule: ExaminationPassRule!
+  overallPassPercentage: Float!
+  decimalPlaces: Int!
+  roundingMode: ExaminationRoundingMode!
+  components: [ExaminationSchemeComponent!]!
+  gradeBands: [ExaminationSchemeGradeBand!]!
+  approvalRoles: [ExaminationApprovalRole!]!
+  moderationRequired: Boolean!
+  status: ExaminationSchemeStatus!
+  version: Int!
+  history: [ExaminationSchemeHistoryEntry!]!
+  createdBy: ID!
+  createdAt: AWSDateTime!
+  updatedBy: ID!
+  updatedAt: AWSDateTime!
+}
+type ExaminationSchemePage {
+  items: [ExaminationScheme!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+}
+type ExaminationCandidateHistoryEntry {
+  version: Int!
+  action: String!
+  actorId: ID!
+  occurredAt: AWSDateTime!
+  reason: String
+}
+type ExaminationCandidate {
+  id: ID!
+  eventId: ID!
+  enrollmentId: ID!
+  studentId: ID!
+  campusId: ID!
+  academicYearId: ID!
+  programId: ID!
+  classId: ID!
+  sectionId: ID
+  studentName: String!
+  admissionNumber: String!
+  registrationNumber: String!
+  rollNumber: String
+  status: ExaminationCandidateStatus!
+  version: Int!
+  history: [ExaminationCandidateHistoryEntry!]!
+  createdAt: AWSDateTime!
+  updatedAt: AWSDateTime!
+}
+type ExaminationCandidatePage {
+  items: [ExaminationCandidate!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+}
+type ExaminationRosterHistoryEntry {
+  version: Int!
+  action: String!
+  actorId: ID!
+  occurredAt: AWSDateTime!
+  reason: String
+}
+type ExaminationRoster {
+  id: ID!
+  eventId: ID!
+  campusId: ID!
+  academicYearId: ID!
+  status: ExaminationRosterStatus!
+  version: Int!
+  candidateCount: Int!
+  frozenBy: ID!
+  frozenAt: AWSDateTime!
+  history: [ExaminationRosterHistoryEntry!]!
+  updatedAt: AWSDateTime!
+}
+type ExaminationRosterWorkspace {
+  eventId: ID!
+  roster: ExaminationRoster
+  candidates: ExaminationCandidatePage!
 }
 type AssessmentGradeBand {
   code: String!
@@ -5321,6 +5706,10 @@ type Query {
   studentAcademicProgress(input: StudentAcademicProgressInput!): StudentAcademicProgress!
   assessmentDefinitions(input: AssessmentDefinitionFilterInput!): [AssessmentDefinition!]!
   assessmentDefinitionPage(input: AssessmentDefinitionPageInput!): AssessmentDefinitionPage!
+  examinationEventPage(input: ExaminationEventPageInput!): ExaminationEventPage!
+  examinationEventWorkspace(id: ID!): ExaminationEventWorkspace!
+  examinationSchemePage(input: ExaminationSchemePageInput!): ExaminationSchemePage!
+  examinationRosterWorkspace(input: ExaminationRosterWorkspaceInput!): ExaminationRosterWorkspace!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
   marksModerationQueue(input: MarksModerationQueueInput!): MarksModerationQueue!
   teacherDailyStudentUpdates(input: DailyStudentUpdatePageInput!): DailyStudentUpdatePage!
@@ -5480,6 +5869,13 @@ type Mutation {
   saveTeacherWorkloadPolicy(input: SaveTeacherWorkloadPolicyInput!): TeacherWorkloadPolicy!
   saveTeacherAttendance(input: SaveTeacherAttendanceInput!): AttendanceSession!
   saveAssessmentDefinition(input: SaveAssessmentDefinitionInput!): AssessmentDefinition!
+  saveExaminationEvent(input: SaveExaminationEventInput!): ExaminationEvent!
+  deleteExaminationEvent(input: DeleteExaminationEventInput!): Boolean!
+  transitionExaminationEvent(input: ExaminationEventActionInput!): ExaminationEvent!
+  saveExaminationScheme(input: SaveExaminationSchemeInput!): ExaminationScheme!
+  transitionExaminationScheme(input: ExaminationSchemeActionInput!): ExaminationScheme!
+  freezeExaminationRoster(input: FreezeExaminationRosterInput!): ExaminationRoster!
+  amendExaminationRoster(input: AmendExaminationRosterInput!): ExaminationRoster!
   deleteAssessmentDefinition(input: DeleteAssessmentDefinitionInput!): Boolean!
   setAssessmentDefinitionStatus(input: SetAssessmentDefinitionStatusInput!): AssessmentDefinition!
   saveTeacherMarks(input: SaveTeacherMarksInput!): MarksSheet!

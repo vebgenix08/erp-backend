@@ -178,6 +178,23 @@ import {
   setAssessmentDefinitionStatus,
 } from "../modules/assessments/assessments.service";
 import {
+  deleteExaminationEvent,
+  getExaminationEventWorkspace,
+  listExaminationEventPage,
+  saveExaminationEvent,
+  transitionExaminationEvent,
+} from "../modules/examinations/examinations.service";
+import {
+  listExaminationSchemePage,
+  saveExaminationScheme,
+  transitionExaminationScheme,
+} from "../modules/examinations/examination-schemes.service";
+import {
+  amendExaminationRoster,
+  freezeExaminationRoster,
+  getExaminationRosterWorkspace,
+} from "../modules/examinations/examination-rosters.service";
+import {
   archiveTeacherDailyStudentUpdate,
   listTeacherDailyStudentUpdates,
   publishTeacherDailyStudentUpdate,
@@ -471,6 +488,14 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return listAssessmentDefinitions(input(args), ctx);
     case "assessmentDefinitionPage":
       return listAssessmentDefinitionPage(input(args), ctx);
+    case "examinationEventPage":
+      return listExaminationEventPage(input(args), ctx);
+    case "examinationEventWorkspace":
+      return getExaminationEventWorkspace({ id: id(args) }, ctx);
+    case "examinationSchemePage":
+      return listExaminationSchemePage(input(args), ctx);
+    case "examinationRosterWorkspace":
+      return getExaminationRosterWorkspace(input(args), ctx);
     case "teacherMarksWorkspace":
       return getTeacherMarksWorkspace(input(args), ctx);
     case "marksModerationQueue":
@@ -695,6 +720,20 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return deleteAssessmentDefinition(input(args), ctx);
     case "setAssessmentDefinitionStatus":
       return setAssessmentDefinitionStatus(input(args), ctx);
+    case "saveExaminationEvent":
+      return saveExaminationEvent(input(args), ctx);
+    case "deleteExaminationEvent":
+      return deleteExaminationEvent(input(args), ctx);
+    case "transitionExaminationEvent":
+      return transitionExaminationEvent(input(args), ctx);
+    case "saveExaminationScheme":
+      return saveExaminationScheme(input(args), ctx);
+    case "transitionExaminationScheme":
+      return transitionExaminationScheme(input(args), ctx);
+    case "freezeExaminationRoster":
+      return freezeExaminationRoster(input(args), ctx);
+    case "amendExaminationRoster":
+      return amendExaminationRoster(input(args), ctx);
     case "saveTeacherMarks":
       return saveTeacherMarks(input(args), ctx);
     case "moderateMarksSheet":

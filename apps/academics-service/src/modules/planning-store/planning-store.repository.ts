@@ -45,6 +45,14 @@ export const planningCollections = [
   "timetable_generation_runs",
   "attendance_sessions",
   "assessment_definitions",
+  "examination_events",
+  "examination_schemes",
+  "examination_rosters",
+  "examination_candidates",
+  "examination_attendance",
+  "examination_marks",
+  "examination_results",
+  "examination_approvals",
   "marks_sheets",
 ] as const;
 export type PlanningCollection = (typeof planningCollections)[number];
@@ -83,6 +91,11 @@ export interface PlanningStore {
     tenantId: string,
     document: PlanningDocument,
   ): Promise<PlanningDocument>;
+  insertMany(
+    collection: PlanningCollection,
+    tenantId: string,
+    documents: PlanningDocument[],
+  ): Promise<PlanningDocument[]>;
   replace(
     collection: PlanningCollection,
     tenantId: string,
@@ -183,6 +196,15 @@ export class InMemoryPlanningStore implements PlanningStore {
     this.collection(collection).set(document.id, structuredClone(document));
     return structuredClone(document);
   }
+  async insertMany(
+    collection: PlanningCollection,
+    tenantId: string,
+    documents: PlanningDocument[],
+  ) {
+    if (documents.some((document) => document.tenantId !== tenantId))
+      throw new Error("tenant mismatch");
+    return Promise.all(documents.map((document) => this.insert(collection, tenantId, document)));
+  }
   async replace(
     collection: PlanningCollection,
     tenantId: string,
@@ -249,6 +271,84 @@ class MongoPlanningStore implements PlanningStore {
             }),
           ]);
         }
+        if (name === "examination_events") {
+          await Promise.all([
+            collection.createIndex(
+              {
+                tenantId: 1,
+                campusId: 1,
+                academicYearId: 1,
+                nameKey: 1,
+              },
+              { unique: true },
+            ),
+            collection.createIndex({
+              tenantId: 1,
+              campusId: 1,
+              academicYearId: 1,
+              status: 1,
+              startDate: 1,
+            }),
+          ]);
+        }
+        if (name === "examination_schemes") {
+          await Promise.all([
+            collection.createIndex(
+              { tenantId: 1, campusId: 1, academicYearId: 1, nameKey: 1 },
+              { unique: true },
+            ),
+            collection.createIndex({ tenantId: 1, campusId: 1, academicYearId: 1, status: 1 }),
+            collection.createIndex({ tenantId: 1, programId: 1, status: 1 }),
+          ]);
+        }
+        if (name === "examination_rosters") {
+          await collection.createIndex({ tenantId: 1, eventId: 1 }, { unique: true });
+        }
+        if (name === "examination_candidates") {
+          await Promise.all([
+            collection.createIndex({ tenantId: 1, eventId: 1, enrollmentId: 1 }, { unique: true }),
+            collection.createIndex({
+              tenantId: 1,
+              eventId: 1,
+              classId: 1,
+              sectionId: 1,
+              rollNumber: 1,
+            }),
+          ]);
+        }
+        if (name === "examination_attendance") {
+          await Promise.all([
+            collection.createIndex(
+              { tenantId: 1, eventId: 1, paperId: 1, candidateId: 1 },
+              { unique: true },
+            ),
+            collection.createIndex({ tenantId: 1, eventId: 1, paperId: 1, status: 1 }),
+          ]);
+        }
+        if (name === "examination_marks") {
+          await Promise.all([
+            collection.createIndex(
+              { tenantId: 1, eventId: 1, paperId: 1, candidateId: 1 },
+              { unique: true },
+            ),
+            collection.createIndex({ tenantId: 1, eventId: 1, paperId: 1, status: 1 }),
+          ]);
+        }
+        if (name === "examination_results") {
+          await collection.createIndex(
+            { tenantId: 1, eventId: 1, resultVersion: 1, candidateId: 1 },
+            { unique: true },
+          );
+        }
+        if (name === "examination_approvals") {
+          await Promise.all([
+            collection.createIndex(
+              { tenantId: 1, eventId: 1, resultVersion: 1, sequence: 1 },
+              { unique: true },
+            ),
+            collection.createIndex({ tenantId: 1, eventId: 1, resultVersion: 1, status: 1 }),
+          ]);
+        }
         return createMongoCollectionAdapter(collection);
       })();
       this.adapters.set(name, adapter);
@@ -284,6 +384,16 @@ class MongoPlanningStore implements PlanningStore {
   async insert(collection: PlanningCollection, tenantId: string, document: PlanningDocument) {
     if (document.tenantId !== tenantId) throw new Error("tenant mismatch");
     return await (await this.adapter(collection)).insertOne(document);
+  }
+  async insertMany(
+    collection: PlanningCollection,
+    tenantId: string,
+    documents: PlanningDocument[],
+  ) {
+    if (documents.some((document) => document.tenantId !== tenantId))
+      throw new Error("tenant mismatch");
+    const adapter = await this.adapter(collection);
+    return await Promise.all(documents.map((document) => adapter.insertOne(document)));
   }
   async replace(
     collection: PlanningCollection,

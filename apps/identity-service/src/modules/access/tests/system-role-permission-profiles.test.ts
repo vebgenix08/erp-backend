@@ -73,10 +73,15 @@ test("institution examinations are configured only by administrative exam roles"
   const teacher = SYSTEM_ROLE_PERMISSION_PROFILES.TEACHER ?? [];
 
   assert.ok(admin.includes("academics.assessment.manage"));
+  assert.ok(admin.includes("academics.examination.manage"));
   assert.ok(examCoordinator.includes("academics.assessment.manage"));
+  assert.ok(examCoordinator.includes("academics.examination.manage"));
   assert.ok(!hod.includes("academics.assessment.manage"));
   assert.ok(!teacher.includes("academics.assessment.manage"));
+  assert.ok(!hod.includes("academics.examination.manage"));
+  assert.ok(!teacher.includes("academics.examination.manage"));
   assert.ok(hod.includes("academics.assessment.read"));
+  assert.ok(hod.includes("academics.examination.read"));
   assert.ok(teacher.includes("academics.assessment.read"));
   assert.ok(teacher.includes("academics.teacher-content.manage"));
 });

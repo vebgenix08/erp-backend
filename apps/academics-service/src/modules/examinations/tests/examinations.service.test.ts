@@ -1,0 +1,369 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { RequestContext } from "@school-erp/api";
+import { ConflictError, ForbiddenError, ValidationError } from "@school-erp/errors";
+import type { PlanningReferenceReader } from "../../planning-store/planning-reference.repository";
+import { InMemoryPlanningStore } from "../../planning-store/planning-store.repository";
+import { PlanningExaminationRepository } from "../examinations.repository";
+import {
+  deleteExaminationEvent,
+  getExaminationEventWorkspace,
+  listExaminationEventPage,
+  saveExaminationEvent,
+  transitionExaminationEvent,
+} from "../examinations.service";
+
+const tenantId = "tenant-examinations";
+const campusId = "campus-main";
+const academicYearId = "year-2026";
+const programId = "program-degree";
+const classId = "class-year-one";
+const offeringId = "offering-mathematics-a";
+const now = () => new Date("2026-11-23T10:00:00.000Z");
+
+function context(
+  role = "TENANT_ADMIN",
+  permissions: string[] = [],
+  campusIds = [campusId],
+): RequestContext {
+  return {
+    requestId: `request-${role}`,
+    path: "graphql:examinations",
+    method: "POST",
+    headers: {},
+    query: {},
+    body: {},
+    params: {},
+    tenantContext: { tenantId, source: "jwt-claims", resolvedAt: now() },
+    authContext: {
+      source: "jwt-claims",
+      authenticatedAt: now(),
+      user: {
+        id: `user-${role}`,
+        email: `${role.toLowerCase()}@example.com`,
+        role,
+        source: "jwt-claims",
+        permissions: permissions as never,
+        scopes:
+          role === "TENANT_ADMIN"
+            ? []
+            : [
+                {
+                  assignmentId: "assignment-campus",
+                  roleId: `role-${role}`,
+                  roleCode: role,
+                  scope: { scopeType: "CAMPUS", campusIds },
+                },
+              ],
+      },
+    },
+  } as RequestContext;
+}
+
+function eventInput(overrides: Record<string, unknown> = {}) {
+  return {
+    campusId,
+    academicYearId,
+    examinationSchemeId: "scheme-active",
+    programIds: [programId],
+    classIds: [classId],
+    name: "Semester 1 Examination",
+    eventType: "UNIVERSITY",
+    mode: "ON_CAMPUS",
+    startDate: "2026-11-23",
+    endDate: "2026-11-25",
+    papers: [
+      {
+        id: "paper-math",
+        subjectOfferingId: offeringId,
+        examDate: "2026-11-24",
+        startTime: "09:00",
+        durationMinutes: 180,
+        maximumMarks: 100,
+        passingMarks: 40,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+async function fixture() {
+  const store = new InMemoryPlanningStore();
+  await store.insert("academics_programs", tenantId, {
+    _id: programId,
+    id: programId,
+    tenantId,
+    campusId,
+    status: "ACTIVE",
+  });
+  await store.insert("academics_classes", tenantId, {
+    _id: classId,
+    id: classId,
+    tenantId,
+    campusId,
+    academicYearId,
+    programId,
+    status: "ACTIVE",
+  });
+  await store.insert("subject_offerings", tenantId, {
+    _id: offeringId,
+    id: offeringId,
+    tenantId,
+    campusId,
+    academicYearId,
+    programId,
+    classId,
+    sectionId: "section-a",
+    status: "ACTIVE",
+  });
+  await store.insert("examination_schemes", tenantId, {
+    _id: "scheme-active",
+    id: "scheme-active",
+    tenantId,
+    campusId,
+    academicYearId,
+    programId,
+    status: "ACTIVE",
+  });
+  const references = {
+    listCampuses: async () => [{ _id: campusId, id: campusId, tenantId, name: "Main Campus" }],
+    listAcademicYears: async () => [
+      { _id: academicYearId, id: academicYearId, tenantId, name: "2026-27" },
+    ],
+  } as unknown as PlanningReferenceReader;
+  return {
+    store,
+    references,
+    repository: new PlanningExaminationRepository(store),
+    now,
+  };
+}
+
+test("creates an audited draft event with a versioned paper schedule", async () => {
+  const dependencies = await fixture();
+  const event = await saveExaminationEvent(eventInput(), context(), dependencies);
+
+  assert.equal(event.status, "DRAFT");
+  assert.equal(event.version, 1);
+  assert.equal(event.papers.length, 1);
+  assert.equal(event.papers[0]?.maximumMarks, 100);
+  assert.deepEqual(
+    event.history.map((item) => [item.action, item.version]),
+    [["CREATED", 1]],
+  );
+  const workspace = await getExaminationEventWorkspace({ id: event.id }, context(), dependencies);
+  assert.equal(workspace.canManage, true);
+  assert.deepEqual(workspace.issues, []);
+});
+
+test("requires current campus/year references and rejects offerings outside the event scope", async () => {
+  const dependencies = await fixture();
+  await assert.rejects(
+    saveExaminationEvent(eventInput({ campusId: "missing-campus" }), context(), dependencies),
+    /selected campus was not found/,
+  );
+  await assert.rejects(
+    saveExaminationEvent(
+      eventInput({ papers: [{ ...eventInput().papers[0], subjectOfferingId: "other-offering" }] }),
+      context(),
+      dependencies,
+    ),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some((field) =>
+        field.message.includes("each paper must use an offering from the selected campus and year"),
+      ),
+  );
+});
+
+test("rejects duplicate event names within the campus and academic year", async () => {
+  const dependencies = await fixture();
+  await saveExaminationEvent(eventInput(), context(), dependencies);
+  await assert.rejects(
+    saveExaminationEvent(
+      eventInput({ name: "  semester 1 examination " }),
+      context(),
+      dependencies,
+    ),
+    /already exists for this campus and year/,
+  );
+});
+
+test("checks paper overlaps for the same section before planning", async () => {
+  const dependencies = await fixture();
+  await dependencies.store.insert("subject_offerings", tenantId, {
+    _id: "offering-physics-a",
+    id: "offering-physics-a",
+    tenantId,
+    campusId,
+    academicYearId,
+    programId,
+    classId,
+    sectionId: "section-a",
+    status: "ACTIVE",
+  });
+  const event = await saveExaminationEvent(
+    eventInput({
+      papers: [
+        eventInput().papers[0],
+        {
+          id: "paper-physics",
+          subjectOfferingId: "offering-physics-a",
+          examDate: "2026-11-24",
+          startTime: "11:00",
+          durationMinutes: 120,
+          maximumMarks: 100,
+          passingMarks: 40,
+        },
+      ],
+    }),
+    context(),
+    dependencies,
+  );
+  await assert.rejects(
+    transitionExaminationEvent(
+      { id: event.id, action: "PLAN", expectedVersion: event.version },
+      context(),
+      dependencies,
+    ),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some((field) => field.message.includes("overlap")),
+  );
+});
+
+test("uses optimistic versions and prevents editing after publication", async () => {
+  const dependencies = await fixture();
+  const created = await saveExaminationEvent(eventInput(), context(), dependencies);
+  const planned = await transitionExaminationEvent(
+    { id: created.id, action: "PLAN", expectedVersion: created.version },
+    context(),
+    dependencies,
+  );
+  const validated = await transitionExaminationEvent(
+    { id: created.id, action: "VALIDATE", expectedVersion: planned.version },
+    context(),
+    dependencies,
+  );
+  await assert.rejects(
+    transitionExaminationEvent(
+      { id: created.id, action: "PUBLISH", expectedVersion: validated.version },
+      context(),
+      dependencies,
+    ),
+    /freeze a non-empty candidate roster/,
+  );
+  await dependencies.store.insert("examination_rosters", tenantId, {
+    _id: `exam_roster_${created.id}`,
+    id: `exam_roster_${created.id}`,
+    tenantId,
+    eventId: created.id,
+    status: "FROZEN",
+    candidateCount: 1,
+  });
+  const published = await transitionExaminationEvent(
+    { id: created.id, action: "PUBLISH", expectedVersion: validated.version },
+    context(),
+    dependencies,
+  );
+  await assert.rejects(
+    saveExaminationEvent(
+      eventInput({ id: created.id, expectedVersion: published.version }),
+      context(),
+      dependencies,
+    ),
+    /only draft or planned examination events can be edited/,
+  );
+  await assert.rejects(
+    transitionExaminationEvent(
+      { id: created.id, action: "START", expectedVersion: created.version },
+      context(),
+      dependencies,
+    ),
+    /version is stale/,
+  );
+  assert.deepEqual(published.history.map((item) => item.toStatus).filter(Boolean), [
+    "PLANNED",
+    "VALIDATED",
+    "PUBLISHED",
+  ]);
+});
+
+test("requires a cancellation reason and preserves the event history", async () => {
+  const dependencies = await fixture();
+  const event = await saveExaminationEvent(eventInput(), context(), dependencies);
+  await assert.rejects(
+    transitionExaminationEvent(
+      { id: event.id, action: "CANCEL", expectedVersion: event.version },
+      context(),
+      dependencies,
+    ),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some((field) =>
+        field.message.includes("cancellation reason is required"),
+      ),
+  );
+  const cancelled = await transitionExaminationEvent(
+    {
+      id: event.id,
+      action: "CANCEL",
+      expectedVersion: event.version,
+      reason: "University rescheduled the examination",
+    },
+    context(),
+    dependencies,
+  );
+  assert.equal(cancelled.status, "CANCELLED");
+  assert.equal(cancelled.history.at(-1)?.reason, "University rescheduled the examination");
+});
+
+test("enforces read/manage permissions and campus scope", async () => {
+  const dependencies = await fixture();
+  await assert.rejects(
+    listExaminationEventPage({}, context("TEACHER"), dependencies),
+    (error: unknown) => error instanceof ForbiddenError,
+  );
+  await assert.rejects(
+    saveExaminationEvent(
+      eventInput(),
+      context("EXAM_COORDINATOR", ["academics.examination.manage"], ["campus-other"]),
+      dependencies,
+    ),
+    (error: unknown) => error instanceof ForbiddenError,
+  );
+});
+
+test("deletes only draft records and paginates on the server", async () => {
+  const dependencies = await fixture();
+  const event = await saveExaminationEvent(eventInput(), context(), dependencies);
+  assert.equal(
+    await deleteExaminationEvent(
+      { id: event.id, expectedVersion: event.version },
+      context(),
+      dependencies,
+    ),
+    true,
+  );
+  const page = await listExaminationEventPage(
+    { campusId, academicYearId, page: 1, pageSize: 10 },
+    context(),
+    dependencies,
+  );
+  assert.equal(page.total, 0);
+
+  const next = await saveExaminationEvent(eventInput(), context(), dependencies);
+  const planned = await transitionExaminationEvent(
+    { id: next.id, action: "PLAN", expectedVersion: next.version },
+    context(),
+    dependencies,
+  );
+  await assert.rejects(
+    deleteExaminationEvent(
+      { id: next.id, expectedVersion: planned.version },
+      context(),
+      dependencies,
+    ),
+    (error: unknown) => error instanceof ConflictError,
+  );
+});

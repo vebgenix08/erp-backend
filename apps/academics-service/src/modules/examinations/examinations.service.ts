@@ -1,0 +1,489 @@
+import type { RequestContext } from "@school-erp/api";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@school-erp/errors";
+import { planningStore, type PlanningStore } from "../planning-store/planning-store.repository";
+import {
+  planningReferenceReader,
+  type PlanningReferenceReader,
+} from "../planning-store/planning-reference.repository";
+import { examinationRepository, type ExaminationRepository } from "./examinations.repository";
+import type {
+  ExaminationEventAction,
+  ExaminationEventHistoryRecord,
+  ExaminationEventRecord,
+  ExaminationEventStatus,
+  ExaminationEventValidationIssue,
+  ExaminationEventWorkspace,
+} from "./examinations.model";
+import {
+  validateExaminationEventAction,
+  validateExaminationEventPage,
+  validateSaveExaminationEvent,
+} from "./examinations.validator";
+
+export interface ExaminationDependencies {
+  repository?: ExaminationRepository;
+  store?: PlanningStore;
+  references?: PlanningReferenceReader;
+  now?: () => Date;
+}
+
+function tenant(context: RequestContext) {
+  const value = context.tenantContext?.tenantId?.trim();
+  if (!value) throw new ValidationError([{ field: "tenantId", message: "tenant is required" }]);
+  return value;
+}
+
+function actor(context: RequestContext) {
+  const value = context.authContext?.user?.id?.trim();
+  if (!value) throw new ForbiddenError("authenticated user is required");
+  return value;
+}
+
+function campusAllowed(context: RequestContext, campusId: string) {
+  const user = context.authContext?.user;
+  if (!user) return false;
+  if (["TENANT_ADMIN", "ADMIN"].includes(user.role ?? "")) return true;
+  return (user.scopes ?? []).some(
+    ({ scope }) => scope.scopeType === "TENANT" || scope.campusIds?.includes(campusId),
+  );
+}
+
+function requireRead(context: RequestContext) {
+  const user = context.authContext?.user;
+  if (
+    !user ||
+    (!["TENANT_ADMIN", "ADMIN"].includes(user.role ?? "") &&
+      !user.permissions.some((permission) =>
+        ["academics.examination.read", "academics.examination.manage"].includes(permission),
+      ))
+  )
+    throw new ForbiddenError("permission academics.examination.read is required");
+}
+
+function requireManage(context: RequestContext) {
+  const user = context.authContext?.user;
+  if (
+    !user ||
+    (!["TENANT_ADMIN", "ADMIN"].includes(user.role ?? "") &&
+      !user.permissions.includes("academics.examination.manage"))
+  )
+    throw new ForbiddenError("permission academics.examination.manage is required");
+}
+
+function history(
+  event: ExaminationEventRecord,
+  context: RequestContext,
+  action: string,
+  now: Date,
+  status?: { from: ExaminationEventStatus; to: ExaminationEventStatus },
+  reason?: string,
+): ExaminationEventHistoryRecord {
+  return {
+    version: event.version + 1,
+    action,
+    ...(status ? { fromStatus: status.from, toStatus: status.to } : {}),
+    ...(reason ? { reason } : {}),
+    actorId: actor(context),
+    occurredAt: now.toISOString(),
+  };
+}
+
+async function validateReferences(
+  tenantId: string,
+  campusId: string,
+  academicYearId: string,
+  programIds: string[],
+  classIds: string[],
+  papers: ExaminationEventRecord["papers"],
+  store: PlanningStore,
+  references: PlanningReferenceReader,
+) {
+  const [campuses, years, programs, classes, offerings] = await Promise.all([
+    references.listCampuses(tenantId),
+    references.listAcademicYears(tenantId),
+    store.list("academics_programs", tenantId),
+    store.list("academics_classes", tenantId),
+    store.list("subject_offerings", tenantId),
+  ]);
+  const campus = campuses.find((item) => item.id === campusId);
+  if (!campus) throw new NotFoundError("selected campus was not found");
+  const year = years.find((item) => item.id === academicYearId);
+  if (!year) throw new NotFoundError("selected academic year was not found");
+  const scopedPrograms = programs.filter(
+    (item) => item.campusId === campusId && item.status !== "INACTIVE",
+  );
+  const programIdsInScope = new Set(scopedPrograms.map((item) => item.id));
+  for (const programId of programIds) {
+    if (!programIdsInScope.has(programId))
+      throw new ValidationError([
+        { field: "programIds", message: "all selected programmes must belong to this campus" },
+      ]);
+  }
+  const scopedClasses = classes.filter(
+    (item) =>
+      item.campusId === campusId &&
+      (!item.academicYearId || item.academicYearId === academicYearId) &&
+      (programIds.length === 0 || !item.programId || programIds.includes(String(item.programId))),
+  );
+  const classIdsInScope = new Set(scopedClasses.map((item) => item.id));
+  for (const classId of classIds) {
+    if (!classIdsInScope.has(classId))
+      throw new ValidationError([
+        { field: "classIds", message: "all selected classes must belong to this campus and year" },
+      ]);
+  }
+  for (const paper of papers) {
+    const offering = offerings.find((item) => item.id === paper.subjectOfferingId);
+    if (!offering || offering.campusId !== campusId || offering.academicYearId !== academicYearId)
+      throw new ValidationError([
+        {
+          field: "papers",
+          message: "each paper must use an offering from the selected campus and year",
+        },
+      ]);
+    const classId = typeof offering.classId === "string" ? offering.classId : undefined;
+    const programId = typeof offering.programId === "string" ? offering.programId : undefined;
+    if (classId && classIds.length && !classIds.includes(classId))
+      throw new ValidationError([
+        { field: "papers", message: "paper offerings must match the event class scope" },
+      ]);
+    if (programId && programIds.length && !programIds.includes(programId))
+      throw new ValidationError([
+        { field: "papers", message: "paper offerings must match the event programme" },
+      ]);
+  }
+}
+
+function scheduleIssues(
+  event: ExaminationEventRecord,
+  offeringRows: Array<Record<string, unknown>> = [],
+  schemeRows: Array<Record<string, unknown>> = [],
+): ExaminationEventValidationIssue[] {
+  const issues: ExaminationEventValidationIssue[] = [];
+  const scheme = event.examinationSchemeId
+    ? schemeRows.find((item) => item.id === event.examinationSchemeId)
+    : undefined;
+  if (!scheme || scheme.status !== "ACTIVE")
+    issues.push({
+      code: "EXAMINATION_SCHEME_REQUIRED",
+      message: "Select an active examination scheme before validating or publishing this event.",
+    });
+  else if (
+    scheme.campusId !== event.campusId ||
+    scheme.academicYearId !== event.academicYearId ||
+    (scheme.programId && !event.programIds.includes(String(scheme.programId)))
+  )
+    issues.push({
+      code: "EXAMINATION_SCHEME_SCOPE",
+      message:
+        "The selected examination scheme does not match this event's campus, year or programme.",
+    });
+  if (event.papers.length === 0)
+    issues.push({
+      code: "NO_PAPERS",
+      message: "Add at least one subject paper before validating.",
+    });
+  const usedOfferings = new Set<string>();
+  for (const paper of event.papers) {
+    if (usedOfferings.has(paper.subjectOfferingId))
+      issues.push({
+        code: "DUPLICATE_OFFERING",
+        message: "A subject offering is scheduled more than once.",
+        paperId: paper.id,
+      });
+    usedOfferings.add(paper.subjectOfferingId);
+  }
+  const offeringById = new Map(offeringRows.map((item) => [String(item.id), item]));
+  const minute = (time: string) => {
+    const [hours, minutes] = time.split(":").map(Number);
+    return hours! * 60 + minutes!;
+  };
+  for (const paper of event.papers) {
+    const start = minute(paper.startTime);
+    if (start + paper.durationMinutes > 24 * 60)
+      issues.push({
+        code: "SESSION_CROSSES_DAY",
+        message: "A paper cannot continue past midnight.",
+        paperId: paper.id,
+      });
+    const offering = offeringById.get(paper.subjectOfferingId);
+    for (const other of event.papers) {
+      if (other.id <= paper.id || other.examDate !== paper.examDate) continue;
+      const otherOffering = offeringById.get(other.subjectOfferingId);
+      if (!offering || !otherOffering || String(offering.classId) !== String(otherOffering.classId))
+        continue;
+      const paperSection = typeof offering.sectionId === "string" ? offering.sectionId : undefined;
+      const otherSection =
+        typeof otherOffering.sectionId === "string" ? otherOffering.sectionId : undefined;
+      if (paperSection && otherSection && paperSection !== otherSection) continue;
+      const otherStart = minute(other.startTime);
+      if (
+        start < otherStart + other.durationMinutes &&
+        otherStart < start + paper.durationMinutes
+      ) {
+        issues.push({
+          code: "PAPER_TIME_CONFLICT",
+          message: "Two papers for the same class or section overlap.",
+          paperId: paper.id,
+        });
+      }
+    }
+  }
+  return issues;
+}
+
+function nextStatus(
+  status: ExaminationEventStatus,
+  action: ExaminationEventAction,
+): ExaminationEventStatus | undefined {
+  const transitions: Record<
+    ExaminationEventAction,
+    Partial<Record<ExaminationEventStatus, ExaminationEventStatus>>
+  > = {
+    PLAN: { DRAFT: "PLANNED" },
+    VALIDATE: { PLANNED: "VALIDATED" },
+    PUBLISH: { VALIDATED: "PUBLISHED" },
+    START: { PUBLISHED: "IN_PROGRESS" },
+    CANCEL: {
+      DRAFT: "CANCELLED",
+      PLANNED: "CANCELLED",
+      VALIDATED: "CANCELLED",
+      PUBLISHED: "CANCELLED",
+    },
+  };
+  return transitions[action][status];
+}
+
+export async function listExaminationEventPage(
+  value: unknown,
+  context: RequestContext,
+  dependencies: ExaminationDependencies = {},
+) {
+  requireRead(context);
+  const tenantId = tenant(context);
+  const filter = validateExaminationEventPage(value);
+  const user = context.authContext!.user!;
+  const tenantWide =
+    ["TENANT_ADMIN", "ADMIN"].includes(user.role ?? "") ||
+    (user.scopes ?? []).some(({ scope }) => scope.scopeType === "TENANT");
+  if (filter.campusId && !campusAllowed(context, filter.campusId))
+    throw new ForbiddenError("examination events are outside the user's campus scope");
+  const campusIds = tenantWide
+    ? undefined
+    : [...new Set((user.scopes ?? []).flatMap(({ scope }) => scope.campusIds ?? []))];
+  if (!tenantWide && campusIds?.length === 0)
+    throw new ForbiddenError("no campus scope is assigned to this account");
+  const page = await (dependencies.repository ?? examinationRepository()).listPage(tenantId, {
+    ...filter,
+    ...(!filter.campusId && campusIds ? { campusIds } : {}),
+  });
+  return {
+    ...page,
+    items: page.items.map((event) => ({ ...event, papers: [], paperCount: event.papers.length })),
+  };
+}
+
+export async function getExaminationEventWorkspace(
+  value: unknown,
+  context: RequestContext,
+  dependencies: ExaminationDependencies = {},
+): Promise<ExaminationEventWorkspace> {
+  requireRead(context);
+  const input = value as { id?: unknown };
+  const id = typeof input?.id === "string" ? input.id.trim() : "";
+  if (!id) throw new ValidationError([{ field: "id", message: "id is required" }]);
+  const event = await (dependencies.repository ?? examinationRepository()).get(tenant(context), id);
+  if (!event) throw new NotFoundError("examination event was not found");
+  if (!campusAllowed(context, event.campusId))
+    throw new ForbiddenError("examination event is outside the user's campus scope");
+  const store = dependencies.store ?? planningStore();
+  const [offerings, schemes] = await Promise.all([
+    store.list("subject_offerings", event.tenantId),
+    store.list("examination_schemes", event.tenantId),
+  ]);
+  return {
+    event: { ...event, paperCount: event.papers.length },
+    issues: scheduleIssues(event, offerings, schemes),
+    canManage:
+      ["TENANT_ADMIN", "ADMIN"].includes(context.authContext?.user?.role ?? "") ||
+      Boolean(context.authContext?.user?.permissions.includes("academics.examination.manage")),
+  };
+}
+
+export async function saveExaminationEvent(
+  value: unknown,
+  context: RequestContext,
+  dependencies: ExaminationDependencies = {},
+) {
+  requireManage(context);
+  const input = validateSaveExaminationEvent(value);
+  if (!campusAllowed(context, input.campusId))
+    throw new ForbiddenError("examination event is outside the user's campus scope");
+  const tenantId = tenant(context);
+  const repository = dependencies.repository ?? examinationRepository();
+  const existing = input.id ? await repository.get(tenantId, input.id) : null;
+  if (input.id && !existing) throw new NotFoundError("examination event was not found");
+  if (existing && existing.status !== "DRAFT" && existing.status !== "PLANNED")
+    throw new ConflictError("only draft or planned examination events can be edited");
+  if (existing && existing.campusId !== input.campusId)
+    throw new ValidationError([
+      { field: "campusId", message: "campus cannot be changed after creation" },
+    ]);
+  if (existing && input.expectedVersion !== existing.version)
+    throw new ConflictError("examination event version is stale; reload and try again");
+  if (existing && input.expectedVersion === undefined)
+    throw new ValidationError([
+      { field: "expectedVersion", message: "expectedVersion is required when editing" },
+    ]);
+
+  const store = dependencies.store ?? planningStore();
+  const references = dependencies.references ?? planningReferenceReader();
+  await validateReferences(
+    tenantId,
+    input.campusId,
+    input.academicYearId,
+    input.programIds,
+    input.classIds,
+    input.papers,
+    store,
+    references,
+  );
+  const nameKey = input.name.normalize("NFKC").trim().toLocaleLowerCase();
+  const duplicate = (
+    await store.list("examination_events", tenantId, {
+      campusId: input.campusId,
+      academicYearId: input.academicYearId,
+      nameKey,
+    })
+  ).find((item) => item.id !== existing?.id);
+  if (duplicate)
+    throw new ConflictError(
+      "an examination with this name already exists for this campus and year",
+    );
+
+  const now = (dependencies.now ?? (() => new Date()))();
+  const id = existing?.id ?? `exam_${crypto.randomUUID()}`;
+  const next: ExaminationEventRecord = {
+    id,
+    tenantId,
+    campusId: input.campusId,
+    academicYearId: input.academicYearId,
+    programIds: input.programIds,
+    classIds: input.classIds,
+    name: input.name,
+    nameKey,
+    eventType: input.eventType,
+    mode: input.mode,
+    ...(input.examinationSchemeId ? { examinationSchemeId: input.examinationSchemeId } : {}),
+    startDate: input.startDate,
+    endDate: input.endDate,
+    papers: input.papers,
+    status: existing?.status ?? "DRAFT",
+    version: (existing?.version ?? 0) + 1,
+    history: existing?.history ?? [],
+    createdBy: existing?.createdBy ?? actor(context),
+    createdAt: existing?.createdAt ?? now.toISOString(),
+    updatedBy: actor(context),
+    updatedAt: now.toISOString(),
+  };
+  next.history = [
+    ...next.history,
+    history(existing ?? { ...next, version: 0 }, context, existing ? "UPDATED" : "CREATED", now),
+  ];
+  return repository.save(next, existing?.version);
+}
+
+export async function deleteExaminationEvent(
+  value: unknown,
+  context: RequestContext,
+  dependencies: ExaminationDependencies = {},
+) {
+  requireManage(context);
+  const input = value as { id?: unknown; expectedVersion?: unknown };
+  const id = typeof input?.id === "string" ? input.id.trim() : "";
+  const expectedVersion = Number(input?.expectedVersion);
+  if (!id || !Number.isInteger(expectedVersion) || expectedVersion < 1)
+    throw new ValidationError([{ field: "id", message: "id and expectedVersion are required" }]);
+  const repository = dependencies.repository ?? examinationRepository();
+  const event = await repository.get(tenant(context), id);
+  if (!event) return false;
+  if (!campusAllowed(context, event.campusId))
+    throw new ForbiddenError("examination event is outside the user's campus scope");
+  if (event.status !== "DRAFT")
+    throw new ConflictError("only a draft examination event can be deleted");
+  return repository.delete(tenant(context), id, expectedVersion);
+}
+
+export async function transitionExaminationEvent(
+  value: unknown,
+  context: RequestContext,
+  dependencies: ExaminationDependencies = {},
+) {
+  requireManage(context);
+  const input = validateExaminationEventAction(value);
+  const tenantId = tenant(context);
+  const repository = dependencies.repository ?? examinationRepository();
+  const event = await repository.get(tenantId, input.id);
+  if (!event) throw new NotFoundError("examination event was not found");
+  if (!campusAllowed(context, event.campusId))
+    throw new ForbiddenError("examination event is outside the user's campus scope");
+  if (event.version !== input.expectedVersion)
+    throw new ConflictError("examination event version is stale; reload and try again");
+  const target = nextStatus(event.status, input.action);
+  if (!target)
+    throw new ConflictError(
+      `cannot ${input.action.toLowerCase()} an event in ${event.status} state`,
+    );
+  if (input.action === "CANCEL" && !input.reason)
+    throw new ValidationError([{ field: "reason", message: "a cancellation reason is required" }]);
+  if (input.action === "PLAN" || input.action === "VALIDATE") {
+    const offerings = await (dependencies.store ?? planningStore()).list(
+      "subject_offerings",
+      tenantId,
+    );
+    const schemes = await (dependencies.store ?? planningStore()).list(
+      "examination_schemes",
+      tenantId,
+    );
+    const issues = scheduleIssues(event, offerings, schemes);
+    if (issues.length)
+      throw new ValidationError(
+        issues.map((issue) => ({ field: "papers", message: issue.message })),
+      );
+  }
+  if (input.action === "PUBLISH") {
+    const roster = await (dependencies.store ?? planningStore()).get(
+      "examination_rosters",
+      tenantId,
+      `exam_roster_${event.id}`,
+    );
+    if (
+      !roster ||
+      !["FROZEN", "AMENDED"].includes(String(roster.status)) ||
+      Number(roster.candidateCount) < 1
+    )
+      throw new ConflictError(
+        "freeze a non-empty candidate roster before publishing the examination timetable",
+      );
+  }
+  if (input.action === "START") {
+    const now = (dependencies.now ?? (() => new Date()))().toISOString().slice(0, 10);
+    if (now < event.startDate || now > event.endDate)
+      throw new ConflictError(
+        "the examination event can start only within its scheduled date range",
+      );
+  }
+  const now = (dependencies.now ?? (() => new Date()))();
+  const updated: ExaminationEventRecord = {
+    ...event,
+    status: target,
+    version: event.version + 1,
+    updatedBy: actor(context),
+    updatedAt: now.toISOString(),
+    history: [
+      ...event.history,
+      history(event, context, input.action, now, { from: event.status, to: target }, input.reason),
+    ],
+  };
+  return repository.save(updated, event.version);
+}

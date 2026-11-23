@@ -316,6 +316,10 @@ type Query {
   studentAcademicProgress(input: StudentAcademicProgressInput!): StudentAcademicProgress!
   assessmentDefinitions(input: AssessmentDefinitionFilterInput!): [AssessmentDefinition!]!
   assessmentDefinitionPage(input: AssessmentDefinitionPageInput!): AssessmentDefinitionPage!
+  examinationEventPage(input: ExaminationEventPageInput!): ExaminationEventPage!
+  examinationEventWorkspace(id: ID!): ExaminationEventWorkspace!
+  examinationSchemePage(input: ExaminationSchemePageInput!): ExaminationSchemePage!
+  examinationRosterWorkspace(input: ExaminationRosterWorkspaceInput!): ExaminationRosterWorkspace!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
   marksModerationQueue(input: MarksModerationQueueInput!): MarksModerationQueue!
   teacherDailyStudentUpdates(input: DailyStudentUpdatePageInput!): DailyStudentUpdatePage!
@@ -475,6 +479,13 @@ type Mutation {
   saveTeacherWorkloadPolicy(input: SaveTeacherWorkloadPolicyInput!): TeacherWorkloadPolicy!
   saveTeacherAttendance(input: SaveTeacherAttendanceInput!): AttendanceSession!
   saveAssessmentDefinition(input: SaveAssessmentDefinitionInput!): AssessmentDefinition!
+  saveExaminationEvent(input: SaveExaminationEventInput!): ExaminationEvent!
+  deleteExaminationEvent(input: DeleteExaminationEventInput!): Boolean!
+  transitionExaminationEvent(input: ExaminationEventActionInput!): ExaminationEvent!
+  saveExaminationScheme(input: SaveExaminationSchemeInput!): ExaminationScheme!
+  transitionExaminationScheme(input: ExaminationSchemeActionInput!): ExaminationScheme!
+  freezeExaminationRoster(input: FreezeExaminationRosterInput!): ExaminationRoster!
+  amendExaminationRoster(input: AmendExaminationRosterInput!): ExaminationRoster!
   deleteAssessmentDefinition(input: DeleteAssessmentDefinitionInput!): Boolean!
   setAssessmentDefinitionStatus(input: SetAssessmentDefinitionStatusInput!): AssessmentDefinition!
   saveTeacherMarks(input: SaveTeacherMarksInput!): MarksSheet!
