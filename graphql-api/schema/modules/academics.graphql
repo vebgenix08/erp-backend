@@ -2926,6 +2926,18 @@ type ExaminationResultRun {
   createdAt: AWSDateTime!
   updatedAt: AWSDateTime!
 }
+input ExaminationResultRunHistoryInput {
+  eventId: ID!
+  page: Int = 1
+  pageSize: Int = 50
+}
+type ExaminationResultRunHistoryPage {
+  items: [ExaminationResultRun!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+}
 type ExaminationResult {
   id: ID!
   eventId: ID!

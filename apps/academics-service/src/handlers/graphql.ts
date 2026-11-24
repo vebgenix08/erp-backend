@@ -217,6 +217,7 @@ import {
   applyExaminationCorrection,
   calculateExaminationResults,
   decideExaminationCorrection,
+  getExaminationResultRunHistory,
   getExaminationResultsWorkspace,
   openExaminationCorrection,
   publishExaminationResults,
@@ -540,6 +541,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return getExaminationMarkReviewQueue(input(args), ctx);
     case "examinationResultsWorkspace":
       return getExaminationResultsWorkspace(input(args), ctx);
+    case "examinationResultRunHistory":
+      return getExaminationResultRunHistory(input(args), ctx);
     case "teacherMarksWorkspace":
       return getTeacherMarksWorkspace(input(args), ctx);
     case "marksModerationQueue":

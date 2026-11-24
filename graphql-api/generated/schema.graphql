@@ -3969,6 +3969,18 @@ type ExaminationResultRun {
   createdAt: AWSDateTime!
   updatedAt: AWSDateTime!
 }
+input ExaminationResultRunHistoryInput {
+  eventId: ID!
+  page: Int = 1
+  pageSize: Int = 50
+}
+type ExaminationResultRunHistoryPage {
+  items: [ExaminationResultRun!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+}
 type ExaminationResult {
   id: ID!
   eventId: ID!
@@ -6494,6 +6506,9 @@ type Query {
   examinationResultsWorkspace(
     input: ExaminationResultsWorkspaceInput!
   ): ExaminationResultsWorkspace!
+  examinationResultRunHistory(
+    input: ExaminationResultRunHistoryInput!
+  ): ExaminationResultRunHistoryPage!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
   marksModerationQueue(input: MarksModerationQueueInput!): MarksModerationQueue!
   teacherDailyStudentUpdates(input: DailyStudentUpdatePageInput!): DailyStudentUpdatePage!

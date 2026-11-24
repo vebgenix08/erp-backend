@@ -10,6 +10,7 @@ import {
   applyExaminationCorrection,
   calculateExaminationResults,
   decideExaminationCorrection,
+  getExaminationResultRunHistory,
   getExaminationResultsWorkspace,
   openExaminationCorrection,
   publishExaminationResults,
@@ -378,6 +379,74 @@ async function fixture(
   }
   return { store };
 }
+
+test("result version history is scoped, paginated and sorted newest first", async () => {
+  const { store } = await fixture();
+  for (const resultVersion of [1, 2, 3]) {
+    const id = `exam_result_run_${eventId}_${resultVersion}`;
+    await store.insert("examination_result_runs", tenantId, {
+      _id: id,
+      id,
+      tenantId,
+      eventId,
+      campusId,
+      academicYearId: event.academicYearId,
+      resultVersion,
+      schemeId: "scheme-result-test",
+      schemeVersion: 3,
+      status: resultVersion === 3 ? "PUBLISHED" : "SUPERSEDED",
+      candidateCount: 10,
+      passedCount: 8,
+      failedCount: 1,
+      withheldCount: 1,
+      resultHash: `hash-${resultVersion}`,
+      sourceMarkVersions: [],
+      approvalRoles: ["PRINCIPAL"],
+      calculatedBy: "calculator",
+      calculatedAt: now().toISOString(),
+      ...(resultVersion === 3 ? { publishedAt: now().toISOString() } : {}),
+      version: 1,
+      createdAt: now().toISOString(),
+      updatedAt: now().toISOString(),
+    });
+  }
+
+  const resultPage = await getExaminationResultRunHistory(
+    { eventId, page: 2, pageSize: 1 },
+    context("PRINCIPAL", "result-reader", ["academics.marks.approve"]),
+    { store },
+  );
+  assert.equal(resultPage.total, 3);
+  assert.equal(resultPage.totalPages, 3);
+  assert.equal(resultPage.items[0]?.resultVersion, 2);
+  await assert.rejects(
+    getExaminationResultRunHistory(
+      { eventId, page: 1, pageSize: 10 },
+      context("PRINCIPAL", "unprivileged-reader", []),
+      { store },
+    ),
+    ForbiddenError,
+  );
+});
+
+test("read-only examination access cannot see unpublished result rows or approval workflow", async () => {
+  const dependencies = await fixture();
+  await calculateExaminationResults(
+    { eventId },
+    context("ACADEMIC_COORDINATOR", "result-calculator", manage),
+    { ...dependencies, now },
+  );
+
+  const workspace = await getExaminationResultsWorkspace(
+    { eventId, page: 1, pageSize: 25 },
+    context("TEACHER", "read-only-result-user", ["academics.examination.read"]),
+    dependencies,
+  );
+  assert.equal(workspace.run, null);
+  assert.equal(workspace.results.total, 0);
+  assert.deepEqual(workspace.approvals, []);
+  assert.deepEqual(workspace.corrections, []);
+});
 
 const manage = ["academics.examination.manage"];
 const approve = ["academics.marks.approve"];

@@ -107,6 +107,13 @@ function requireResultsRead(context: RequestContext) {
     throw new ForbiddenError("permission to read examination results is required");
 }
 
+function canReadUnpublishedResults(context: RequestContext) {
+  return (
+    hasPermission(context, "academics.examination.manage") ||
+    hasPermission(context, "academics.marks.approve")
+  );
+}
+
 function requireCalculate(context: RequestContext) {
   if (!hasPermission(context, "academics.examination.manage"))
     throw new ForbiddenError("permission academics.examination.manage is required");
@@ -528,9 +535,12 @@ export async function getExaminationResultsWorkspace(
   const store = dependencies.store ?? planningStore();
   const event = await loadEvent(eventId, context, store);
   const run = await latestRun(store, tenant(context), eventId);
-  const [approvals, rows, corrections] = run
-    ? await Promise.all([
-        store.listPage(
+  const canReadWorkflow = canReadUnpublishedResults(context);
+  const canReadResults = Boolean(run && (canReadWorkflow || run.status === "PUBLISHED"));
+  const emptyPage = { items: [] as PlanningDocument[], total: 0 };
+  const [approvals, rows, corrections] = await Promise.all([
+    run && canReadWorkflow
+      ? store.listPage(
           "examination_approvals",
           tenant(context),
           { eventId, resultVersion: run.resultVersion },
@@ -539,8 +549,10 @@ export async function getExaminationResultsWorkspace(
             limit: 100,
             sort: { sequence: 1 },
           },
-        ),
-        store.listPage(
+        )
+      : Promise.resolve(emptyPage),
+    run && canReadResults
+      ? store.listPage(
           "examination_results",
           tenant(context),
           {
@@ -565,8 +577,10 @@ export async function getExaminationResultsWorkspace(
             limit: pageSize,
             sort: { studentName: 1, admissionNumber: 1 },
           },
-        ),
-        store.listPage(
+        )
+      : Promise.resolve(emptyPage),
+    canReadWorkflow
+      ? store.listPage(
           "examination_correction_cases",
           tenant(context),
           { eventId },
@@ -575,23 +589,12 @@ export async function getExaminationResultsWorkspace(
             limit: 100,
             sort: { requestedAt: -1 },
           },
-        ),
-      ])
-    : [
-        { items: [], total: 0 },
-        { items: [], total: 0 },
-        await store.listPage(
-          "examination_correction_cases",
-          tenant(context),
-          { eventId },
-          {
-            skip: 0,
-            limit: 100,
-            sort: { requestedAt: -1 },
-          },
-        ),
-      ];
-  const approvalRows = approvals.items.map((row) => fromDocument<ExaminationApprovalRecord>(row));
+        )
+      : Promise.resolve(emptyPage),
+  ]);
+  const approvalRows = canReadWorkflow
+    ? approvals.items.map((row) => fromDocument<ExaminationApprovalRecord>(row))
+    : [];
   const pendingApproval = approvalRows.find((row) => row.status === "PENDING");
   const runActors = new Set([
     run?.calculatedBy,
@@ -617,14 +620,15 @@ export async function getExaminationResultsWorkspace(
   const activeCorrection = corrections.items.some((row) =>
     ["REQUESTED", "APPROVED", "APPLYING"].includes(String(row.status)),
   );
-  const appliedCorrections = run?.publishedAt
-    ? await store.listPage(
-        "examination_correction_cases",
-        tenant(context),
-        { eventId, status: "APPLIED" },
-        { skip: 0, limit: 100, sort: { appliedAt: -1 } },
-      )
-    : { items: [], total: 0 };
+  const appliedCorrections =
+    run?.publishedAt && canReadWorkflow
+      ? await store.listPage(
+          "examination_correction_cases",
+          tenant(context),
+          { eventId, status: "APPLIED" },
+          { skip: 0, limit: 100, sort: { appliedAt: -1 } },
+        )
+      : emptyPage;
   const correctionReady = Boolean(
     run?.publishedAt &&
       appliedCorrections.items.some((row) => String(row.appliedAt ?? "") > run.publishedAt!),
@@ -639,17 +643,19 @@ export async function getExaminationResultsWorkspace(
   return {
     eventId,
     eventStatus: event.status,
-    run,
+    run: canReadResults ? run : null,
     approvals: approvalRows,
     results: pageResult(
-      run && ["FAILED", "CALCULATING"].includes(run.status)
+      !canReadResults || (run && ["FAILED", "CALCULATING"].includes(run.status))
         ? []
         : rows.items.map((row) => fromDocument<ExaminationResultRecord>(row)),
       page,
       pageSize,
-      run && ["FAILED", "CALCULATING"].includes(run.status) ? 0 : rows.total,
+      !canReadResults || (run && ["FAILED", "CALCULATING"].includes(run.status)) ? 0 : rows.total,
     ),
-    corrections: corrections.items.map((row) => fromDocument<ExaminationCorrectionCaseRecord>(row)),
+    corrections: canReadWorkflow
+      ? corrections.items.map((row) => fromDocument<ExaminationCorrectionCaseRecord>(row))
+      : [],
     canCalculate,
     canApprove,
     canPublish,
@@ -658,6 +664,39 @@ export async function getExaminationResultsWorkspace(
         (hasPermission(context, "academics.marks.approve") ||
           hasPermission(context, "academics.examination.manage")),
     ),
+  };
+}
+
+export async function getExaminationResultRunHistory(
+  value: unknown,
+  context: RequestContext,
+  dependencies: ExaminationResultsDependencies = {},
+) {
+  requireResultsRead(context);
+  if (!canReadUnpublishedResults(context))
+    throw new ForbiddenError("permission to review examination result history is required");
+  const input = object(value);
+  const eventId = requiredText(input.eventId, "eventId");
+  const page = pageValue(input.page, "page", 1, 1_000_000);
+  const pageSize = pageValue(input.pageSize, "pageSize", 50, 100);
+  const store = dependencies.store ?? planningStore();
+  await loadEvent(eventId, context, store);
+  const resultPage = await store.listPage(
+    "examination_result_runs",
+    tenant(context),
+    { eventId },
+    {
+      skip: (page - 1) * pageSize,
+      limit: pageSize,
+      sort: { resultVersion: -1 },
+    },
+  );
+  return {
+    items: resultPage.items.map((row) => fromDocument<ExaminationResultRunRecord>(row)),
+    page,
+    pageSize,
+    total: resultPage.total,
+    totalPages: Math.max(1, Math.ceil(resultPage.total / pageSize)),
   };
 }
 

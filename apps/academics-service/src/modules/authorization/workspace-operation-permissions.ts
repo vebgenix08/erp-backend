@@ -28,6 +28,7 @@ const workspaceOperationPermissions: Readonly<Record<string, string>> = {
   examinationEvaluatorQueue: "academics.examination.evaluate",
   examinationMarkReviewQueue: "academics.marks.approve",
   examinationResultsWorkspace: "academics.examination.read",
+  examinationResultRunHistory: "academics.examination.read",
   teacherMarksWorkspace: "academics.assessment.read",
   marksModerationQueue: "academics.marks.approve",
   teacherDailyStudentUpdates: "academics.daily-update.read",

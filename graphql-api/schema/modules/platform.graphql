@@ -336,6 +336,9 @@ type Query {
   examinationResultsWorkspace(
     input: ExaminationResultsWorkspaceInput!
   ): ExaminationResultsWorkspace!
+  examinationResultRunHistory(
+    input: ExaminationResultRunHistoryInput!
+  ): ExaminationResultRunHistoryPage!
   teacherMarksWorkspace(input: TeacherMarksWorkspaceInput!): TeacherMarksWorkspace!
   marksModerationQueue(input: MarksModerationQueueInput!): MarksModerationQueue!
   teacherDailyStudentUpdates(input: DailyStudentUpdatePageInput!): DailyStudentUpdatePage!
