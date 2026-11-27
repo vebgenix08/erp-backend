@@ -8,6 +8,7 @@ import {
   assignEmployeeCampus,
   assignOfferingTeacher,
   facultyWorkload,
+  listFacultyRecords,
 } from "../faculty-planning.service";
 const ctx: RequestContext = {
   requestId: "request",
@@ -88,6 +89,43 @@ test("faculty planning persists campus access, verified assignment and workload"
   assert.equal(assignment.eligibilityStatus, "VERIFIED");
   assert.equal(workload.contactPeriods, 5);
   assert.equal(workload.weightedUnits, 7.5);
+});
+test("teacher assignment listing can be scoped to a batch of subject offerings", async () => {
+  const store = new InMemoryPlanningStore();
+  await store.insert("teaching_assignments_v2", "tenant", {
+    _id: "assignment-one",
+    id: "assignment-one",
+    tenantId: "tenant",
+    subjectOfferingId: "offering-one",
+    employeeId: "teacher-one",
+    assignmentRole: "PRIMARY",
+    eligibilityStatus: "NOT_REQUIRED",
+    status: "ACTIVE",
+    version: 1,
+  });
+  await store.insert("teaching_assignments_v2", "tenant", {
+    _id: "assignment-two",
+    id: "assignment-two",
+    tenantId: "tenant",
+    subjectOfferingId: "offering-two",
+    employeeId: "teacher-two",
+    assignmentRole: "PRIMARY",
+    eligibilityStatus: "NOT_REQUIRED",
+    status: "ACTIVE",
+    version: 1,
+  });
+
+  const assignments = await listFacultyRecords(
+    "teaching_assignments_v2",
+    { subjectOfferingIds: ["offering-two"] },
+    ctx,
+    { store },
+  );
+
+  assert.deepEqual(
+    assignments.map((assignment) => assignment.id),
+    ["assignment-two"],
+  );
 });
 test("teacher eligibility must match the offering catalogue subject", async () => {
   const store = new InMemoryPlanningStore();

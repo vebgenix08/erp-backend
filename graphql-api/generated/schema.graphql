@@ -1920,6 +1920,7 @@ input FacultyPlanningFilter {
   academicLevelId: ID
   sectionId: ID
   subjectOfferingId: ID
+  subjectOfferingIds: [ID!]
   responsibilityType: AcademicResponsibilityType
   status: String
 }

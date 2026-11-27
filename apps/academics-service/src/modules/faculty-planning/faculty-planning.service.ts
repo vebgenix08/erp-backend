@@ -101,7 +101,17 @@ export async function listFacultyRecords(
   deps?: FacultyPlanningDeps,
 ) {
   permit(ctx, "read");
-  return (await store(deps).list(collection, tenant(ctx), filter)).map((document) => {
+  const query = { ...filter };
+  const subjectOfferingIds = query.subjectOfferingIds;
+  delete query.subjectOfferingIds;
+  if (
+    collection === "teaching_assignments_v2" &&
+    Array.isArray(subjectOfferingIds) &&
+    subjectOfferingIds.length
+  ) {
+    query.subjectOfferingId = { $in: subjectOfferingIds };
+  }
+  return (await store(deps).list(collection, tenant(ctx), query)).map((document) => {
     const record = view(document);
     if (collection === "teaching_assignments_v2") {
       return { ...record, status: normalizeOfferingAssignmentStatus(record.status) };
