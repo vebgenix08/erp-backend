@@ -496,3 +496,57 @@ test("deletes only draft records and paginates on the server", async () => {
     (error: unknown) => error instanceof ConflictError,
   );
 });
+
+test("filters paginated examination events by type, mode, class and overlapping dates", async () => {
+  const dependencies = await fixture();
+  const matching = await saveExaminationEvent(eventInput(), context(), dependencies);
+  await saveExaminationEvent(
+    eventInput({
+      name: "Online Board Examination",
+      eventType: "BOARD",
+      mode: "ONLINE",
+      startDate: "2026-12-01",
+      endDate: "2026-12-03",
+      papers: [
+        {
+          id: "paper-board",
+          subjectOfferingId: offeringId,
+          examDate: "2026-12-02",
+          startTime: "10:00",
+          durationMinutes: 120,
+          maximumMarks: 100,
+          passingMarks: 35,
+        },
+      ],
+    }),
+    context(),
+    dependencies,
+  );
+
+  const page = await listExaminationEventPage(
+    {
+      campusId,
+      academicYearId,
+      eventType: "UNIVERSITY",
+      mode: "ON_CAMPUS",
+      classId,
+      dateFrom: "2026-11-24",
+      dateTo: "2026-11-24",
+      page: 1,
+      pageSize: 10,
+    },
+    context(),
+    dependencies,
+  );
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0]?.id, matching.id);
+
+  await assert.rejects(
+    listExaminationEventPage(
+      { campusId, academicYearId, dateFrom: "2026-12-20", dateTo: "2026-12-01" },
+      context(),
+      dependencies,
+    ),
+    (error: unknown) => error instanceof ValidationError,
+  );
+});

@@ -3121,6 +3121,11 @@ input ExaminationEventPageInput {
   campusId: ID
   academicYearId: ID
   status: ExaminationEventStatus
+  eventType: ExaminationEventType
+  mode: ExaminationMode
+  classId: ID
+  dateFrom: AWSDate
+  dateTo: AWSDate
   search: String
   page: Int = 1
   pageSize: Int = 25

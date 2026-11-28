@@ -192,12 +192,33 @@ export function validateExaminationEventPage(value: unknown) {
         "CANCELLED",
       ] as const) as ExaminationEventStatus)
     : undefined;
+  const eventType = input.eventType
+    ? (oneOf(input.eventType, "eventType", [
+        "INSTITUTION",
+        "BOARD",
+        "UNIVERSITY",
+        "OTHER",
+      ] as const) as ExaminationEventType)
+    : undefined;
+  const mode = input.mode
+    ? (oneOf(input.mode, "mode", ["ON_CAMPUS", "ONLINE", "EXTERNAL"] as const) as ExaminationMode)
+    : undefined;
+  const dateFrom = optionalText(input.dateFrom) ? date(input.dateFrom, "dateFrom") : undefined;
+  const dateTo = optionalText(input.dateTo) ? date(input.dateTo, "dateTo") : undefined;
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    throw new ValidationError([{ field: "dateTo", message: "dateTo cannot be before dateFrom" }]);
+  }
   return {
     ...(optionalText(input.campusId) ? { campusId: optionalText(input.campusId)! } : {}),
     ...(optionalText(input.academicYearId)
       ? { academicYearId: optionalText(input.academicYearId)! }
       : {}),
     ...(status ? { status } : {}),
+    ...(eventType ? { eventType } : {}),
+    ...(mode ? { mode } : {}),
+    ...(optionalText(input.classId) ? { classId: optionalText(input.classId)! } : {}),
+    ...(dateFrom ? { dateFrom } : {}),
+    ...(dateTo ? { dateTo } : {}),
     ...(optionalText(input.search) ? { search: optionalText(input.search)! } : {}),
     page,
     pageSize,

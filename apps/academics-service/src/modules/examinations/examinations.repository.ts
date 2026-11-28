@@ -5,9 +5,11 @@ import {
   type PlanningStore,
 } from "../planning-store/planning-store.repository";
 import type {
+  ExaminationEventType,
   ExaminationEventPage,
   ExaminationEventRecord,
   ExaminationEventStatus,
+  ExaminationMode,
 } from "./examinations.model";
 
 export interface ExaminationEventPageFilter {
@@ -15,6 +17,11 @@ export interface ExaminationEventPageFilter {
   campusIds?: string[];
   academicYearId?: string;
   status?: ExaminationEventStatus;
+  eventType?: ExaminationEventType;
+  mode?: ExaminationMode;
+  classId?: string;
+  dateFrom?: string;
+  dateTo?: string;
   search?: string;
   page: number;
   pageSize: number;
@@ -48,6 +55,11 @@ export class PlanningExaminationRepository implements ExaminationRepository {
         : {}),
       ...(filter.academicYearId ? { academicYearId: filter.academicYearId } : {}),
       ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.eventType ? { eventType: filter.eventType } : {}),
+      ...(filter.mode ? { mode: filter.mode } : {}),
+      ...(filter.classId ? { classIds: filter.classId } : {}),
+      ...(filter.dateTo ? { startDate: { $lte: filter.dateTo } } : {}),
+      ...(filter.dateFrom ? { endDate: { $gte: filter.dateFrom } } : {}),
       ...(filter.search
         ? { name: { $regex: filter.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } }
         : {}),
