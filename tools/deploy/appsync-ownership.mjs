@@ -77,6 +77,7 @@ const requiredExaminationResolvers = [
   "Query:examinationEventWorkspace",
   "Query:generateExaminationOperationsReport",
   "Query:examinationResultsWorkspace",
+  "Query:examinationResultRunHistory",
   "Query:teacherSectionExaminationWorkspace",
   "Query:examinationSchemePage",
   "Query:examinationRosterWorkspace",

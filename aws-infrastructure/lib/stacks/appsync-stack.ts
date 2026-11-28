@@ -327,6 +327,7 @@ export class AppSyncStack extends Stack {
       "examinationAttendanceWorkspace",
       "examinationMarksWorkspace",
       "examinationResultsWorkspace",
+      "examinationResultRunHistory",
       "examinationEvaluatorQueue",
       "examinationMarkReviewQueue",
       "teacherMarksWorkspace",
