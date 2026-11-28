@@ -951,7 +951,6 @@ export async function handler(event: Event): Promise<unknown> {
       ]);
       return {
         result: {
-          admissionNumber: record.student.admissionNumber,
           dateOfBirth: record.student.dateOfBirth?.toISOString(),
           className: academicClass?.name,
           sectionName: section?.name,
@@ -974,7 +973,6 @@ export async function handler(event: Event): Promise<unknown> {
           studentId: record.student.id,
           name: record.student.name,
           ...(record.student.email ? { email: record.student.email } : {}),
-          admissionNumber: record.student.admissionNumber,
           registrationNumber: record.student.registrationNumber,
           campusId: record.enrollment.campusId,
           academicYearId: record.enrollment.academicYearId,

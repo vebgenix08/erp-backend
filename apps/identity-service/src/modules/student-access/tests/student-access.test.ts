@@ -49,7 +49,6 @@ function profile(
   return {
     studentId,
     name: `Student ${studentId}`,
-    admissionNumber: "ADM-1",
     registrationNumber: "REG-1",
     campusId: "campus-1",
     academicYearId: "year-1",

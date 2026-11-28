@@ -31,7 +31,6 @@ export interface StudentAccessContext {
   studentId: string;
   name: string;
   email?: string;
-  admissionNumber: string;
   registrationNumber: string;
   campusId: string;
   academicYearId: string;

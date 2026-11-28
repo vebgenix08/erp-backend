@@ -81,7 +81,6 @@ const receiptBranding = {
   campusName: "Central Campus",
   academicYearName: "2026 - 2027",
   className: "Class 10",
-  admissionNumber: "ADM-2026-00001",
   collectedByName: "Finance Officer",
 };
 
@@ -417,6 +416,7 @@ test("finance receipt exposes authoritative data for the shared HTML print templ
   const data = receipt.templateData as {
     institution: { name: string };
     receipt: { number: string; titleBanner: string; date: string; collectedBy: string };
+    student: Record<string, unknown>;
     feeItems: Array<{ feeHead: string; paidNow: number }>;
     summary: { paidNow: number };
   };
@@ -424,6 +424,8 @@ test("finance receipt exposes authoritative data for the shared HTML print templ
   assert.equal(data.receipt.number, payment.receiptNumber);
   assert.equal(data.receipt.titleBanner, "Fee payment receipt");
   assert.equal(data.receipt.collectedBy, receiptBranding.collectedByName);
+  assert.equal("admissionNumber" in data.student, false);
+  assert.equal(receipt.documentHtml.includes("Admission No."), false);
   assert.equal(/\b\d{1,2}:\d{2}\b/.test(data.receipt.date), false);
   assert.equal(/Date: [^<]*\b\d{1,2}:\d{2}\b/.test(receipt.documentHtml), false);
   assert.ok(receipt.documentHtml.includes(receiptBranding.collectedByName));

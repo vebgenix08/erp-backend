@@ -381,12 +381,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
         timeZone: "Asia/Kolkata",
       }),
     ],
-    [
-      "Admission No.",
-      branding.admissionNumber ?? "-",
-      "Collected By",
-      branding.collectedByName ?? "User unavailable",
-    ],
+    ["Collected By", branding.collectedByName ?? "User unavailable", "", ""],
     [
       "Class / Section",
       [branding.className, branding.sectionName].filter(Boolean).join(" - ") || "-",

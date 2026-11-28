@@ -71,7 +71,6 @@ export async function renderStudentDocumentPdf(
     });
     const rows = [
       ["Name", record.studentName],
-      ["Admission No.", record.admissionNumber],
       ["Class", `${branding.className}${branding.sectionName ? ` / ${branding.sectionName}` : ""}`],
       ["Academic Year", branding.academicYearName],
       ["Valid Until", record.validUntil?.toLocaleDateString("en-IN") ?? "Academic year end"],
@@ -138,11 +137,7 @@ export async function renderStudentDocumentPdf(
     const classAndSection = `${branding.className}${
       branding.sectionName ? ` - ${branding.sectionName}` : ""
     }`;
-    const body = [
-      `This is to certify that ${record.studentName}, bearing Admission Number`,
-      `${record.admissionNumber}, is/was a bona fide student of ${branding.institutionName},`,
-      `studying in ${classAndSection} during ${branding.academicYearName}.`,
-    ].join(" ");
+    const body = `This is to certify that ${record.studentName} is/was a bona fide student of ${branding.institutionName}, studying in ${classAndSection} during ${branding.academicYearName}.`;
     page.drawText(body, {
       x: margin,
       y: height - 330,

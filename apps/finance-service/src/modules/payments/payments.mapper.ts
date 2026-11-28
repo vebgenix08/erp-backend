@@ -158,7 +158,6 @@ export function toReceiptView(
             timeZone: "Asia/Kolkata",
           })
         : "-",
-      admissionNumber: branding.admissionNumber ?? "-",
       registrationNumber: "",
       className: branding.className ?? "-",
       sectionName: branding.sectionName ?? "-",

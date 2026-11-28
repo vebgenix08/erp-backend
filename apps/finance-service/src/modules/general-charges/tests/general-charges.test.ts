@@ -280,7 +280,6 @@ test("additional fee is collected against its fee head and appears on the receip
       campusName: "Central Campus",
       academicYearName: "2026 - 2027",
       className: "Class 10",
-      admissionNumber: "ADM-2026-00001",
       collectedByName: "Finance Officer",
     },
   });
