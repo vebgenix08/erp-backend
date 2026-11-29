@@ -14,6 +14,21 @@ export interface ExaminationPaperLabelReferences {
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
+async function loadByIds(
+  store: PlanningStore,
+  collection:
+    | "subject_offerings"
+    | "curriculum_subjects"
+    | "subject_catalogue"
+    | "academics_sections"
+    | "academics_classes",
+  tenantId: string,
+  ids: string[],
+) {
+  const documents = await Promise.all(ids.map((id) => store.get(collection, tenantId, id)));
+  return documents.filter((document): document is PlanningDocument => document !== null);
+}
+
 export async function loadExaminationPaperScopeLabels(
   store: PlanningStore,
   tenantId: string,
@@ -25,16 +40,14 @@ export async function loadExaminationPaperScopeLabels(
 
   const offerings = references.offerings
     ? references.offerings.filter((item) => ids.includes(item.id))
-    : await store.list("subject_offerings", tenantId, { id: { $in: ids } });
+    : await loadByIds(store, "subject_offerings", tenantId, ids);
   const curriculumSubjectIds = [
     ...new Set(offerings.map((item) => text(item.curriculumSubjectId)).filter(Boolean)),
   ];
   const curriculumSubjects = references.curriculumSubjects
     ? references.curriculumSubjects.filter((item) => curriculumSubjectIds.includes(item.id))
     : curriculumSubjectIds.length
-      ? await store.list("curriculum_subjects", tenantId, {
-          id: { $in: curriculumSubjectIds },
-        })
+      ? await loadByIds(store, "curriculum_subjects", tenantId, curriculumSubjectIds)
       : [];
   const catalogueIds = [
     ...new Set(curriculumSubjects.map((item) => text(item.subjectCatalogueId)).filter(Boolean)),
@@ -42,7 +55,7 @@ export async function loadExaminationPaperScopeLabels(
   const catalogue = references.catalogue
     ? references.catalogue.filter((item) => catalogueIds.includes(item.id))
     : catalogueIds.length
-      ? await store.list("subject_catalogue", tenantId, { id: { $in: catalogueIds } })
+      ? await loadByIds(store, "subject_catalogue", tenantId, catalogueIds)
       : [];
   const catalogueIdByCurriculumId = new Map(
     curriculumSubjects.map((item) => [item.id, text(item.subjectCatalogueId)]),
@@ -50,7 +63,7 @@ export async function loadExaminationPaperScopeLabels(
   const subjectNameByCatalogueId = new Map(catalogue.map((item) => [item.id, text(item.name)]));
   const sectionIds = [...new Set(offerings.map((item) => text(item.sectionId)).filter(Boolean))];
   const sections = sectionIds.length
-    ? await store.list("academics_sections", tenantId, { id: { $in: sectionIds } })
+    ? await loadByIds(store, "academics_sections", tenantId, sectionIds)
     : [];
   const classIds = [
     ...new Set(
@@ -61,7 +74,7 @@ export async function loadExaminationPaperScopeLabels(
     ),
   ];
   const classes = classIds.length
-    ? await store.list("academics_classes", tenantId, { id: { $in: classIds } })
+    ? await loadByIds(store, "academics_classes", tenantId, classIds)
     : [];
   const classNames = new Map(classes.map((item) => [item.id, text(item.name)]));
   const sectionNames = new Map(sections.map((item) => [item.id, text(item.name)]));

@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import type { RequestContext } from "@school-erp/api";
 import { ForbiddenError, ValidationError } from "@school-erp/errors";
 import type { PlanningReferenceReader } from "../../planning-store/planning-reference.repository";
-import { InMemoryPlanningStore } from "../../planning-store/planning-store.repository";
+import {
+  InMemoryPlanningStore,
+  type PlanningStore,
+} from "../../planning-store/planning-store.repository";
 import { PlanningExaminationRepository } from "../examinations.repository";
 import type { ExaminationEventRecord } from "../examinations.model";
 import {
@@ -486,6 +489,34 @@ test("evaluator queue lists only papers assigned to the authenticated employee",
     ),
     ForbiddenError,
   );
+});
+
+test("evaluator labels resolve by document id when batch filters omit legacy records", async () => {
+  const { store, dependencies } = await fixture();
+  const labelCollections = new Set([
+    "subject_offerings",
+    "curriculum_subjects",
+    "subject_catalogue",
+    "academics_sections",
+    "academics_classes",
+  ]);
+  const resilientStore = new Proxy(store, {
+    get(target, property) {
+      if (property === "list")
+        return async (collection: string, tenant: string, filter?: Record<string, unknown>) =>
+          labelCollections.has(collection) ? [] : target.list(collection as never, tenant, filter);
+      const value = Reflect.get(target, property, target) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as PlanningStore;
+  const queue = await getExaminationEvaluatorQueue({ page: 1, pageSize: 25 }, evaluator(), {
+    ...dependencies,
+    store: resilientStore,
+  });
+
+  assert.equal(queue.items[0]?.subjectName, "Applied Mathematics");
+  assert.equal(queue.items[0]?.className, "Grade 2");
+  assert.equal(queue.items[0]?.sectionName, "A");
 });
 
 test("a paper queue and marks roster stay limited to its assigned section", async () => {
