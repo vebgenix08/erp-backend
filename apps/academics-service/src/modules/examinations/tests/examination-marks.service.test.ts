@@ -94,6 +94,23 @@ async function fixture() {
   const store = new InMemoryPlanningStore();
   const events = new PlanningExaminationRepository(store);
   await events.save(event());
+  await store.insert("academics_classes", tenantId, {
+    _id: "class-marks",
+    id: "class-marks",
+    tenantId,
+    campusId,
+    name: "Grade 2",
+    status: "ACTIVE",
+  });
+  await store.insert("academics_sections", tenantId, {
+    _id: "section-marks",
+    id: "section-marks",
+    tenantId,
+    campusId,
+    classId: "class-marks",
+    name: "A",
+    status: "ACTIVE",
+  });
   await store.insert("subject_offerings", tenantId, {
     _id: "offering-marks",
     id: "offering-marks",
@@ -444,6 +461,8 @@ test("evaluator queue lists only papers assigned to the authenticated employee",
   assert.equal(queue.total, 1);
   assert.equal(queue.items[0]?.eventId, eventId);
   assert.equal(queue.items[0]?.paperId, paperId);
+  assert.equal(queue.items[0]?.className, "Grade 2");
+  assert.equal(queue.items[0]?.sectionName, "A");
   assert.equal(queue.items[0]?.missingCount, 2);
   await assert.rejects(
     getExaminationEvaluatorQueue(
@@ -452,6 +471,55 @@ test("evaluator queue lists only papers assigned to the authenticated employee",
       dependencies,
     ),
     ForbiddenError,
+  );
+});
+
+test("a paper queue and marks roster stay limited to its assigned section", async () => {
+  const { store, dependencies } = await fixture();
+  await store.insert("academics_sections", tenantId, {
+    _id: "section-marks-b",
+    id: "section-marks-b",
+    tenantId,
+    campusId,
+    classId: "class-marks",
+    name: "B",
+    status: "ACTIVE",
+  });
+  const sectionBCandidate = await store.get("examination_candidates", tenantId, "candidate-1");
+  if (!sectionBCandidate) throw new Error("expected a source candidate to exist");
+  await store.insert("examination_candidates", tenantId, {
+    ...sectionBCandidate,
+    _id: "candidate-section-b",
+    id: "candidate-section-b",
+    studentId: "student-section-b",
+    studentName: "Riya Section B",
+    sectionId: "section-marks-b",
+    rollNumber: "01",
+    admissionNumber: "ADM/26-27/000003",
+    registrationNumber: "REG/26-27/000003",
+  });
+
+  const queue = await getExaminationEvaluatorQueue(
+    { page: 1, pageSize: 25 },
+    evaluator(),
+    dependencies,
+  );
+  assert.equal(queue.items[0]?.className, "Grade 2");
+  assert.equal(queue.items[0]?.sectionName, "A");
+  assert.equal(queue.items[0]?.candidateCount, 2);
+
+  const marks = await getExaminationMarksWorkspace(
+    { eventId, paperId, page: 1, pageSize: 50 },
+    evaluator(),
+    dependencies,
+  );
+  assert.equal(marks.candidates.total, 2);
+  assert.deepEqual(
+    marks.candidates.items.map((candidate) => candidate.studentName),
+    ["Anika Rao", "Kiran Das"],
+  );
+  assert.ok(
+    !marks.candidates.items.some((candidate) => candidate.studentName === "Riya Section B"),
   );
 });
 

@@ -24,6 +24,7 @@ import {
   validateSaveExaminationEvent,
 } from "./examinations.validator";
 import { paperCandidateIds } from "./examination-candidate-scope";
+import { loadExaminationPaperScopeLabels } from "./examination-paper-scope";
 
 export interface ExaminationDependencies {
   repository?: ExaminationRepository;
@@ -393,11 +394,18 @@ export async function getExaminationEventWorkspace(
       ];
     }),
   );
+  const scopeLabels = await loadExaminationPaperScopeLabels(
+    store,
+    event.tenantId,
+    event.papers.map((paper) => paper.subjectOfferingId),
+    offerings,
+  );
   const eventWithSubjectNames = {
     ...event,
     papers: event.papers.map((paper) => ({
       ...paper,
       subjectName: subjectNameByOfferingId.get(paper.subjectOfferingId) ?? "Subject",
+      ...scopeLabels.get(paper.subjectOfferingId),
     })),
   };
   return {

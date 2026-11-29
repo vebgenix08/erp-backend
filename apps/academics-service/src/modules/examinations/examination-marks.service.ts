@@ -15,6 +15,7 @@ import {
 } from "./examinations.repository";
 import type { ExaminationEventRecord } from "./examinations.model";
 import { paperCandidateFilter, paperCandidateIds } from "./examination-candidate-scope";
+import { loadExaminationPaperScopeLabels } from "./examination-paper-scope";
 import type {
   ExaminationMarkRecord,
   ExaminationMarkSheetRecord,
@@ -374,7 +375,7 @@ async function queueItems(
   const store = dependencies.store ?? planningStore();
   const repository = dependencies.events ?? new PlanningExaminationRepository(store);
   const tenantId = tenant(context);
-  return Promise.all(
+  const loaded = await Promise.all(
     rows.map(async (row) => {
       const eventId = String(row.eventId ?? "");
       const paperId = String(row.paperId ?? "");
@@ -384,6 +385,17 @@ async function queueItems(
       ]);
       const paper = event?.papers.find((item) => item.id === paperId);
       if (!event || !paper || !campusAllowed(context, event.campusId)) return null;
+      return { event, paper, sheet, eventId, paperId };
+    }),
+  );
+  const active = loaded.filter((item) => item !== null);
+  const scopeLabels = await loadExaminationPaperScopeLabels(
+    store,
+    tenantId,
+    active.map(({ paper }) => paper.subjectOfferingId),
+  );
+  return Promise.all(
+    active.map(async ({ event, paper, sheet, eventId, paperId }) => {
       const scoped = await paperCandidateIds(store, tenantId, eventId, paper, {
         campusId: event.campusId,
         academicYearId: event.academicYearId,
@@ -405,6 +417,7 @@ async function queueItems(
         eventName: event.name,
         eventStatus: event.status,
         subjectName: paper.subjectName ?? "Examination paper",
+        ...scopeLabels.get(paper.subjectOfferingId),
         examDate: paper.examDate,
         startTime: paper.startTime,
         paperMaximumMarks: paper.maximumMarks,

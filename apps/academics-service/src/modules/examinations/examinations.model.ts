@@ -33,6 +33,11 @@ export interface ExaminationPaperRecord {
   passingMarks: number;
 }
 
+export interface ExaminationPaperWorkspaceRecord extends ExaminationPaperRecord {
+  className?: string;
+  sectionName?: string;
+}
+
 export interface ExaminationEventHistoryRecord {
   version: number;
   action: string;
@@ -82,7 +87,10 @@ export interface ExaminationEventValidationIssue {
 }
 
 export interface ExaminationEventWorkspace {
-  event: ExaminationEventRecord & { paperCount: number };
+  event: Omit<ExaminationEventRecord, "papers"> & {
+    papers: ExaminationPaperWorkspaceRecord[];
+    paperCount: number;
+  };
   issues: ExaminationEventValidationIssue[];
   canManage: boolean;
 }

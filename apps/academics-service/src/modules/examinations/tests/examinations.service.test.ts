@@ -103,6 +103,18 @@ async function fixture() {
     campusId,
     academicYearId,
     programId,
+    name: "Grade 2",
+    status: "ACTIVE",
+  });
+  await store.insert("academics_sections", tenantId, {
+    _id: "section-a",
+    id: "section-a",
+    tenantId,
+    campusId,
+    academicYearId,
+    programId,
+    classId,
+    name: "A",
     status: "ACTIVE",
   });
   await store.insert("subject_offerings", tenantId, {
@@ -175,6 +187,8 @@ test("creates an audited draft event with a versioned paper schedule", async () 
   assert.equal(workspace.canManage, true);
   assert.deepEqual(workspace.issues, []);
   assert.equal(workspace.event.papers[0]?.subjectName, "Applied Mathematics");
+  assert.equal(workspace.event.papers[0]?.className, "Grade 2");
+  assert.equal(workspace.event.papers[0]?.sectionName, "A");
 });
 
 test("requires each paper to map a component when the result scheme has several components", async () => {

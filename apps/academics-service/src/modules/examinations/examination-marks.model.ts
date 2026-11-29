@@ -125,6 +125,8 @@ export interface ExaminationMarkQueueItem {
   eventName: string;
   eventStatus: ExaminationEventStatus;
   subjectName: string;
+  className?: string;
+  sectionName?: string;
   examDate: string;
   startTime: string;
   paperMaximumMarks: number;
