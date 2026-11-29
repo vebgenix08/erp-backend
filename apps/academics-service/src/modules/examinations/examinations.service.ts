@@ -377,34 +377,17 @@ export async function getExaminationEventWorkspace(
     store.list("curriculum_subjects", event.tenantId),
     store.list("subject_catalogue", event.tenantId),
   ]);
-  const catalogueIdByCurriculumSubject = new Map(
-    curriculumSubjects.map((subject) => [subject.id, String(subject.subjectCatalogueId ?? "")]),
-  );
-  const subjectNameByCatalogueId = new Map(
-    catalogue.map((subject) => [subject.id, String(subject.name ?? "Subject")]),
-  );
-  const subjectNameByOfferingId = new Map(
-    offerings.map((offering) => {
-      const catalogueId = catalogueIdByCurriculumSubject.get(
-        String(offering.curriculumSubjectId ?? ""),
-      );
-      return [
-        offering.id,
-        catalogueId ? (subjectNameByCatalogueId.get(catalogueId) ?? "Subject") : "Subject",
-      ];
-    }),
-  );
   const scopeLabels = await loadExaminationPaperScopeLabels(
     store,
     event.tenantId,
     event.papers.map((paper) => paper.subjectOfferingId),
-    offerings,
+    { offerings, curriculumSubjects, catalogue },
   );
   const eventWithSubjectNames = {
     ...event,
     papers: event.papers.map((paper) => ({
       ...paper,
-      subjectName: subjectNameByOfferingId.get(paper.subjectOfferingId) ?? "Subject",
+      subjectName: scopeLabels.get(paper.subjectOfferingId)?.subjectName ?? "Subject",
       ...scopeLabels.get(paper.subjectOfferingId),
     })),
   };

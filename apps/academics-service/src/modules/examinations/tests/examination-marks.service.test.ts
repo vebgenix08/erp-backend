@@ -118,8 +118,21 @@ async function fixture() {
     campusId,
     academicYearId: "year-marks",
     targetType: "SECTION",
+    curriculumSubjectId: "curriculum-mathematics",
     sectionId: "section-marks",
     status: "ACTIVE",
+  });
+  await store.insert("curriculum_subjects", tenantId, {
+    _id: "curriculum-mathematics",
+    id: "curriculum-mathematics",
+    tenantId,
+    subjectCatalogueId: "subject-mathematics",
+  });
+  await store.insert("subject_catalogue", tenantId, {
+    _id: "subject-mathematics",
+    id: "subject-mathematics",
+    tenantId,
+    name: "Applied Mathematics",
   });
   await store.insert("examination_schemes", tenantId, {
     _id: "scheme-marks",
@@ -461,6 +474,7 @@ test("evaluator queue lists only papers assigned to the authenticated employee",
   assert.equal(queue.total, 1);
   assert.equal(queue.items[0]?.eventId, eventId);
   assert.equal(queue.items[0]?.paperId, paperId);
+  assert.equal(queue.items[0]?.subjectName, "Applied Mathematics");
   assert.equal(queue.items[0]?.className, "Grade 2");
   assert.equal(queue.items[0]?.sectionName, "A");
   assert.equal(queue.items[0]?.missingCount, 2);
@@ -520,6 +534,169 @@ test("a paper queue and marks roster stay limited to its assigned section", asyn
   );
   assert.ok(
     !marks.candidates.items.some((candidate) => candidate.studentName === "Riya Section B"),
+  );
+});
+
+test("different subject teachers receive only their subject-section exam papers", async () => {
+  const { store, events, dependencies } = await fixture();
+  const sectionBId = "section-marks-b";
+  await store.insert("academics_sections", tenantId, {
+    _id: sectionBId,
+    id: sectionBId,
+    tenantId,
+    campusId,
+    classId: "class-marks",
+    name: "B",
+    status: "ACTIVE",
+  });
+  await store.insert("curriculum_subjects", tenantId, {
+    _id: "curriculum-science",
+    id: "curriculum-science",
+    tenantId,
+    subjectCatalogueId: "subject-science",
+  });
+  await store.insert("subject_catalogue", tenantId, {
+    _id: "subject-science",
+    id: "subject-science",
+    tenantId,
+    name: "Science",
+  });
+
+  const addedPapers = [
+    {
+      id: "paper-math-b",
+      offeringId: "offering-math-b",
+      sectionId: sectionBId,
+      subjectId: "curriculum-mathematics",
+      evaluatorEmployeeId: "employee-evaluator-2",
+    },
+    {
+      id: "paper-science-a",
+      offeringId: "offering-science-a",
+      sectionId: "section-marks",
+      subjectId: "curriculum-science",
+      evaluatorEmployeeId: "employee-evaluator-1",
+    },
+    {
+      id: "paper-science-b",
+      offeringId: "offering-science-b",
+      sectionId: sectionBId,
+      subjectId: "curriculum-science",
+      evaluatorEmployeeId: "employee-evaluator-2",
+    },
+  ];
+  const currentEvent = await events.get(tenantId, eventId);
+  if (!currentEvent) throw new Error("expected the examination event to exist");
+  await events.save(
+    {
+      ...currentEvent,
+      papers: [
+        ...currentEvent.papers,
+        ...addedPapers.map(({ id, offeringId }) => ({
+          id,
+          subjectOfferingId: offeringId,
+          schemeComponentId: "component-final",
+          examDate: "2026-12-01",
+          startTime: "09:00",
+          durationMinutes: 120,
+          maximumMarks: 100,
+          passingMarks: 35,
+        })),
+      ],
+      version: currentEvent.version + 1,
+    },
+    currentEvent.version,
+  );
+
+  for (const { offeringId, sectionId, subjectId } of addedPapers)
+    await store.insert("subject_offerings", tenantId, {
+      _id: offeringId,
+      id: offeringId,
+      tenantId,
+      campusId,
+      academicYearId: "year-marks",
+      programId: "program-marks",
+      classId: "class-marks",
+      sectionId,
+      targetType: "SECTION",
+      curriculumSubjectId: subjectId,
+      status: "ACTIVE",
+    });
+
+  const primaryPlan = await store.get(
+    "examination_logistics",
+    tenantId,
+    `exam_logistics_${eventId}_${paperId}`,
+  );
+  if (!primaryPlan) throw new Error("expected the original paper assignment to exist");
+  await store.replace("examination_logistics", tenantId, primaryPlan.id, 1, {
+    ...primaryPlan,
+    evaluatorEmployeeIds: ["employee-evaluator-1"],
+    version: 2,
+  });
+  for (const { id, evaluatorEmployeeId } of addedPapers)
+    await store.insert("examination_logistics", tenantId, {
+      _id: `exam_logistics_${eventId}_${id}`,
+      id: `exam_logistics_${eventId}_${id}`,
+      tenantId,
+      eventId,
+      paperId: id,
+      campusId,
+      roomIds: [],
+      invigilatorEmployeeIds: [],
+      evaluatorEmployeeIds: [evaluatorEmployeeId],
+      version: 1,
+      candidateCount: 2,
+      history: [],
+      createdBy: "admin-user",
+      createdAt: now().toISOString(),
+      updatedBy: "admin-user",
+      updatedAt: now().toISOString(),
+    });
+
+  const sourceCandidate = await store.get("examination_candidates", tenantId, "candidate-1");
+  if (!sourceCandidate) throw new Error("expected a roster candidate to exist");
+  await store.insertMany(
+    "examination_candidates",
+    tenantId,
+    [1, 2].map((number) => ({
+      ...sourceCandidate,
+      _id: `candidate-b-${number}`,
+      id: `candidate-b-${number}`,
+      studentId: `student-b-${number}`,
+      studentName: `Grade 2B Student ${number}`,
+      enrollmentId: `enrollment-b-${number}`,
+      sectionId: sectionBId,
+      rollNumber: `0${number}`,
+      admissionNumber: `ADM/26-27/00000${number + 2}`,
+      registrationNumber: `REG/26-27/00000${number + 2}`,
+    })),
+  );
+
+  const sectionATeacherQueue = await getExaminationEvaluatorQueue(
+    { page: 1, pageSize: 25 },
+    evaluator(1),
+    dependencies,
+  );
+  const sectionBTeacherQueue = await getExaminationEvaluatorQueue(
+    { page: 1, pageSize: 25 },
+    evaluator(2),
+    dependencies,
+  );
+  const queueLabels = (items: typeof sectionATeacherQueue.items) =>
+    new Set(
+      items.map(
+        (item) =>
+          `${item.subjectName} · ${item.className} · ${item.sectionName} · ${item.candidateCount}`,
+      ),
+    );
+  assert.deepEqual(
+    queueLabels(sectionATeacherQueue.items),
+    new Set(["Applied Mathematics · Grade 2 · A · 2", "Science · Grade 2 · A · 2"]),
+  );
+  assert.deepEqual(
+    queueLabels(sectionBTeacherQueue.items),
+    new Set(["Applied Mathematics · Grade 2 · B · 2", "Science · Grade 2 · B · 2"]),
   );
 });
 

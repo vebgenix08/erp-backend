@@ -416,7 +416,10 @@ async function queueItems(
         paperId,
         eventName: event.name,
         eventStatus: event.status,
-        subjectName: paper.subjectName ?? "Examination paper",
+        subjectName:
+          scopeLabels.get(paper.subjectOfferingId)?.subjectName ??
+          paper.subjectName ??
+          "Examination paper",
         ...scopeLabels.get(paper.subjectOfferingId),
         examDate: paper.examDate,
         startTime: paper.startTime,
