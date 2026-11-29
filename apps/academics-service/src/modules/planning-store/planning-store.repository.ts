@@ -130,7 +130,15 @@ function matchesInMemoryFilter(document: PlanningDocument, filter: Record<string
     return false;
   return Object.entries(filter).every(([key, expected]) => {
     if (key === "$or") return true;
-    const actual = document[key];
+    const actual = key.split(".").reduce<unknown>((value, part) => {
+      if (Array.isArray(value))
+        return value.map((item) =>
+          item && typeof item === "object" ? (item as Record<string, unknown>)[part] : undefined,
+        );
+      return value && typeof value === "object"
+        ? (value as Record<string, unknown>)[part]
+        : undefined;
+    }, document);
     if (expected && typeof expected === "object" && !Array.isArray(expected)) {
       const range = expected as {
         $gte?: unknown;

@@ -564,3 +564,70 @@ test("filters paginated examination events by type, mode, class and overlapping 
     (error: unknown) => error instanceof ValidationError,
   );
 });
+
+test("filters examination pages by the selected class and section", async () => {
+  const dependencies = await fixture();
+  await dependencies.store!.insert("academics_sections", tenantId, {
+    _id: "section-b",
+    id: "section-b",
+    tenantId,
+    campusId,
+    academicYearId,
+    programId,
+    classId,
+    name: "B",
+    status: "ACTIVE",
+  });
+  const offeringB = "offering-mathematics-b";
+  await dependencies.store!.insert("subject_offerings", tenantId, {
+    _id: offeringB,
+    id: offeringB,
+    tenantId,
+    campusId,
+    academicYearId,
+    programId,
+    classId,
+    sectionId: "section-b",
+    targetType: "SECTION",
+    curriculumSubjectId: "curriculum-mathematics",
+    status: "ACTIVE",
+  });
+
+  const sectionAEvent = await saveExaminationEvent(eventInput(), context(), dependencies);
+  const sectionBEvent = await saveExaminationEvent(
+    eventInput({
+      name: "Section B Examination",
+      papers: [
+        {
+          id: "paper-math-b",
+          subjectOfferingId: offeringB,
+          examDate: "2026-11-24",
+          startTime: "09:00",
+          durationMinutes: 180,
+          maximumMarks: 100,
+          passingMarks: 40,
+        },
+      ],
+    }),
+    context(),
+    dependencies,
+  );
+
+  const page = await listExaminationEventPage(
+    { campusId, academicYearId, classId, sectionId: "section-b", page: 1, pageSize: 10 },
+    context(),
+    dependencies,
+  );
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0]?.id, sectionBEvent.id);
+  assert.notEqual(page.items[0]?.id, sectionAEvent.id);
+
+  await assert.rejects(
+    listExaminationEventPage(
+      { campusId, academicYearId, sectionId: "section-b", page: 1, pageSize: 10 },
+      context(),
+      dependencies,
+    ),
+    (error: unknown) => error instanceof ValidationError,
+  );
+});

@@ -2,6 +2,8 @@ import type { PlanningDocument, PlanningStore } from "../planning-store/planning
 
 export interface ExaminationPaperScopeLabels {
   subjectName?: string;
+  classId?: string;
+  sectionId?: string;
   className?: string;
   sectionName?: string;
 }
@@ -92,6 +94,8 @@ export async function loadExaminationPaperScopeLabels(
         offering.id,
         {
           ...(subjectName ? { subjectName } : {}),
+          ...(classId ? { classId } : {}),
+          ...(text(offering.sectionId) ? { sectionId: text(offering.sectionId) } : {}),
           ...(className ? { className } : {}),
           ...(sectionName ? { sectionName } : {}),
         },

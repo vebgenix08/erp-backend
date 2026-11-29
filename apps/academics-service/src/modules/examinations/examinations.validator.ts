@@ -217,6 +217,7 @@ export function validateExaminationEventPage(value: unknown) {
     ...(eventType ? { eventType } : {}),
     ...(mode ? { mode } : {}),
     ...(optionalText(input.classId) ? { classId: optionalText(input.classId)! } : {}),
+    ...(optionalText(input.sectionId) ? { sectionId: optionalText(input.sectionId)! } : {}),
     ...(dateFrom ? { dateFrom } : {}),
     ...(dateTo ? { dateTo } : {}),
     ...(optionalText(input.search) ? { search: optionalText(input.search)! } : {}),

@@ -347,8 +347,46 @@ export async function listExaminationEventPage(
     : [...new Set((user.scopes ?? []).flatMap(({ scope }) => scope.campusIds ?? []))];
   if (!tenantWide && campusIds?.length === 0)
     throw new ForbiddenError("no campus scope is assigned to this account");
+  let sectionOfferingIds: string[] | undefined;
+  if (filter.sectionId) {
+    if (!filter.classId)
+      throw new ValidationError([
+        { field: "classId", message: "classId is required when filtering by sectionId" },
+      ]);
+    const store = dependencies.store ?? planningStore();
+    const section = await store.get("academics_sections", tenantId, filter.sectionId);
+    if (
+      !section ||
+      section.classId !== filter.classId ||
+      (filter.campusId && section.campusId !== filter.campusId) ||
+      !campusAllowed(context, String(section.campusId ?? ""))
+    )
+      throw new ValidationError([
+        { field: "sectionId", message: "sectionId must belong to the selected class and campus" },
+      ]);
+    const offerings = await store.list("subject_offerings", tenantId, {
+      ...(filter.campusId ? { campusId: filter.campusId } : {}),
+      ...(filter.academicYearId ? { academicYearId: filter.academicYearId } : {}),
+    });
+    sectionOfferingIds = offerings
+      .filter(
+        (offering) =>
+          offering.sectionId === section.id ||
+          (!offering.sectionId && offering.classId === filter.classId),
+      )
+      .map((offering) => offering.id);
+    if (!sectionOfferingIds.length)
+      return {
+        items: [],
+        page: filter.page,
+        pageSize: filter.pageSize,
+        total: 0,
+        totalPages: 1,
+      };
+  }
   const page = await (dependencies.repository ?? examinationRepository()).listPage(tenantId, {
     ...filter,
+    ...(sectionOfferingIds ? { sectionOfferingIds } : {}),
     ...(!filter.campusId && campusIds ? { campusIds } : {}),
   });
   return {

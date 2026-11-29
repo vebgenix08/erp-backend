@@ -20,6 +20,7 @@ export interface ExaminationEventPageFilter {
   eventType?: ExaminationEventType;
   mode?: ExaminationMode;
   classId?: string;
+  sectionOfferingIds?: string[];
   dateFrom?: string;
   dateTo?: string;
   search?: string;
@@ -58,6 +59,9 @@ export class PlanningExaminationRepository implements ExaminationRepository {
       ...(filter.eventType ? { eventType: filter.eventType } : {}),
       ...(filter.mode ? { mode: filter.mode } : {}),
       ...(filter.classId ? { classIds: filter.classId } : {}),
+      ...(filter.sectionOfferingIds
+        ? { "papers.subjectOfferingId": { $in: filter.sectionOfferingIds } }
+        : {}),
       ...(filter.dateTo ? { startDate: { $lte: filter.dateTo } } : {}),
       ...(filter.dateFrom ? { endDate: { $gte: filter.dateFrom } } : {}),
       ...(filter.search

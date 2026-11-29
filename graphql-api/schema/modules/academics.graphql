@@ -2081,6 +2081,7 @@ input ExaminationEventPageInput {
   eventType: ExaminationEventType
   mode: ExaminationMode
   classId: ID
+  sectionId: ID
   dateFrom: AWSDate
   dateTo: AWSDate
   search: String
@@ -2100,6 +2101,8 @@ input DeleteExaminationEventInput {
 type ExaminationPaper {
   id: ID!
   subjectOfferingId: ID!
+  classId: ID
+  sectionId: ID
   schemeComponentId: ID
   subjectName: String
   className: String
