@@ -61,8 +61,10 @@ export interface FeeOrderFilter {
   academicYearId?: string;
   studentId?: string;
   classId?: string;
+  classIds?: string[];
   sectionId?: string;
   status?: FeeOrderStatus;
+  statuses?: FeeOrderStatus[];
   sourceType?: FeeOrderSourceType;
   sourceId?: string;
   payableOnly?: boolean;

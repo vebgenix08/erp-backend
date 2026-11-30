@@ -5,9 +5,17 @@ import type {
   PaymentMethod,
   PaymentStatus,
 } from "./payments.model";
+import type { FeeOrderStatus } from "../fee-orders/fee-orders.model";
 
 const methods: PaymentMethod[] = ["CASH", "CARD", "UPI", "BANK_TRANSFER", "CHEQUE", "ONLINE"];
 const statuses: PaymentStatus[] = ["SUCCESS", "PARTIALLY_REFUNDED", "VOIDED", "REFUNDED"];
+const feeOrderStatuses: FeeOrderStatus[] = [
+  "OPEN",
+  "PARTIALLY_PAID",
+  "PAID",
+  "CLOSED",
+  "CANCELLED",
+];
 
 function text(value: unknown, field: string) {
   if (typeof value !== "string" || !value.trim()) throw new BadRequestError(`${field} is required`);
@@ -98,6 +106,31 @@ export function validatePaymentFilter(input: unknown): PaymentFilter {
   const result: PaymentFilter = {};
   for (const key of ["campusId", "academicYearId", "studentId", "classId", "search"] as const)
     if (value[key] !== undefined) result[key] = text(value[key], key);
+  for (const field of ["classIds"] as const) {
+    if (value[field] === undefined) continue;
+    if (!Array.isArray(value[field])) throw new BadRequestError(`${field} must be a list`);
+    const items = (value[field] as unknown[]).map((item, index) =>
+      text(item, `${field}[${index}]`),
+    );
+    result.classIds = [...new Set(items)];
+  }
+  for (const [field, allowed, target] of [
+    ["methods", methods, "methods"],
+    ["statuses", statuses, "statuses"],
+    ["feeOrderStatuses", feeOrderStatuses, "feeOrderStatuses"],
+  ] as const) {
+    if (value[field] === undefined) continue;
+    if (!Array.isArray(value[field])) throw new BadRequestError(`${field} must be a list`);
+    const items = (value[field] as unknown[]).map((item, index) =>
+      text(item, `${field}[${index}]`).toUpperCase(),
+    );
+    if (items.some((item) => !allowed.includes(item as never)))
+      throw new BadRequestError(`${field} contains an invalid value`);
+    const unique = [...new Set(items)];
+    if (target === "methods") result.methods = unique as PaymentMethod[];
+    else if (target === "statuses") result.statuses = unique as PaymentStatus[];
+    else result.feeOrderStatuses = unique as FeeOrderStatus[];
+  }
   if (value.hasReference !== undefined) {
     if (typeof value.hasReference !== "boolean")
       throw new BadRequestError("hasReference must be a boolean");

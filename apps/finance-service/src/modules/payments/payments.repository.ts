@@ -275,17 +275,29 @@ export class InMemoryPaymentRepository implements PaymentRepository {
   }
   async listPage(tenantId: string, filter: PaymentFilter = {}) {
     const normalizedTenant = tenant(tenantId);
-    const matchingFeeOrderIds = filter.classId
-      ? new Set(
-          (
-            await this.orders.list(normalizedTenant, {
-              ...(filter.campusId ? { campusId: filter.campusId } : {}),
-              ...(filter.academicYearId ? { academicYearId: filter.academicYearId } : {}),
-              classId: filter.classId,
-            })
-          ).map((order) => order.id),
-        )
-      : null;
+    const selectedClassIds = [
+      ...new Set([...(filter.classIds ?? []), ...(filter.classId ? [filter.classId] : [])]),
+    ];
+    const selectedFeeOrderStatuses = filter.feeOrderStatuses ?? [];
+    const matchingFeeOrderIds =
+      selectedClassIds.length || selectedFeeOrderStatuses.length
+        ? new Set(
+            (
+              await this.orders.list(normalizedTenant, {
+                ...(filter.campusId ? { campusId: filter.campusId } : {}),
+                ...(filter.academicYearId ? { academicYearId: filter.academicYearId } : {}),
+                ...(selectedClassIds.length ? { classIds: selectedClassIds } : {}),
+                ...(selectedFeeOrderStatuses.length ? { statuses: selectedFeeOrderStatuses } : {}),
+              })
+            ).map((order) => order.id),
+          )
+        : null;
+    const selectedPaymentStatuses = [
+      ...new Set([...(filter.statuses ?? []), ...(filter.status ? [filter.status] : [])]),
+    ];
+    const selectedPaymentMethods = [
+      ...new Set([...(filter.methods ?? []), ...(filter.method ? [filter.method] : [])]),
+    ];
     const rows = [...this.records.values()]
       .filter(
         (item) =>
@@ -297,8 +309,8 @@ export class InMemoryPaymentRepository implements PaymentRepository {
             item.allocations.some((allocation) =>
               matchingFeeOrderIds.has(allocation.feeOrderId),
             )) &&
-          (!filter.status || item.status === filter.status) &&
-          (!filter.method || item.method === filter.method) &&
+          (!selectedPaymentStatuses.length || selectedPaymentStatuses.includes(item.status)) &&
+          (!selectedPaymentMethods.length || selectedPaymentMethods.includes(item.method)) &&
           (!filter.hasReference || Boolean(item.reference?.trim() || item.note?.trim())) &&
           (!filter.paidFrom || item.paidAt >= new Date(filter.paidFrom)) &&
           (!filter.paidTo || item.paidAt <= new Date(`${filter.paidTo}T23:59:59.999Z`)) &&
@@ -462,16 +474,37 @@ class MongoPaymentRepository implements PaymentRepository {
     if (filter.campusId) query.campusId = filter.campusId;
     if (filter.academicYearId) query.academicYearId = filter.academicYearId;
     if (filter.studentId) query.studentId = filter.studentId;
-    if (filter.status) query.status = filter.status;
-    if (filter.method) query.method = filter.method;
+    const selectedPaymentStatuses = [
+      ...new Set([...(filter.statuses ?? []), ...(filter.status ? [filter.status] : [])]),
+    ];
+    const selectedPaymentMethods = [
+      ...new Set([...(filter.methods ?? []), ...(filter.method ? [filter.method] : [])]),
+    ];
+    if (selectedPaymentStatuses.length)
+      query.status =
+        selectedPaymentStatuses.length === 1
+          ? selectedPaymentStatuses[0]!
+          : { $in: selectedPaymentStatuses };
+    if (selectedPaymentMethods.length)
+      query.method =
+        selectedPaymentMethods.length === 1
+          ? selectedPaymentMethods[0]!
+          : { $in: selectedPaymentMethods };
     const clauses: Array<Record<string, unknown>> = [];
-    if (filter.classId) {
+    const selectedClassIds = [
+      ...new Set([...(filter.classIds ?? []), ...(filter.classId ? [filter.classId] : [])]),
+    ];
+    const selectedFeeOrderStatuses = filter.feeOrderStatuses ?? [];
+    if (selectedClassIds.length || selectedFeeOrderStatuses.length) {
       const classOrders = await this.orders
         .find({
           tenantId: normalizedTenant,
           ...(filter.campusId ? { "record.campusId": filter.campusId } : {}),
           ...(filter.academicYearId ? { "record.academicYearId": filter.academicYearId } : {}),
-          "record.classId": filter.classId,
+          ...(selectedClassIds.length ? { "record.classId": { $in: selectedClassIds } } : {}),
+          ...(selectedFeeOrderStatuses.length
+            ? { "record.status": { $in: selectedFeeOrderStatuses } }
+            : {}),
         })
         .project<{ _id: string }>({ _id: 1 })
         .toArray();
