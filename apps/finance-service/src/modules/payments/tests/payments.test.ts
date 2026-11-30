@@ -139,6 +139,50 @@ test("payment reports enrich class, section, and collector names only when reque
   assert.equal(reportPage.items[0]?.collectedByName, "Finance Officer");
 });
 
+test("payment history class filter matches payments allocated to that class's fee orders", async () => {
+  const { orders, order, payments } = await repositories();
+  const secondOrder = await orders.create("tenant_one", {
+    ...order,
+    studentId: "student_2",
+    studentName: "Maya Rao",
+    registrationNumber: "REG-20262027-00002",
+    enrollmentId: "enrollment_2",
+    classId: "class_2",
+  });
+  await collectPayment(input(order.id), context(), { repository: payments });
+  await collectPayment(
+    {
+      ...input(secondOrder.id),
+      studentId: "student_2",
+      idempotencyKey: "payment-request-2",
+    },
+    context(),
+    { repository: payments },
+  );
+
+  const classTenPayments = await listPaymentPage(
+    { campusId: "campus_1", academicYearId: "year_2026", classId: "class_10" },
+    context(),
+    { repository: payments },
+  );
+  const classTwoPayments = await listPaymentPage(
+    { campusId: "campus_1", academicYearId: "year_2026", classId: "class_2" },
+    context(),
+    { repository: payments },
+  );
+  const emptyClassPayments = await listPaymentPage(
+    { campusId: "campus_1", academicYearId: "year_2026", classId: "class_3" },
+    context(),
+    { repository: payments },
+  );
+
+  assert.equal(classTenPayments.total, 1);
+  assert.equal(classTenPayments.items[0]?.studentName, "Aarav Sharma");
+  assert.equal(classTwoPayments.total, 1);
+  assert.equal(classTwoPayments.items[0]?.studentName, "Maya Rao");
+  assert.equal(emptyClassPayments.total, 0);
+});
+
 test("backend derives receipt identity and payment data from the fee order", async () => {
   const { orders, order, payments } = await repositories();
   const payment = await collectPayment(input(order.id), context(), {

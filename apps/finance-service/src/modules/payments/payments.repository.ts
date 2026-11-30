@@ -275,6 +275,17 @@ export class InMemoryPaymentRepository implements PaymentRepository {
   }
   async listPage(tenantId: string, filter: PaymentFilter = {}) {
     const normalizedTenant = tenant(tenantId);
+    const matchingFeeOrderIds = filter.classId
+      ? new Set(
+          (
+            await this.orders.list(normalizedTenant, {
+              ...(filter.campusId ? { campusId: filter.campusId } : {}),
+              ...(filter.academicYearId ? { academicYearId: filter.academicYearId } : {}),
+              classId: filter.classId,
+            })
+          ).map((order) => order.id),
+        )
+      : null;
     const rows = [...this.records.values()]
       .filter(
         (item) =>
@@ -282,6 +293,10 @@ export class InMemoryPaymentRepository implements PaymentRepository {
           (!filter.campusId || item.campusId === filter.campusId) &&
           (!filter.academicYearId || item.academicYearId === filter.academicYearId) &&
           (!filter.studentId || item.studentId === filter.studentId) &&
+          (!matchingFeeOrderIds ||
+            item.allocations.some((allocation) =>
+              matchingFeeOrderIds.has(allocation.feeOrderId),
+            )) &&
           (!filter.status || item.status === filter.status) &&
           (!filter.method || item.method === filter.method) &&
           (!filter.hasReference || Boolean(item.reference?.trim() || item.note?.trim())) &&
@@ -442,13 +457,32 @@ class MongoPaymentRepository implements PaymentRepository {
     return (await this.listPage(tenantId, filter)).items;
   }
   async listPage(tenantId: string, filter: PaymentFilter = {}) {
-    const query: TenantFilter<PaymentDocument> = { tenantId: tenant(tenantId) };
+    const normalizedTenant = tenant(tenantId);
+    const query: TenantFilter<PaymentDocument> = { tenantId: normalizedTenant };
     if (filter.campusId) query.campusId = filter.campusId;
     if (filter.academicYearId) query.academicYearId = filter.academicYearId;
     if (filter.studentId) query.studentId = filter.studentId;
     if (filter.status) query.status = filter.status;
     if (filter.method) query.method = filter.method;
     const clauses: Array<Record<string, unknown>> = [];
+    if (filter.classId) {
+      const classOrders = await this.orders
+        .find({
+          tenantId: normalizedTenant,
+          ...(filter.campusId ? { "record.campusId": filter.campusId } : {}),
+          ...(filter.academicYearId ? { "record.academicYearId": filter.academicYearId } : {}),
+          "record.classId": filter.classId,
+        })
+        .project<{ _id: string }>({ _id: 1 })
+        .toArray();
+      const feeOrderIds = classOrders.map((order) => order._id);
+      if (!feeOrderIds.length) {
+        const offset = filter.offset ?? 0;
+        const limit = filter.limit ?? 25;
+        return { items: [], total: 0, limit, offset };
+      }
+      clauses.push({ "allocations.feeOrderId": { $in: feeOrderIds } });
+    }
     if (filter.hasReference)
       clauses.push({
         $or: [
@@ -509,6 +543,12 @@ export async function createPaymentRepository(
   await payments.createIndex({ tenantId: 1, idempotencyKey: 1 }, { unique: true });
   await payments.createIndex({ tenantId: 1, receiptNumber: 1 }, { unique: true });
   await payments.createIndex({ tenantId: 1, studentId: 1, paidAt: -1 });
+  await payments.createIndex({
+    tenantId: 1,
+    campusId: 1,
+    academicYearId: 1,
+    "allocations.feeOrderId": 1,
+  });
   return new MongoPaymentRepository(
     createTenantMongoCollection(payments),
     createTenantMongoCollection(orders),

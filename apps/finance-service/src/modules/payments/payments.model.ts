@@ -63,6 +63,7 @@ export interface PaymentFilter {
   campusId?: string;
   academicYearId?: string;
   studentId?: string;
+  classId?: string;
   status?: PaymentStatus;
   method?: PaymentMethod;
   paidFrom?: string;
