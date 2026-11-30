@@ -68,8 +68,10 @@ function matches(record: FeeOrderRecord, filter: FeeOrderFilter) {
   if (filter.academicYearId && record.academicYearId !== filter.academicYearId) return false;
   if (filter.studentId && record.studentId !== filter.studentId) return false;
   if (filter.classId && record.classId !== filter.classId) return false;
+  if (filter.classIds?.length && !filter.classIds.includes(record.classId)) return false;
   if (filter.sectionId && record.sectionId !== filter.sectionId) return false;
   if (filter.status && record.status !== filter.status) return false;
+  if (filter.statuses?.length && !filter.statuses.includes(record.status)) return false;
   if (filter.sourceType && (record.sourceType ?? "ANNUAL") !== filter.sourceType) return false;
   if (filter.sourceId && record.sourceId !== filter.sourceId) return false;
   if (
@@ -299,13 +301,16 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     if (filter.academicYearId) query["record.academicYearId"] = filter.academicYearId;
     if (filter.studentId) query["record.studentId"] = filter.studentId;
     if (filter.classId) query["record.classId"] = filter.classId;
+    if (filter.classIds?.length) query["record.classId"] = { $in: filter.classIds };
     if (filter.sectionId) query["record.sectionId"] = filter.sectionId;
     if (filter.status) query["record.status"] = filter.status;
+    if (filter.statuses?.length) query["record.status"] = { $in: filter.statuses };
     if (filter.sourceType) query["record.sourceType"] = filter.sourceType;
     if (filter.sourceId) query["record.sourceId"] = filter.sourceId;
     if (filter.payableOnly) {
       query["record.balanceMinor"] = { $gt: 0 };
-      if (!filter.status) query["record.status"] = { $in: ["OPEN", "PARTIALLY_PAID"] };
+      if (!filter.status && !filter.statuses?.length)
+        query["record.status"] = { $in: ["OPEN", "PARTIALLY_PAID"] };
     }
     if (filter.search)
       query.$or = [
@@ -323,13 +328,16 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     if (filter.academicYearId) query["record.academicYearId"] = filter.academicYearId;
     if (filter.studentId) query["record.studentId"] = filter.studentId;
     if (filter.classId) query["record.classId"] = filter.classId;
+    if (filter.classIds?.length) query["record.classId"] = { $in: filter.classIds };
     if (filter.sectionId) query["record.sectionId"] = filter.sectionId;
     if (filter.status) query["record.status"] = filter.status;
+    if (filter.statuses?.length) query["record.status"] = { $in: filter.statuses };
     if (filter.sourceType) query["record.sourceType"] = filter.sourceType;
     if (filter.sourceId) query["record.sourceId"] = filter.sourceId;
     if (filter.payableOnly) {
       query["record.balanceMinor"] = { $gt: 0 };
-      if (!filter.status) query["record.status"] = { $in: ["OPEN", "PARTIALLY_PAID"] };
+      if (!filter.status && !filter.statuses?.length)
+        query["record.status"] = { $in: ["OPEN", "PARTIALLY_PAID"] };
     }
     if (filter.search)
       query.$or = [

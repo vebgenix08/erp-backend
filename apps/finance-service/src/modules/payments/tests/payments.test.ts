@@ -211,6 +211,58 @@ test("payment history class filter matches payments allocated to that class's fe
   assert.equal(emptyClassPayments.total, 0);
 });
 
+test("payment history combines multiple classes, payment methods, and fee statuses", async () => {
+  const { orders, order, payments } = await repositories();
+  const paidOrder = await orders.create("tenant_one", {
+    ...order,
+    studentId: "student_2",
+    studentName: "Maya Rao",
+    registrationNumber: "REG-20262027-00002",
+    enrollmentId: "enrollment_2",
+    classId: "class_2",
+  });
+
+  await collectPayment(input(order.id, 100_000), context(), { repository: payments });
+  await collectPayment(
+    {
+      ...input(paidOrder.id),
+      studentId: "student_2",
+      idempotencyKey: "payment-request-2",
+      method: "CASH",
+    },
+    context(),
+    { repository: payments },
+  );
+
+  const combined = await listPaymentPage(
+    {
+      campusId: "campus_1",
+      academicYearId: "year_2026",
+      classIds: ["class_10", "class_2"],
+      feeOrderStatuses: ["PARTIALLY_PAID", "PAID"],
+      methods: ["UPI", "CASH"],
+      statuses: ["SUCCESS"],
+    },
+    context(),
+    { repository: payments },
+  );
+  assert.equal(combined.total, 2);
+
+  const paidCash = await listPaymentPage(
+    {
+      campusId: "campus_1",
+      academicYearId: "year_2026",
+      classIds: ["class_10", "class_2"],
+      feeOrderStatuses: ["PAID"],
+      methods: ["CASH"],
+    },
+    context(),
+    { repository: payments },
+  );
+  assert.equal(paidCash.total, 1);
+  assert.equal(paidCash.items[0]?.studentName, "Maya Rao");
+});
+
 test("backend derives receipt identity and payment data from the fee order", async () => {
   const { orders, order, payments } = await repositories();
   const payment = await collectPayment(input(order.id), context(), {

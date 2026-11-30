@@ -1,3 +1,5 @@
+import type { FeeOrderStatus } from "../fee-orders/fee-orders.model";
+
 export type PaymentMethod = "CASH" | "CARD" | "UPI" | "BANK_TRANSFER" | "CHEQUE" | "ONLINE";
 export type PaymentStatus = "SUCCESS" | "PARTIALLY_REFUNDED" | "VOIDED" | "REFUNDED";
 export interface PaymentChargeAllocation {
@@ -64,8 +66,12 @@ export interface PaymentFilter {
   academicYearId?: string;
   studentId?: string;
   classId?: string;
+  classIds?: string[];
+  feeOrderStatuses?: FeeOrderStatus[];
   status?: PaymentStatus;
+  statuses?: PaymentStatus[];
   method?: PaymentMethod;
+  methods?: PaymentMethod[];
   paidFrom?: string;
   paidTo?: string;
   search?: string;

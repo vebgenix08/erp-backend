@@ -405,8 +405,12 @@ input PaymentFilter {
   academicYearId: ID
   studentId: ID
   classId: ID
+  classIds: [ID!]
+  feeOrderStatuses: [FeeOrderStatus!]
   status: PaymentStatus
+  statuses: [PaymentStatus!]
   method: PaymentMethod
+  methods: [PaymentMethod!]
   paidFrom: AWSDate
   paidTo: AWSDate
   search: String
