@@ -96,7 +96,7 @@ export function validatePaymentFilter(input: unknown): PaymentFilter {
     throw new BadRequestError("payment filter must be an object");
   const value = input as Record<string, unknown>;
   const result: PaymentFilter = {};
-  for (const key of ["campusId", "academicYearId", "studentId", "search"] as const)
+  for (const key of ["campusId", "academicYearId", "studentId", "classId", "search"] as const)
     if (value[key] !== undefined) result[key] = text(value[key], key);
   if (value.hasReference !== undefined) {
     if (typeof value.hasReference !== "boolean")

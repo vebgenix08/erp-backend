@@ -404,6 +404,7 @@ input PaymentFilter {
   campusId: ID
   academicYearId: ID
   studentId: ID
+  classId: ID
   status: PaymentStatus
   method: PaymentMethod
   paidFrom: AWSDate

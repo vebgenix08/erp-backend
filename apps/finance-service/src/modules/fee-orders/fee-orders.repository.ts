@@ -437,6 +437,12 @@ export async function createFeeOrderRepository(
     "record.campusId": 1,
     "record.status": 1,
   });
+  await orders.createIndex({
+    tenantId: 1,
+    "record.campusId": 1,
+    "record.academicYearId": 1,
+    "record.classId": 1,
+  });
   return new MongoFeeOrderRepository(createMongoCollectionAdapter(orders));
 }
 let singleton: Promise<FeeOrderRepository> | undefined;
