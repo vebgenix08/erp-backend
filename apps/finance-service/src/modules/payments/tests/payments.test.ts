@@ -5,7 +5,12 @@ import { PNG } from "pngjs";
 import type { RequestContext } from "@school-erp/api";
 import { InMemoryFeeOrderRepository } from "../../fee-orders/fee-orders.repository";
 import { InMemoryPaymentRepository } from "../payments.repository";
-import { collectPayment, getReceipt, getReceiptDocument } from "../payments.service";
+import {
+  collectPayment,
+  getReceipt,
+  getReceiptDocument,
+  listPaymentPage,
+} from "../payments.service";
 import { InMemoryReceiptTemplateRepository } from "../../receipt-template/receipt-template.repository";
 import { downsamplePngLogo } from "../receipt-pdf.renderer";
 
@@ -111,6 +116,28 @@ function input(orderId: string, amountMinor = 250_000) {
     allocations: [{ feeOrderId: orderId, amountMinor }],
   };
 }
+
+test("payment reports enrich class, section, and collector names only when requested", async () => {
+  const { orders, order, payments } = await repositories();
+  const payment = await collectPayment(input(order.id), context(), { repository: payments });
+  const paymentReportDetails = async () => ({
+    [payment.id]: { classSection: "Class 10 · Section A", collectedByName: "Finance Officer" },
+  });
+  const regularPage = await listPaymentPage(
+    { campusId: "campus_1", academicYearId: "year_2026" },
+    context(),
+    { repository: payments, paymentReportDetails },
+  );
+  assert.equal("classSection" in (regularPage.items[0] ?? {}), false);
+
+  const reportPage = await listPaymentPage(
+    { campusId: "campus_1", academicYearId: "year_2026", includeReportDetails: true },
+    context(),
+    { repository: payments, feeOrderRepository: orders, paymentReportDetails },
+  );
+  assert.equal(reportPage.items[0]?.classSection, "Class 10 · Section A");
+  assert.equal(reportPage.items[0]?.collectedByName, "Finance Officer");
+});
 
 test("backend derives receipt identity and payment data from the fee order", async () => {
   const { orders, order, payments } = await repositories();

@@ -12,6 +12,10 @@ import {
 } from "../../receipt-template/receipt-template.repository";
 import { feeOrderRepository } from "../../fee-orders/fee-orders.repository";
 import { getReceiptBranding } from "../receipt-branding.repository";
+import {
+  loadPaymentReportDetails,
+  type PaymentReportDetails,
+} from "../payment-report-details.repository";
 import { renderReceiptPdf } from "../receipt-pdf.renderer";
 import type { ReceiptDocument } from "../payments.model";
 
@@ -99,10 +103,30 @@ export async function listPaymentPage(
   filter: unknown,
   context: RequestContext,
   deps?: PaymentDependencies,
-) {
+): Promise<{
+  items: Array<ReturnType<typeof toPaymentView> & PaymentReportDetails>;
+  total: number;
+  limit: number;
+  offset: number;
+}> {
   requirePermission(context, paymentPermissions.read as Permission);
-  const page = await (
-    await repository(deps)
-  ).listPage(tenantId(context), validatePaymentFilter(filter));
-  return { ...page, items: page.items.map(toPaymentView) };
+  const tenant = tenantId(context);
+  const validatedFilter = validatePaymentFilter(filter);
+  const page = await (await repository(deps)).listPage(tenant, validatedFilter);
+  if (!validatedFilter.includeReportDetails || !page.items.length)
+    return { ...page, items: page.items.map(toPaymentView) };
+  const details = await (deps?.paymentReportDetails
+    ? deps.paymentReportDetails(tenant, page.items)
+    : loadPaymentReportDetails(
+        tenant,
+        page.items,
+        deps?.feeOrderRepository ? await deps.feeOrderRepository : undefined,
+      ));
+  return {
+    ...page,
+    items: page.items.map((payment) => ({
+      ...toPaymentView(payment),
+      ...details[payment.id],
+    })),
+  };
 }

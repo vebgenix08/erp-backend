@@ -845,6 +845,49 @@ export async function handler(event: Event): Promise<unknown> {
         },
       };
     }
+    if (event.source === "erp.internal" && event.operation === "GET_FINANCE_CLASS_SECTION_NAMES") {
+      const tenantId = event.payload?.tenantId;
+      const entries = event.payload?.entries;
+      if (
+        typeof tenantId !== "string" ||
+        !Array.isArray(entries) ||
+        entries.length > 100 ||
+        entries.some(
+          (entry) =>
+            !entry ||
+            typeof entry !== "object" ||
+            typeof (entry as Record<string, unknown>).classId !== "string" ||
+            !(entry as Record<string, unknown>).classId ||
+            ((entry as Record<string, unknown>).sectionId !== undefined &&
+              typeof (entry as Record<string, unknown>).sectionId !== "string"),
+        )
+      ) {
+        throw new ValidationError([
+          {
+            field: "entries",
+            message: "up to 100 valid class and section references are required",
+          },
+        ]);
+      }
+      const names = await Promise.all(
+        entries.map(async (entry) => {
+          const value = entry as { classId: string; sectionId?: string };
+          const [academicClass, section] = await Promise.all([
+            classRepository.getById(tenantId.trim(), value.classId.trim()),
+            value.sectionId
+              ? sectionRepository.getById(tenantId.trim(), value.sectionId.trim())
+              : null,
+          ]);
+          return {
+            classId: value.classId,
+            ...(value.sectionId ? { sectionId: value.sectionId } : {}),
+            ...(academicClass?.name ? { className: academicClass.name } : {}),
+            ...(section?.name ? { sectionName: section.name } : {}),
+          };
+        }),
+      );
+      return { result: names };
+    }
     if (event.source === "erp.internal" && event.operation === "GET_STUDENT_ACCESS_CONTEXT") {
       const tenantId = event.payload?.tenantId;
       const studentId = event.payload?.studentId;

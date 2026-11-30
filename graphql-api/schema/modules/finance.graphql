@@ -331,6 +331,8 @@ type FinancePayment {
   allocations: [PaymentAllocation!]!
   paidAt: AWSDateTime!
   createdAt: AWSDateTime!
+  classSection: String
+  collectedByName: String
 }
 type FinancePaymentPage {
   items: [FinancePayment!]!
@@ -408,6 +410,7 @@ input PaymentFilter {
   paidTo: AWSDate
   search: String
   hasReference: Boolean
+  includeReportDetails: Boolean
   limit: Int
   offset: Int
 }
