@@ -5,11 +5,17 @@ import { paymentRepository, type PaymentRepository } from "./payments.repository
 import type { ReceiptTemplateRepository } from "../receipt-template/receipt-template.repository";
 import type { FeeOrderRepository } from "../fee-orders/fee-orders.repository";
 import type { ReceiptBranding } from "./receipt-branding.repository";
+import type { PaymentRecord } from "./payments.model";
+import type { PaymentReportDetails } from "./payment-report-details.repository";
 export interface PaymentDependencies {
   repository?: PaymentRepository | Promise<PaymentRepository>;
   receiptTemplateRepository?: ReceiptTemplateRepository | Promise<ReceiptTemplateRepository>;
   feeOrderRepository?: FeeOrderRepository | Promise<FeeOrderRepository>;
   receiptBranding?: ReceiptBranding | Promise<ReceiptBranding>;
+  paymentReportDetails?: (
+    tenantId: string,
+    payments: PaymentRecord[],
+  ) => Promise<Record<string, PaymentReportDetails>>;
 }
 export const repository = async (deps?: PaymentDependencies) =>
   await (deps?.repository ?? paymentRepository());

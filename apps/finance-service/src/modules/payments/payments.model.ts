@@ -69,6 +69,7 @@ export interface PaymentFilter {
   paidTo?: string;
   search?: string;
   hasReference?: boolean;
+  includeReportDetails?: boolean;
   limit?: number;
   offset?: number;
 }

@@ -420,6 +420,29 @@ export async function handler(event: IdentityGraphqlEvent | unknown): Promise<un
         }
         return { result: await resolvePrincipalDisplayName(tenantId, principalId) };
       }
+      if (graphqlEvent.operation === "GET_PRINCIPAL_DISPLAY_NAMES") {
+        const principalIds = graphqlEvent.payload?.principalIds;
+        if (
+          !Array.isArray(principalIds) ||
+          principalIds.length > 100 ||
+          principalIds.some((id) => typeof id !== "string" || !id.trim())
+        ) {
+          throw new ValidationError([
+            {
+              field: "principalIds",
+              message: "up to 100 valid principal identifiers are required",
+            },
+          ]);
+        }
+        const uniqueIds = [...new Set(principalIds.map((id) => String(id).trim()))];
+        const names = await Promise.all(
+          uniqueIds.map(
+            async (principalId) =>
+              [principalId, await resolvePrincipalDisplayName(tenantId, principalId)] as const,
+          ),
+        );
+        return { result: Object.fromEntries(names) };
+      }
       if (graphqlEvent.operation === "GET_ADMIN_DASHBOARD_SLICE") {
         const scope = graphqlEvent.payload?.scope;
         if (!scope || typeof scope !== "object" || Array.isArray(scope)) {

@@ -103,6 +103,11 @@ export function validatePaymentFilter(input: unknown): PaymentFilter {
       throw new BadRequestError("hasReference must be a boolean");
     result.hasReference = value.hasReference;
   }
+  if (value.includeReportDetails !== undefined) {
+    if (typeof value.includeReportDetails !== "boolean")
+      throw new BadRequestError("includeReportDetails must be a boolean");
+    result.includeReportDetails = value.includeReportDetails;
+  }
   if (value.method !== undefined) {
     const method = text(value.method, "method").toUpperCase() as PaymentMethod;
     if (!methods.includes(method)) throw new BadRequestError("payment method is invalid");
