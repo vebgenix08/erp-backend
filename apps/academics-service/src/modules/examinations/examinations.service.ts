@@ -25,6 +25,7 @@ import {
 } from "./examinations.validator";
 import { paperCandidateIds } from "./examination-candidate-scope";
 import { loadExaminationPaperScopeLabels } from "./examination-paper-scope";
+import { institutionDate } from "./examinations-date";
 
 export interface ExaminationDependencies {
   repository?: ExaminationRepository;
@@ -676,7 +677,7 @@ export async function transitionExaminationEvent(
         "a non-empty frozen candidate roster is required to start the examination",
       );
     await requireCurrentSeating(event, roster, tenantId, store);
-    const now = (dependencies.now ?? (() => new Date()))().toISOString().slice(0, 10);
+    const now = institutionDate((dependencies.now ?? (() => new Date()))());
     if (now < event.startDate || now > event.endDate)
       throw new ConflictError(
         "the examination event can start only within its scheduled date range",
