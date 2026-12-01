@@ -11,12 +11,14 @@ import type { TeacherWorkloadWorkspace } from "../teacher-workload/teacher-workl
 import { attendanceRepository, type AttendanceRepository } from "./attendance.repository";
 import type {
   AttendanceStudentEntry,
+  CreateTeacherAttendanceSessionInput,
   SaveTeacherAttendanceInput,
   TeacherAttendanceSessionView,
   TeacherAttendanceWorkspace,
 } from "./attendance.model";
 import {
   validateSaveTeacherAttendanceInput,
+  validateCreateTeacherAttendanceSessionInput,
   validateTeacherAttendanceWorkspaceInput,
 } from "./attendance.validator";
 
@@ -25,6 +27,15 @@ export interface AttendanceServiceDependencies extends TeacherWorkloadDependenci
   students?: StudentRepository | Promise<StudentRepository>;
   workspaceReader?: typeof getTeacherWorkloadWorkspace;
   now?: () => Date;
+}
+
+function minutes(value: string) {
+  const [hours, minute] = value.split(":").map(Number);
+  return hours! * 60 + minute!;
+}
+
+function overlaps(startA: string, endA: string, startB: string, endB: string) {
+  return minutes(startA) < minutes(endB) && minutes(startB) < minutes(endA);
 }
 
 function actor(context: RequestContext) {
@@ -141,7 +152,8 @@ async function workspace(
     context,
     { store, ...(references ? { references } : {}) },
   );
-  const sessions = workload.timetableEntries
+  const repository = deps.repository ?? attendanceRepository();
+  const regularSessions = workload.timetableEntries
     .filter(
       (item) =>
         item.dayOfWeek === dayForDate(input.date) &&
@@ -150,6 +162,47 @@ async function workspace(
     )
     .map((item) => sessionView(item, workload.academicYear.id))
     .sort((left, right) => left.startTime.localeCompare(right.startTime));
+  const allowedOfferings = new Set(
+    workload.assignments
+      .filter((item) => !input.campusId || item.campusId === input.campusId)
+      .map((item) => item.subjectOfferingId),
+  );
+  const manualRecords = await repository.listByTeacher(
+    tenantId,
+    workload.teacher.id,
+    workload.academicYear.id,
+    input.date,
+  );
+  const extraSessions = manualRecords
+    .filter(
+      (record) =>
+        record.source === "EXTRA_CLASS" &&
+        record.date === input.date &&
+        allowedOfferings.has(record.subjectOfferingId) &&
+        (!input.campusId || record.campusId === input.campusId),
+    )
+    .map((record) => ({
+      id: record.lessonId,
+      timetableEntryId: record.timetableEntryId,
+      timetableVersionId: record.timetableVersionId,
+      campusId: record.campusId,
+      campusName: record.campusName ?? "Campus",
+      academicYearId: record.academicYearId,
+      subjectOfferingId: record.subjectOfferingId,
+      ...(record.sectionId ? { sectionId: record.sectionId } : {}),
+      ...(record.subjectBatchId ? { subjectBatchId: record.subjectBatchId } : {}),
+      ...(record.teachingGroupId ? { teachingGroupId: record.teachingGroupId } : {}),
+      subjectName: record.subjectName,
+      ...(record.className ? { className: record.className } : {}),
+      ...(record.sectionName ? { sectionName: record.sectionName } : {}),
+      startTime: record.startTime,
+      endTime: record.endTime,
+      state: "EXTRA" as const,
+      ...(record.extraClassReason ? { extraClassReason: record.extraClassReason } : {}),
+    }));
+  const sessions = [...regularSessions, ...extraSessions].sort((left, right) =>
+    left.startTime.localeCompare(right.startTime),
+  );
   const selectedSession = input.lessonId
     ? sessions.find((item) => item.id === input.lessonId)
     : sessions[0];
@@ -166,7 +219,6 @@ async function workspace(
       canEdit: false,
     };
   }
-  const repository = deps.repository ?? attendanceRepository();
   const attendance = await repository.findByLesson(
     tenantId,
     workload.teacher.id,
@@ -199,6 +251,140 @@ export function getTeacherAttendanceWorkspace(
   deps: AttendanceServiceDependencies = {},
 ) {
   return workspace(value, context, deps);
+}
+
+export async function createTeacherAttendanceSession(
+  value: unknown,
+  context: RequestContext,
+  deps: AttendanceServiceDependencies = {},
+) {
+  const input: CreateTeacherAttendanceSessionInput =
+    validateCreateTeacherAttendanceSessionInput(value);
+  const tenantId = tenant(context);
+  const readWorkspace = deps.workspaceReader ?? getTeacherWorkloadWorkspace;
+  const store = deps.store ?? planningStore();
+  const references =
+    deps.references ?? (deps.workspaceReader ? undefined : planningReferenceReader());
+  const workload = await readWorkspace(
+    {
+      academicYearId: input.academicYearId,
+      viewMode: "PUBLISHED",
+      weekStartDate: input.date,
+    },
+    context,
+    { store, ...(references ? { references } : {}) },
+  );
+  if (
+    (workload.academicYear.startDate && input.date < workload.academicYear.startDate) ||
+    (workload.academicYear.endDate && input.date > workload.academicYear.endDate)
+  ) {
+    throw new ValidationError([
+      { field: "date", message: "date must be within the active academic year" },
+    ]);
+  }
+  const assignment = workload.assignments.find(
+    (item) =>
+      item.subjectOfferingId === input.subjectOfferingId && item.campusId === input.campusId,
+  );
+  if (!assignment) throw new NotFoundError("assigned class or subject was not found");
+  const weekday = dayForDate(input.date);
+  const scheduledConflict = workload.timetableEntries.find(
+    (entry) =>
+      entry.dayOfWeek === weekday &&
+      entry.state !== "CANCELLED" &&
+      overlaps(input.startTime, input.endTime, entry.startTime, entry.endTime),
+  );
+  if (scheduledConflict) {
+    throw new ConflictError(
+      `This time overlaps the scheduled ${scheduledConflict.subjectName} class (${scheduledConflict.startTime}–${scheduledConflict.endTime}).`,
+    );
+  }
+  const repository = deps.repository ?? attendanceRepository();
+  const existing = await repository.listByTeacher(
+    tenantId,
+    workload.teacher.id,
+    workload.academicYear.id,
+    input.date,
+  );
+  const overlap = existing.find(
+    (record) =>
+      record.date === input.date &&
+      overlaps(input.startTime, input.endTime, record.startTime, record.endTime),
+  );
+  if (overlap) {
+    throw new ConflictError(
+      `This time overlaps another attendance session (${overlap.startTime}–${overlap.endTime}).`,
+    );
+  }
+  const sessionId = `attendance_extra_${workload.teacher.id}_${input.date}_${input.startTime.replace(":", "")}`;
+  const version = workload.selectedVersions.find(
+    (item) => item.campusId === assignment.campusId && item.status === "PUBLISHED",
+  );
+  const session: TeacherAttendanceSessionView = {
+    id: sessionId,
+    timetableEntryId: `EXTRA:${sessionId}`,
+    timetableVersionId: version?.id ?? "EXTRA",
+    campusId: assignment.campusId,
+    campusName: assignment.campusName,
+    academicYearId: workload.academicYear.id,
+    subjectOfferingId: assignment.subjectOfferingId,
+    ...(assignment.sectionId ? { sectionId: assignment.sectionId } : {}),
+    ...(assignment.subjectBatchId ? { subjectBatchId: assignment.subjectBatchId } : {}),
+    subjectName: assignment.subjectName,
+    ...(assignment.className ? { className: assignment.className } : {}),
+    ...(assignment.sectionName ? { sectionName: assignment.sectionName } : {}),
+    startTime: input.startTime,
+    endTime: input.endTime,
+    state: "EXTRA",
+    extraClassReason: input.reason,
+  };
+  const studentRows = await roster(
+    tenantId,
+    session,
+    await (deps.students ?? studentRepository()),
+    { store },
+  );
+  const timestamp = (deps.now ?? (() => new Date()))().toISOString();
+  const userId = actor(context);
+  try {
+    await repository.create({
+      id: sessionId,
+      tenantId,
+      employeeId: workload.teacher.id,
+      academicYearId: workload.academicYear.id,
+      campusId: assignment.campusId,
+      campusName: assignment.campusName,
+      date: input.date,
+      lessonId: sessionId,
+      timetableEntryId: session.timetableEntryId,
+      timetableVersionId: session.timetableVersionId,
+      subjectOfferingId: assignment.subjectOfferingId,
+      ...(assignment.sectionId ? { sectionId: assignment.sectionId } : {}),
+      ...(assignment.subjectBatchId ? { subjectBatchId: assignment.subjectBatchId } : {}),
+      subjectName: assignment.subjectName,
+      ...(assignment.className ? { className: assignment.className } : {}),
+      ...(assignment.sectionName ? { sectionName: assignment.sectionName } : {}),
+      startTime: input.startTime,
+      endTime: input.endTime,
+      source: "EXTRA_CLASS",
+      extraClassReason: input.reason,
+      status: "DRAFT",
+      students: mapRoster(studentRows, new Map()),
+      version: 1,
+      createdBy: userId,
+      createdAt: timestamp,
+      updatedBy: userId,
+      updatedAt: timestamp,
+    });
+  } catch (error) {
+    if (error instanceof Error && /duplicate|already exists|E11000/i.test(error.message)) {
+      throw new ConflictError(
+        "An extra class already exists at this time for the selected teacher.",
+      );
+    }
+    throw error;
+  }
+  return session;
 }
 
 export async function saveTeacherAttendance(
@@ -251,6 +437,8 @@ export async function saveTeacherAttendance(
     ...(session.sectionName ? { sectionName: session.sectionName } : {}),
     startTime: session.startTime,
     endTime: session.endTime,
+    ...(existing?.source ? { source: existing.source } : {}),
+    ...(session.extraClassReason ? { extraClassReason: session.extraClassReason } : {}),
     status: input.submit ? ("SUBMITTED" as const) : ("DRAFT" as const),
     students: currentWorkspace.students.map((student) => ({
       ...student,

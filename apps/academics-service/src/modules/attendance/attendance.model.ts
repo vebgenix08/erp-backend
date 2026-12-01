@@ -15,6 +15,7 @@ export interface AttendanceSessionRecord {
   employeeId: string;
   academicYearId: string;
   campusId: string;
+  campusName?: string;
   date: string;
   lessonId: string;
   timetableEntryId: string;
@@ -29,6 +30,8 @@ export interface AttendanceSessionRecord {
   startTime: string;
   endTime: string;
   status: AttendanceSessionStatus;
+  source?: "TIMETABLE" | "EXTRA_CLASS";
+  extraClassReason?: string;
   students: AttendanceStudentEntry[];
   version: number;
   createdBy: string;
@@ -44,6 +47,16 @@ export interface TeacherAttendanceWorkspaceInput {
   academicYearId?: string;
   campusId?: string;
   lessonId?: string;
+}
+
+export interface CreateTeacherAttendanceSessionInput {
+  date: string;
+  academicYearId: string;
+  campusId: string;
+  subjectOfferingId: string;
+  startTime: string;
+  endTime: string;
+  reason: string;
 }
 
 export interface SaveTeacherAttendanceInput extends TeacherAttendanceWorkspaceInput {
@@ -69,7 +82,8 @@ export interface TeacherAttendanceSessionView {
   sectionName?: string;
   startTime: string;
   endTime: string;
-  state: "PERMANENT" | "SUBSTITUTION";
+  state: "PERMANENT" | "SUBSTITUTION" | "EXTRA";
+  extraClassReason?: string;
 }
 
 export interface TeacherAttendanceWorkspace {

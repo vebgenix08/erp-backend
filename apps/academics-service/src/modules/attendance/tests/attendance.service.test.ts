@@ -5,7 +5,11 @@ import { InMemoryPlanningStore } from "../../planning-store/planning-store.repos
 import { InMemoryStudentRepository } from "../../students/students.repository";
 import type { TeacherWorkloadWorkspace } from "../../teacher-workload/teacher-workload.model";
 import { PlanningAttendanceRepository } from "../attendance.repository";
-import { getTeacherAttendanceWorkspace, saveTeacherAttendance } from "../attendance.service";
+import {
+  createTeacherAttendanceSession,
+  getTeacherAttendanceWorkspace,
+  saveTeacherAttendance,
+} from "../attendance.service";
 
 const tenantId = "tenant-attendance";
 const date = "2026-08-17";
@@ -87,7 +91,26 @@ const workload: TeacherWorkloadWorkspace = {
   dailyBreakdown: [
     { dayOfWeek: "MONDAY", scheduledPeriods: 1, actualPeriods: 1, maximumConsecutivePeriods: 1 },
   ],
-  assignments: [],
+  assignments: [
+    {
+      id: "assignment-one",
+      campusId: "campus-main",
+      campusName: "Main Campus",
+      classId: "class-eight",
+      className: "Class 8",
+      sectionId: "section-a",
+      sectionName: "Section A",
+      subjectOfferingId: "offering-one",
+      subjectComponentId: "component-one",
+      subjectName: "Mathematics",
+      componentType: "THEORY",
+      assignmentRole: "SUBJECT_TEACHER",
+      requiredPeriods: 1,
+      scheduledPeriods: 1,
+      unscheduledPeriods: 0,
+      status: "COMPLETE",
+    },
+  ],
   timetableEntries: [
     {
       id: "lesson-one",
@@ -186,6 +209,70 @@ test("teacher attendance workspace stays inside the selected campus", async () =
     ["campus-main"],
   );
   assert.equal(result.selectedSession?.id, "lesson-one");
+});
+
+test("teacher can add an extra session for an assigned class and see it in attendance", async () => {
+  const deps = await dependencies();
+  const created = await createTeacherAttendanceSession(
+    {
+      date,
+      academicYearId: "year-2026",
+      campusId: "campus-main",
+      subjectOfferingId: "offering-one",
+      startTime: "10:00",
+      endTime: "10:45",
+      reason: "Syllabus revision",
+    },
+    context(),
+    deps,
+  );
+  assert.equal(created.state, "EXTRA");
+  assert.equal(created.extraClassReason, "Syllabus revision");
+  const workspace = await getTeacherAttendanceWorkspace(
+    { date, campusId: "campus-main", lessonId: created.id },
+    context(),
+    deps,
+  );
+  assert.equal(workspace.selectedSession?.id, created.id);
+  assert.equal(workspace.selectedSession?.state, "EXTRA");
+  assert.equal(workspace.students.length, 2);
+  assert.equal(workspace.attendance?.status, "DRAFT");
+});
+
+test("teacher cannot add extra sessions outside their assignment or over timetable time", async () => {
+  const deps = await dependencies();
+  await assert.rejects(
+    createTeacherAttendanceSession(
+      {
+        date,
+        academicYearId: "year-2026",
+        campusId: "campus-main",
+        subjectOfferingId: "other-offering",
+        startTime: "10:00",
+        endTime: "10:45",
+        reason: "Revision",
+      },
+      context(),
+      deps,
+    ),
+    /assigned class or subject was not found/i,
+  );
+  await assert.rejects(
+    createTeacherAttendanceSession(
+      {
+        date,
+        academicYearId: "year-2026",
+        campusId: "campus-main",
+        subjectOfferingId: "offering-one",
+        startTime: "09:15",
+        endTime: "10:00",
+        reason: "Revision",
+      },
+      context(),
+      deps,
+    ),
+    /overlaps the scheduled/i,
+  );
 });
 
 test("teacher can save a draft, submit it once and cannot overwrite the submission", async () => {

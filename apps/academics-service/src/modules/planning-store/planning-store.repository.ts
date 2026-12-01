@@ -324,6 +324,15 @@ class MongoPlanningStore implements PlanningStore {
             }),
           ]);
         }
+        if (name === "attendance_sessions") {
+          await collection.createIndex({
+            tenantId: 1,
+            employeeId: 1,
+            academicYearId: 1,
+            date: 1,
+            lessonId: 1,
+          });
+        }
         if (name === "examination_events") {
           await Promise.all([
             collection.createIndex(

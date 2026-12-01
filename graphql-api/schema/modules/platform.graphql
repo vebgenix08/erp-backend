@@ -497,6 +497,9 @@ type Mutation {
   setTeacherAvailability(input: SetTeacherAvailabilityInput!): TeacherAvailability!
   saveTeacherWorkloadPolicy(input: SaveTeacherWorkloadPolicyInput!): TeacherWorkloadPolicy!
   saveTeacherAttendance(input: SaveTeacherAttendanceInput!): AttendanceSession!
+  createTeacherAttendanceSession(
+    input: CreateTeacherAttendanceSessionInput!
+  ): TeacherAttendanceSession!
   saveAssessmentDefinition(input: SaveAssessmentDefinitionInput!): AssessmentDefinition!
   saveExaminationEvent(input: SaveExaminationEventInput!): ExaminationEvent!
   deleteExaminationEvent(input: DeleteExaminationEventInput!): Boolean!

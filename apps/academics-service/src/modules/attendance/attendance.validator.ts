@@ -1,11 +1,13 @@
 import { ValidationError } from "@school-erp/errors";
 import type {
   SaveTeacherAttendanceInput,
+  CreateTeacherAttendanceSessionInput,
   StudentAttendanceStatus,
   TeacherAttendanceWorkspaceInput,
 } from "./attendance.model";
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 function date(value: unknown, field: string) {
   const normalized = typeof value === "string" ? value.trim() : "";
@@ -17,6 +19,46 @@ function date(value: unknown, field: string) {
 
 function optionalId(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+export function validateCreateTeacherAttendanceSessionInput(
+  value: unknown,
+): CreateTeacherAttendanceSessionInput {
+  const input =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const base = validateTeacherAttendanceWorkspaceInput(input);
+  const academicYearId = optionalId(input.academicYearId);
+  const campusId = optionalId(input.campusId);
+  const subjectOfferingId = optionalId(input.subjectOfferingId);
+  const startTime = typeof input.startTime === "string" ? input.startTime.trim() : "";
+  const endTime = typeof input.endTime === "string" ? input.endTime.trim() : "";
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  const issues: Array<{ field: string; message: string }> = [];
+  if (!academicYearId)
+    issues.push({ field: "academicYearId", message: "academicYearId is required" });
+  if (!campusId) issues.push({ field: "campusId", message: "campusId is required" });
+  if (!subjectOfferingId)
+    issues.push({ field: "subjectOfferingId", message: "subjectOfferingId is required" });
+  if (!timePattern.test(startTime))
+    issues.push({ field: "startTime", message: "startTime must use 24-hour HH:mm format" });
+  if (!timePattern.test(endTime))
+    issues.push({ field: "endTime", message: "endTime must use 24-hour HH:mm format" });
+  if (timePattern.test(startTime) && timePattern.test(endTime) && startTime >= endTime)
+    issues.push({ field: "endTime", message: "endTime must be later than startTime" });
+  if (reason.length < 3 || reason.length > 240)
+    issues.push({ field: "reason", message: "reason must contain 3 to 240 characters" });
+  if (issues.length) throw new ValidationError(issues);
+  return {
+    ...base,
+    academicYearId: academicYearId!,
+    campusId: campusId!,
+    subjectOfferingId: subjectOfferingId!,
+    startTime,
+    endTime,
+    reason,
+  };
 }
 
 export function validateTeacherAttendanceWorkspaceInput(

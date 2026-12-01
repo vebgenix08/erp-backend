@@ -24,10 +24,12 @@ export interface AttendanceRepository {
     lessonId: string,
   ): Promise<AttendanceSessionRecord | null>;
   save(record: AttendanceSessionRecord, expectedVersion?: number): Promise<AttendanceSessionRecord>;
+  create(record: AttendanceSessionRecord): Promise<AttendanceSessionRecord>;
   listByTeacher(
     tenantId: string,
     employeeId: string,
     academicYearId: string,
+    date?: string,
   ): Promise<AttendanceSessionRecord[]>;
 }
 
@@ -66,10 +68,17 @@ export class PlanningAttendanceRepository implements AttendanceRepository {
     return fromDocument(saved);
   }
 
-  async listByTeacher(tenantId: string, employeeId: string, academicYearId: string) {
+  async create(record: AttendanceSessionRecord) {
+    return fromDocument(
+      await this.store.insert("attendance_sessions", record.tenantId, toDocument(record)),
+    );
+  }
+
+  async listByTeacher(tenantId: string, employeeId: string, academicYearId: string, date?: string) {
     const rows = await this.store.list("attendance_sessions", tenantId, {
       employeeId,
       academicYearId,
+      ...(date ? { date } : {}),
     });
     return rows
       .map(fromDocument)

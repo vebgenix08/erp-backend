@@ -163,6 +163,7 @@ import {
   getTeacherLeadershipWorkspace,
 } from "../modules/teacher-department/teacher-department.service";
 import {
+  createTeacherAttendanceSession,
   getTeacherAttendanceWorkspace,
   saveTeacherAttendance,
 } from "../modules/attendance/attendance.service";
@@ -761,6 +762,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return saveWorkloadPolicy(input(args), ctx);
     case "saveTeacherAttendance":
       return saveTeacherAttendance(input(args), ctx);
+    case "createTeacherAttendanceSession":
+      return createTeacherAttendanceSession(input(args), ctx);
     case "saveAssessmentDefinition":
       return saveAssessmentDefinition(input(args), ctx);
     case "deleteAssessmentDefinition":

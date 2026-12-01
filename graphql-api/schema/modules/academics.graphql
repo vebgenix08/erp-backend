@@ -1622,6 +1622,11 @@ enum AttendanceSessionStatus {
   DRAFT
   SUBMITTED
 }
+enum TeacherAttendanceSessionState {
+  PERMANENT
+  SUBSTITUTION
+  EXTRA
+}
 input TeacherAttendanceWorkspaceInput {
   date: AWSDate!
   academicYearId: ID
@@ -1640,6 +1645,15 @@ input SaveTeacherAttendanceInput {
   expectedVersion: Int
   submit: Boolean!
   students: [TeacherAttendanceStudentInput!]!
+}
+input CreateTeacherAttendanceSessionInput {
+  date: AWSDate!
+  academicYearId: ID!
+  campusId: ID!
+  subjectOfferingId: ID!
+  startTime: String!
+  endTime: String!
+  reason: String!
 }
 type TeacherAttendanceStudent {
   studentId: ID!
@@ -1664,7 +1678,8 @@ type TeacherAttendanceSession {
   sectionName: String
   startTime: String!
   endTime: String!
-  state: TeacherWorkloadLessonState!
+  state: TeacherAttendanceSessionState!
+  extraClassReason: String
 }
 type AttendanceSession {
   id: ID!

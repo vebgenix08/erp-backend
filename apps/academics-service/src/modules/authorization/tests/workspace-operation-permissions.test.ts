@@ -58,6 +58,10 @@ test("read and write operations use separate permissions", () => {
     requiredWorkspaceOperationPermission("saveTeacherAttendance"),
     "academics.attendance.mark",
   );
+  assert.equal(
+    requiredWorkspaceOperationPermission("createTeacherAttendanceSession"),
+    "academics.attendance.mark",
+  );
   assert.throws(
     () =>
       requireWorkspaceOperationPermission(
