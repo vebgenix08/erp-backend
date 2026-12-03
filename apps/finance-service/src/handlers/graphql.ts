@@ -25,6 +25,7 @@ import {
   updateFeeHead,
 } from "../modules/fee-configuration/fee-configuration.service";
 import { hydrateFinanceRuntimeConfig } from "./runtime-config";
+import { getStudentPortalFeeLedger } from "../modules/student-portal/student-portal.service";
 import { financeDashboardPermissions } from "../modules/dashboard/finance-dashboard.permissions";
 import { getFinanceDashboard } from "../modules/dashboard/finance-dashboard.service";
 import { paymentAdjustmentPermissions } from "../modules/payment-adjustments/payment-adjustments.permissions";
@@ -217,6 +218,25 @@ export async function handleFinanceGraphql(event: Event) {
 export async function handler(event: Event) {
   try {
     await hydrateFinanceRuntimeConfig();
+    if (event.source === "erp.internal" && event.operation === "GET_STUDENT_PORTAL_FEE_LEDGER") {
+      const tenantId = event.payload?.tenantId;
+      const studentId = event.payload?.studentId;
+      const academicYearId = event.payload?.academicYearId;
+      const academicYear = event.payload?.academicYear;
+      if (typeof tenantId !== "string" || typeof studentId !== "string") {
+        throw new ValidationError([
+          { field: "payload", message: "tenantId and studentId are required" },
+        ]);
+      }
+      return {
+        result: await getStudentPortalFeeLedger(
+          tenantId.trim(),
+          studentId.trim(),
+          typeof academicYearId === "string" ? academicYearId : undefined,
+          typeof academicYear === "string" ? academicYear : undefined,
+        ),
+      };
+    }
     if (event.source === "erp.internal" && event.operation === "GET_ADMIN_DASHBOARD_SLICE") {
       const tenantId = event.payload?.tenantId;
       const scope = event.payload?.scope;

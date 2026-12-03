@@ -1,0 +1,461 @@
+import { NotFoundError, ValidationError } from "@school-erp/errors";
+import { classRepository, type ClassRepository } from "../classes/classes.repository";
+import { programRepository, type ProgramRepository } from "../programs/programs.repository";
+import { sectionRepository, type SectionRepository } from "../sections/sections.repository";
+import { planningStore, type PlanningStore } from "../planning-store/planning-store.repository";
+import { studentRepository, type StudentRepository } from "../students/students.repository";
+import type { PlanningDocument } from "../planning-store/planning-store.repository";
+
+export interface StudentPortalContextDependencies {
+  students?: StudentRepository;
+  classes?: ClassRepository;
+  sections?: SectionRepository;
+  programs?: ProgramRepository;
+  store?: PlanningStore;
+}
+
+function attendanceRows(value: unknown) {
+  return Array.isArray(value) ? (value as Array<Record<string, unknown>>) : [];
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(text).filter(Boolean) : [];
+}
+
+function dateOnly(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return typeof value === "string" ? value.slice(0, 10) : "";
+}
+
+function validDate(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`));
+}
+
+function validDateTime(value: unknown): value is string {
+  return typeof value === "string" && Boolean(value.trim()) && !Number.isNaN(Date.parse(value));
+}
+
+function subjectName(
+  offering: PlanningDocument | undefined,
+  components: PlanningDocument[],
+  curricula: PlanningDocument[],
+  catalogue: PlanningDocument[],
+): string {
+  if (!offering) return "Subject";
+  const component = components.find((item) => item.id === offering.subjectComponentId);
+  const curriculumSubjectId = text(offering.curriculumSubjectId ?? component?.curriculumSubjectId);
+  const curriculum = curricula.find((item) => item.id === curriculumSubjectId);
+  const catalogueItem = catalogue.find((item) => item.id === curriculum?.subjectCatalogueId);
+  return (
+    text(offering.subjectName) ||
+    text(component?.name) ||
+    text(curriculum?.name) ||
+    text(catalogueItem?.name) ||
+    "Subject"
+  );
+}
+
+async function academicPortalData(
+  tenantId: string,
+  studentId: string,
+  enrollment: {
+    campusId: string;
+    academicYearId: string;
+    programId: string;
+    classId: string;
+    sectionId?: string;
+  },
+  store: PlanningStore,
+) {
+  const [
+    versions,
+    allOfferings,
+    components,
+    curricula,
+    catalogue,
+    batches,
+    choices,
+    events,
+    resources,
+    updates,
+  ] = await Promise.all([
+    store.list("timetable_versions", tenantId, {
+      campusId: enrollment.campusId,
+      academicYearId: enrollment.academicYearId,
+      status: "PUBLISHED",
+    }),
+    store.list("subject_offerings", tenantId, {
+      campusId: enrollment.campusId,
+      academicYearId: enrollment.academicYearId,
+      status: "ACTIVE",
+    }),
+    store.list("subject_components", tenantId, { status: "ACTIVE" }),
+    store.list("curriculum_subjects", tenantId, { status: "ACTIVE" }),
+    store.list("subject_catalogue", tenantId, { status: "ACTIVE" }),
+    store.list("subject_batch_memberships", tenantId, { studentId }),
+    store.list("student_subject_choices", tenantId, { studentId }),
+    store.list("examination_events", tenantId, {
+      campusId: enrollment.campusId,
+      academicYearId: enrollment.academicYearId,
+      status: {
+        $in: [
+          "PUBLISHED",
+          "IN_PROGRESS",
+          "EVALUATION_PENDING",
+          "RESULTS_APPROVED",
+          "RESULTS_PUBLISHED",
+          "CLOSED",
+        ],
+      },
+    }),
+    store.list("teacher_resources", tenantId, {
+      campusId: enrollment.campusId,
+      academicYearId: enrollment.academicYearId,
+      status: "ACTIVE",
+    }),
+    store.list("daily_student_updates", tenantId, {
+      campusId: enrollment.campusId,
+      academicYearId: enrollment.academicYearId,
+      status: "PUBLISHED",
+      audience: "STUDENTS_AND_PARENTS",
+    }),
+  ]);
+
+  const batchIds = new Set(
+    batches
+      .filter((item) => item.status === "ACTIVE")
+      .map((item) => text(item.subjectBatchId))
+      .filter(Boolean),
+  );
+  const chosenOfferingIds = new Set(
+    choices
+      .filter((item) => item.status === "ACTIVE")
+      .map((item) => text(item.subjectOfferingId))
+      .filter(Boolean),
+  );
+  const offerings = allOfferings.filter((item) => {
+    if (item.status !== "ACTIVE") return false;
+    if (enrollment.sectionId && item.sectionId === enrollment.sectionId) return true;
+    if (item.subjectBatchId && batchIds.has(text(item.subjectBatchId))) return true;
+    if (chosenOfferingIds.has(text(item.id))) return true;
+    const classId = text(item.classId ?? item.academicLevelId);
+    return !item.sectionId && !item.subjectBatchId && classId === enrollment.classId;
+  });
+  const offeringIds = new Set(offerings.map((item) => text(item.id)).filter(Boolean));
+
+  const versionCandidates = versions
+    .filter((version) => {
+      if (version.status !== "PUBLISHED") return false;
+      if (enrollment.sectionId && version.sectionId === enrollment.sectionId) return true;
+      if (
+        text(version.classId ?? version.academicLevelId) === enrollment.classId ||
+        text(version.programId) === enrollment.programId
+      )
+        return true;
+      return false;
+    })
+    .sort((left, right) => {
+      const leftSection = left.sectionId === enrollment.sectionId ? 1 : 0;
+      const rightSection = right.sectionId === enrollment.sectionId ? 1 : 0;
+      return (
+        rightSection - leftSection ||
+        Number(right.versionNumber ?? 0) - Number(left.versionNumber ?? 0)
+      );
+    });
+  const timetableVersion = versionCandidates[0];
+  let timetable: Array<Record<string, unknown>> = [];
+  if (timetableVersion) {
+    const [entries, slots, rooms] = await Promise.all([
+      store.list("timetable_entries", tenantId, {
+        timetableVersionId: timetableVersion.id,
+        status: "ACTIVE",
+      }),
+      store.list("timetable_period_slots", tenantId, {
+        periodSetId: timetableVersion.periodSetId,
+        status: "ACTIVE",
+      }),
+      store.list("rooms", tenantId, { campusId: enrollment.campusId, status: "ACTIVE" }),
+    ]);
+    const slotById = new Map(slots.map((slot) => [text(slot.id), slot]));
+    const roomById = new Map(rooms.map((room) => [text(room.id), room]));
+    const offeringById = new Map(offerings.map((offering) => [text(offering.id), offering]));
+    const batchIdsForStudent = new Set([
+      ...batchIds,
+      ...choices.map((item) => text(item.subjectBatchId)).filter(Boolean),
+    ]);
+    const dayOrder = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
+    timetable = entries
+      .filter((entry) => {
+        if (entry.status !== "ACTIVE") return false;
+        const exactSection = Boolean(
+          enrollment.sectionId && entry.sectionId === enrollment.sectionId,
+        );
+        if (entry.sectionId && !exactSection) return false;
+        if (entry.subjectBatchId && !batchIdsForStudent.has(text(entry.subjectBatchId)))
+          return false;
+        if (entry.teachingGroupId) return false;
+        if (
+          entry.subjectOfferingId &&
+          !offeringIds.has(text(entry.subjectOfferingId)) &&
+          !exactSection
+        )
+          return false;
+        if (!entry.subjectOfferingId && !exactSection) return false;
+        return true;
+      })
+      .flatMap((entry) => {
+        const periodSlots = strings(entry.periodSlotIds)
+          .map((id) => slotById.get(id))
+          .filter((slot): slot is PlanningDocument => Boolean(slot))
+          .sort((left, right) => Number(left.sequence ?? 0) - Number(right.sequence ?? 0));
+        if (!periodSlots.length) return [];
+        const offering = offeringById.get(text(entry.subjectOfferingId));
+        const room = roomById.get(text(entry.roomId));
+        return [
+          {
+            dayOfWeek: text(entry.dayOfWeek),
+            startTime: text(periodSlots[0]?.startTime),
+            endTime: text(periodSlots.at(-1)?.endTime),
+            subjectName: subjectName(offering, components, curricula, catalogue),
+            ...(text(room?.name) ? { roomName: text(room?.name) } : {}),
+          },
+        ];
+      })
+      .sort(
+        (left, right) =>
+          dayOrder.indexOf(String(left.dayOfWeek)) - dayOrder.indexOf(String(right.dayOfWeek)) ||
+          String(left.startTime).localeCompare(String(right.startTime)),
+      );
+  }
+
+  const visibleEvents = events
+    .filter((event) => {
+      if (
+        ![
+          "PUBLISHED",
+          "IN_PROGRESS",
+          "EVALUATION_PENDING",
+          "RESULTS_APPROVED",
+          "RESULTS_PUBLISHED",
+          "CLOSED",
+        ].includes(text(event.status))
+      )
+        return false;
+      if (!validDate(dateOnly(event.startDate)) || !validDate(dateOnly(event.endDate)))
+        return false;
+      const classIds = strings(event.classIds);
+      const programIds = strings(event.programIds);
+      return classIds.length
+        ? classIds.includes(enrollment.classId)
+        : programIds.includes(enrollment.programId);
+    })
+    .sort((left, right) => text(left.startDate).localeCompare(text(right.startDate)));
+  const [publishedRuns, studentResults] = visibleEvents.length
+    ? await Promise.all([
+        store.list("examination_result_runs", tenantId, {
+          campusId: enrollment.campusId,
+          academicYearId: enrollment.academicYearId,
+          status: "PUBLISHED",
+        }),
+        store.list("examination_results", tenantId, { studentId }),
+      ])
+    : [[], []];
+  const resultRunByEvent = new Map<string, PlanningDocument>();
+  for (const run of publishedRuns) {
+    if (run.status !== "PUBLISHED") continue;
+    const eventId = text(run.eventId);
+    const current = resultRunByEvent.get(eventId);
+    if (!current || Number(run.resultVersion ?? 0) > Number(current.resultVersion ?? 0))
+      resultRunByEvent.set(eventId, run);
+  }
+  const examinations = visibleEvents.map((event) => ({
+    name: text(event.name) || "Examination",
+    mode: text(event.mode),
+    status: text(event.status),
+    startDate: dateOnly(event.startDate),
+    endDate: dateOnly(event.endDate),
+    papers: attendanceRows(event.papers)
+      .filter((paper) => !paper.subjectOfferingId || offeringIds.has(text(paper.subjectOfferingId)))
+      .filter((paper) => validDate(dateOnly(paper.examDate)))
+      .map((paper) => ({
+        subjectName:
+          text(paper.subjectName) ||
+          subjectName(
+            offerings.find((item) => item.id === paper.subjectOfferingId),
+            components,
+            curricula,
+            catalogue,
+          ),
+        date: dateOnly(paper.examDate),
+        startTime: text(paper.startTime),
+        durationMinutes: Number(paper.durationMinutes ?? 0),
+        maximumMarks: Number(paper.maximumMarks ?? 0),
+      })),
+  }));
+  const results = visibleEvents.flatMap((event) => {
+    const run = resultRunByEvent.get(text(event.id));
+    if (!run || !validDateTime(run.publishedAt)) return [];
+    const result = studentResults.find(
+      (row) => row.eventId === event.id && row.runId === run.id && row.studentId === studentId,
+    );
+    if (!result) return [];
+    return [
+      {
+        examinationName: text(event.name) || "Examination",
+        publishedAt: text(run.publishedAt),
+        percentage: typeof result.percentage === "number" ? result.percentage : null,
+        grade: text(result.grade) || null,
+        status: text(result.status),
+        subjects: attendanceRows(result.subjects).map((subject) => ({
+          subjectName: text(subject.subjectName) || "Subject",
+          percentage: typeof subject.percentage === "number" ? subject.percentage : null,
+          grade: text(subject.grade) || null,
+          status: text(subject.status),
+          components: attendanceRows(subject.components).map((component) => ({
+            name: text(component.componentName) || "Assessment",
+            score: typeof component.score === "number" ? component.score : null,
+            maximumMarks: Number(component.maximumMarks ?? 0),
+            status: text(component.status),
+          })),
+        })),
+      },
+    ];
+  });
+
+  const learningResources = resources
+    .filter((resource) => {
+      if (resource.status !== "ACTIVE") return false;
+      if (!validDateTime(resource.updatedAt)) return false;
+      if (enrollment.sectionId && resource.sectionId === enrollment.sectionId) return true;
+      return offeringIds.has(text(resource.subjectOfferingId));
+    })
+    .sort((left, right) => text(right.updatedAt).localeCompare(text(left.updatedAt)))
+    .map((resource) => ({
+      title: text(resource.title) || "Learning resource",
+      description: text(resource.description),
+      subjectName: text(resource.subjectName) || "Subject",
+      resourceType: text(resource.resourceType),
+      fileId: text(resource.fileId) || null,
+      fileName: text(resource.fileName) || null,
+      externalUrl: text(resource.externalUrl) || null,
+      updatedAt: text(resource.updatedAt),
+    }));
+  const notices = updates
+    .filter((update) => {
+      if (update.status !== "PUBLISHED" || update.audience !== "STUDENTS_AND_PARENTS") return false;
+      if (!validDate(dateOnly(update.updateDate))) return false;
+      if (enrollment.sectionId && update.sectionId === enrollment.sectionId) return true;
+      return offeringIds.has(text(update.subjectOfferingId));
+    })
+    .sort((left, right) => text(right.updateDate).localeCompare(text(left.updateDate)))
+    .map((update) => ({
+      date: dateOnly(update.updateDate),
+      title: text(update.title) || "Class update",
+      message: text(update.message),
+      subjectName: text(update.subjectName) || "Class update",
+    }));
+
+  return { timetable, examinations, results, learningResources, notices };
+}
+
+export async function getStudentPortalContext(
+  tenantIdValue: string,
+  studentIdValue: string,
+  dependencies: StudentPortalContextDependencies = {},
+) {
+  const tenantId = tenantIdValue.trim();
+  const studentId = studentIdValue.trim();
+  if (!tenantId || !studentId) {
+    throw new ValidationError([
+      { field: "context", message: "tenantId and studentId are required" },
+    ]);
+  }
+
+  const students = await (dependencies.students ?? studentRepository());
+  const studentRecord = await students.getById(tenantId, studentId);
+  if (!studentRecord) throw new NotFoundError("student was not found");
+
+  const { student, enrollment } = studentRecord;
+  const store = dependencies.store ?? (await planningStore());
+  const [academicClass, section, program, attendanceSessions, academicData] = await Promise.all([
+    (dependencies.classes ?? classRepository).getById(tenantId, enrollment.classId),
+    enrollment.sectionId
+      ? (dependencies.sections ?? sectionRepository).getById(tenantId, enrollment.sectionId)
+      : Promise.resolve(null),
+    (dependencies.programs ?? programRepository).getById(tenantId, enrollment.programId),
+    store.list("attendance_sessions", tenantId, {
+      campusId: enrollment.campusId,
+      academicYearId: enrollment.academicYearId,
+      status: "SUBMITTED",
+      "students.studentId": studentId,
+    }),
+    academicPortalData(tenantId, studentId, enrollment, store),
+  ]);
+
+  const sessions = attendanceSessions
+    .flatMap((session) => {
+      const entry = attendanceRows(session.students).find((row) => row.studentId === studentId);
+      if (!entry || (entry.status !== "PRESENT" && entry.status !== "ABSENT")) return [];
+      const date = String(session.date ?? "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
+      return [
+        {
+          date,
+          subjectName: String(session.subjectName ?? "Subject"),
+          status: entry.status,
+        },
+      ];
+    })
+    .sort((left, right) => right.date.localeCompare(left.date));
+
+  const bySubject = new Map<string, { held: number; attended: number }>();
+  for (const session of sessions) {
+    const current = bySubject.get(session.subjectName) ?? { held: 0, attended: 0 };
+    current.held += 1;
+    if (session.status === "PRESENT") current.attended += 1;
+    bySubject.set(session.subjectName, current);
+  }
+
+  const attended = sessions.filter((session) => session.status === "PRESENT").length;
+  const absent = sessions.length - attended;
+  const dateOfBirth = student.dateOfBirth?.toISOString().slice(0, 10);
+
+  return {
+    studentId: student.id,
+    registrationNumber: student.registrationNumber,
+    fullName: student.name,
+    ...(student.dateOfBirth ? { dateOfBirth } : {}),
+    ...(student.gender ? { gender: student.gender } : {}),
+    ...(student.phone ? { phone: student.phone } : {}),
+    ...(student.email ? { email: student.email } : {}),
+    ...(student.address ? { address: student.address } : {}),
+    ...(student.guardian.name ? { guardianName: student.guardian.name } : {}),
+    ...(student.guardian.phone ? { guardianPhone: student.guardian.phone } : {}),
+    ...(student.guardian.relation ? { guardianRelation: student.guardian.relation } : {}),
+    campusId: enrollment.campusId,
+    academicYearId: enrollment.academicYearId,
+    className: academicClass?.name ?? null,
+    sectionName: section?.name ?? null,
+    programName: program?.name ?? null,
+    ...(enrollment.rollNumber ? { rollNumber: enrollment.rollNumber } : {}),
+    attendance: {
+      held: sessions.length,
+      attended,
+      absent,
+      percentage: sessions.length ? Math.round((attended / sessions.length) * 10000) / 100 : null,
+      bySubject: [...bySubject.entries()]
+        .map(([subjectName, values]) => ({
+          subjectName,
+          ...values,
+          percentage: Math.round((values.attended / values.held) * 10000) / 100,
+        }))
+        .sort((left, right) => left.subjectName.localeCompare(right.subjectName)),
+      recentSessions: sessions.slice(0, 50),
+    },
+    ...academicData,
+  };
+}

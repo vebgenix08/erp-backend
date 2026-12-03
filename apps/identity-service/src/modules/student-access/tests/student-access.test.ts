@@ -12,6 +12,8 @@ import {
   configureInstitutionAccess,
   activatePortalAccountLogin,
   getStudentPortalAccess,
+  getMyPortalContext,
+  getMyPortalFeeLedger,
   provisionPortalAccount,
   resetPortalPassword,
 } from "../student-access.service";
@@ -94,6 +96,8 @@ function setup(resolveStudent: (studentId: string) => StudentAccessContext = (id
       identityGateway,
       invoker,
       academicsFunctionName: "academics",
+      financeFunctionName: "finance",
+      settingsFunctionName: "settings",
     },
     repository,
     users,
@@ -177,4 +181,171 @@ test("an existing parent account links a second student without creating another
   assert.equal(fixture.created.length, 1);
   const access = await getStudentPortalAccess("student-2", context(), fixture.deps);
   assert.equal(access.parentAccount?.id, first.account.id);
+});
+
+test("portal context returns linked children when the employee role is not assigned", async () => {
+  const fixture = setup();
+  await configureInstitutionAccess({ institutionCode: "TBL" }, context(), fixture.deps);
+  const first = await provisionPortalAccount(
+      { studentId: "student-1", accountType: "STUDENT" },
+      context(),
+      fixture.deps,
+    ),
+    second = await provisionPortalAccount(
+      { studentId: "student-2", accountType: "STUDENT" },
+      context(),
+      fixture.deps,
+    );
+  const parent = await provisionPortalAccount(
+    { studentId: "student-1", accountType: "PARENT", email: "parent@example.com" },
+    context(),
+    fixture.deps,
+  );
+  await provisionPortalAccount(
+    { studentId: "student-2", accountType: "PARENT", email: "parent@example.com" },
+    context(),
+    fixture.deps,
+  );
+  await activatePortalAccountLogin(
+    "tenant-test",
+    `sub-${parent.account.loginId}`,
+    fixture.repository,
+  );
+  fixture.deps.settingsFunctionName = "settings";
+
+  const requestedStudentIds: string[] = [];
+  const invoker: InternalServiceInvoker = {
+    invoke: async <TPayload, TResult>(
+      _name: string,
+      request: { operation: string; payload: TPayload },
+    ) => {
+      const payload = request.payload as Record<string, string>;
+      if (request.operation === "GET_STUDENT_PORTAL_CONTEXT") {
+        requestedStudentIds.push(payload.studentId!);
+        return {
+          studentId: payload.studentId,
+          fullName: `Student ${payload.studentId}`,
+          campusId: "campus-1",
+          academicYearId: "year-1",
+          attendance: {
+            held: 0,
+            attended: 0,
+            absent: 0,
+            percentage: null,
+            bySubject: [],
+            recentSessions: [],
+          },
+        } as TResult;
+      }
+      if (request.operation === "GET_INSTITUTION_CONTEXT") {
+        return { campus: { name: "North Campus" }, academicYear: { name: "2026–27" } } as TResult;
+      }
+      throw new Error(`Unexpected internal operation: ${request.operation}`);
+    },
+  };
+  fixture.deps.invoker = invoker;
+
+  const requestContext = context();
+  requestContext.authContext!.user = {
+    ...requestContext.authContext!.user!,
+    id: `sub-${parent.account.loginId}`,
+    role: undefined,
+  };
+  const result = await getMyPortalContext(requestContext, fixture.deps);
+
+  assert.equal(result.accountType, "PARENT");
+  assert.equal(result.loginId, parent.account.loginId);
+  assert.equal(result.email, "parent@example.com");
+  assert.deepEqual(requestedStudentIds.sort(), ["student-1", "student-2"]);
+  assert.deepEqual(result.students.map((student) => student.studentId).sort(), [
+    "student-1",
+    "student-2",
+  ]);
+  assert.ok(result.students.every((student) => student.campusName === "North Campus"));
+  assert.ok(!requestedStudentIds.includes("student-not-linked"));
+  assert.ok(first.account && second.account);
+});
+
+test("portal context rejects a role that does not match the provisioned account type", async () => {
+  const fixture = setup();
+  await configureInstitutionAccess({ institutionCode: "TBL" }, context(), fixture.deps);
+  const issued = await provisionPortalAccount(
+    { studentId: "student-1", accountType: "STUDENT" },
+    context(),
+    fixture.deps,
+  );
+  await activatePortalAccountLogin(
+    "tenant-test",
+    `sub-${issued.account.loginId}`,
+    fixture.repository,
+  );
+  const requestContext = context();
+  requestContext.authContext!.user = {
+    ...requestContext.authContext!.user!,
+    id: `sub-${issued.account.loginId}`,
+    role: "PARENT",
+  };
+  await assert.rejects(
+    () => getMyPortalContext(requestContext, fixture.deps),
+    /active student or parent/i,
+  );
+});
+
+test("portal fee ledger only invokes finance for a student linked to the authenticated account", async () => {
+  const fixture = setup();
+  await configureInstitutionAccess({ institutionCode: "TBL" }, context(), fixture.deps);
+  const issued = await provisionPortalAccount(
+    { studentId: "student-1", accountType: "STUDENT" },
+    context(),
+    fixture.deps,
+  );
+  await activatePortalAccountLogin(
+    "tenant-test",
+    `sub-${issued.account.loginId}`,
+    fixture.repository,
+  );
+  const requestContext = context();
+  requestContext.authContext!.user = {
+    ...requestContext.authContext!.user!,
+    id: `sub-${issued.account.loginId}`,
+    role: "STUDENT",
+  };
+  const operations: string[] = [];
+  fixture.deps.invoker = {
+    invoke: async <TPayload, TResult>(
+      _name: string,
+      request: { operation: string; payload: TPayload },
+    ) => {
+      operations.push(request.operation);
+      if (request.operation === "GET_STUDENT_ACCESS_CONTEXT")
+        return {
+          studentId: "student-1",
+          campusId: "campus-1",
+          academicYearId: "year-1",
+        } as TResult;
+      if (request.operation === "GET_INSTITUTION_CONTEXT")
+        return { campus: { name: "North Campus" }, academicYear: { name: "2026–27" } } as TResult;
+      if (request.operation === "GET_STUDENT_PORTAL_FEE_LEDGER") {
+        const payload = request.payload as Record<string, string>;
+        assert.equal(payload.academicYearId, "year-1");
+        assert.equal(payload.academicYear, "2026–27");
+        return { studentName: "Student student-1", balance: 0 } as TResult;
+      }
+      throw new Error(`Unexpected internal operation: ${request.operation}`);
+    },
+  };
+  fixture.deps.financeFunctionName = "finance";
+  fixture.deps.settingsFunctionName = "settings";
+
+  const ledger = await getMyPortalFeeLedger("student-1", requestContext, fixture.deps);
+  assert.equal(ledger.studentName, "Student student-1");
+  assert.ok(operations.includes("GET_STUDENT_PORTAL_FEE_LEDGER"));
+  await assert.rejects(
+    () => getMyPortalFeeLedger("student-2", requestContext, fixture.deps),
+    /not linked/i,
+  );
+  assert.equal(
+    operations.filter((operation) => operation === "GET_STUDENT_PORTAL_FEE_LEDGER").length,
+    1,
+  );
 });

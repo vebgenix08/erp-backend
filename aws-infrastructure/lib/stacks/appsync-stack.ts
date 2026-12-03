@@ -206,6 +206,8 @@ export class AppSyncStack extends Stack {
       "employeeInviteDeliveryEvents",
       "institutionAccessSettings",
       "studentPortalAccess",
+      "myPortalContext",
+      "myPortalFeeLedger",
     ]) {
       identityDataSource.createResolver(`IdentityQuery${fieldName}`, {
         typeName: "Query",

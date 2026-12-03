@@ -357,6 +357,141 @@ type StudentPortalAccess {
   studentAccount: PortalAccount
   parentAccount: PortalAccount
 }
+type PortalSubjectAttendance {
+  subjectName: String!
+  held: Int!
+  attended: Int!
+  percentage: Float!
+}
+type PortalAttendanceDay {
+  date: AWSDate!
+  subjectName: String!
+  status: String!
+}
+type PortalAttendanceSummary {
+  held: Int!
+  attended: Int!
+  absent: Int!
+  percentage: Float
+  bySubject: [PortalSubjectAttendance!]!
+  recentSessions: [PortalAttendanceDay!]!
+}
+type PortalTimetableEntry {
+  dayOfWeek: String!
+  startTime: String!
+  endTime: String!
+  subjectName: String!
+  roomName: String
+}
+type PortalExamPaper {
+  subjectName: String!
+  date: AWSDate!
+  startTime: String!
+  durationMinutes: Int!
+  maximumMarks: Float!
+}
+type PortalExamination {
+  name: String!
+  mode: String!
+  status: String!
+  startDate: AWSDate!
+  endDate: AWSDate!
+  papers: [PortalExamPaper!]!
+}
+type PortalResultComponent {
+  name: String!
+  score: Float
+  maximumMarks: Float!
+  status: String!
+}
+type PortalSubjectResult {
+  subjectName: String!
+  percentage: Float
+  grade: String
+  status: String!
+  components: [PortalResultComponent!]!
+}
+type PortalPublishedResult {
+  examinationName: String!
+  publishedAt: AWSDateTime!
+  percentage: Float
+  grade: String
+  status: String!
+  subjects: [PortalSubjectResult!]!
+}
+type PortalLearningResource {
+  title: String!
+  description: String
+  subjectName: String!
+  resourceType: String!
+  fileId: ID
+  fileName: String
+  externalUrl: AWSURL
+  updatedAt: AWSDateTime!
+}
+type PortalNotice {
+  date: AWSDate!
+  title: String!
+  message: String!
+  subjectName: String!
+}
+type PortalStudentContext {
+  studentId: ID!
+  registrationNumber: String!
+  fullName: String!
+  dateOfBirth: AWSDate
+  gender: String
+  phone: String
+  email: AWSEmail
+  address: String
+  guardianName: String
+  guardianPhone: String
+  guardianRelation: String
+  className: String
+  sectionName: String
+  programName: String
+  rollNumber: String
+  campusName: String
+  academicYear: String
+  attendance: PortalAttendanceSummary!
+  timetable: [PortalTimetableEntry!]!
+  examinations: [PortalExamination!]!
+  results: [PortalPublishedResult!]!
+  learningResources: [PortalLearningResource!]!
+  notices: [PortalNotice!]!
+}
+type MyPortalContext {
+  accountType: PortalAccountType!
+  displayName: String!
+  loginId: String!
+  email: AWSEmail
+  students: [PortalStudentContext!]!
+}
+type PortalFeeOrder {
+  orderNumber: String!
+  title: String!
+  academicYear: String!
+  totalAmount: Float!
+  paidAmount: Float!
+  balance: Float!
+  status: String!
+}
+type PortalFeePayment {
+  receiptNumber: String!
+  amount: Float!
+  method: String!
+  status: String!
+  paidAt: AWSDateTime!
+  reference: String
+}
+type PortalFeeLedger {
+  studentName: String!
+  totalAmount: Float!
+  paidAmount: Float!
+  balance: Float!
+  orders: [PortalFeeOrder!]!
+  payments: [PortalFeePayment!]!
+}
 input ConfigureInstitutionAccessInput {
   institutionCode: String!
 }
@@ -6590,6 +6725,8 @@ type Query {
   employeeInviteDeliveryEvents(id: ID!): [EmailDeliveryEvent!]!
   institutionAccessSettings: InstitutionAccessSettings
   studentPortalAccess(id: ID!): StudentPortalAccess!
+  myPortalContext: MyPortalContext!
+  myPortalFeeLedger(studentId: ID!): PortalFeeLedger!
   enquiries(filter: EnquiryFilter): [Enquiry!]!
   enquiryPage(filter: EnquiryFilter): EnquiryPage!
   enquiry(id: ID!): Enquiry!

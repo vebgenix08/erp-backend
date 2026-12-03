@@ -59,6 +59,8 @@ export const planningCollections = [
   "examination_approvals",
   "examination_correction_cases",
   "marks_sheets",
+  "teacher_resources",
+  "daily_student_updates",
 ] as const;
 export type PlanningCollection = (typeof planningCollections)[number];
 export interface PlanningDocument {
@@ -325,12 +327,54 @@ class MongoPlanningStore implements PlanningStore {
           ]);
         }
         if (name === "attendance_sessions") {
+          await Promise.all([
+            collection.createIndex({
+              tenantId: 1,
+              employeeId: 1,
+              academicYearId: 1,
+              date: 1,
+              lessonId: 1,
+            }),
+            collection.createIndex({
+              tenantId: 1,
+              campusId: 1,
+              academicYearId: 1,
+              status: 1,
+              "students.studentId": 1,
+              date: -1,
+            }),
+          ]);
+        }
+        if (name === "teacher_resources") {
           await collection.createIndex({
             tenantId: 1,
-            employeeId: 1,
+            campusId: 1,
             academicYearId: 1,
-            date: 1,
-            lessonId: 1,
+            sectionId: 1,
+            status: 1,
+            updatedAt: -1,
+          });
+          await collection.createIndex({
+            tenantId: 1,
+            subjectOfferingId: 1,
+            status: 1,
+            updatedAt: -1,
+          });
+        }
+        if (name === "daily_student_updates") {
+          await collection.createIndex({
+            tenantId: 1,
+            campusId: 1,
+            academicYearId: 1,
+            sectionId: 1,
+            status: 1,
+            updateDate: -1,
+          });
+          await collection.createIndex({
+            tenantId: 1,
+            subjectOfferingId: 1,
+            status: 1,
+            updateDate: -1,
           });
         }
         if (name === "examination_events") {

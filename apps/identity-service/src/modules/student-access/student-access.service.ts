@@ -1,6 +1,6 @@
 import type { RequestContext } from "@school-erp/api";
 import { requireAuth, requirePermission } from "@school-erp/auth";
-import { ConflictError, NotFoundError, ValidationError } from "@school-erp/errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@school-erp/errors";
 import { internalServiceInvoker, type InternalServiceInvoker } from "@school-erp/service-client";
 import { requireTenantId } from "@school-erp/tenancy";
 import { accessRepository, type AccessRepository } from "../access/access.repository";
@@ -28,6 +28,8 @@ interface Deps {
   identityGateway: PortalIdentityGateway;
   invoker?: InternalServiceInvoker;
   academicsFunctionName: string;
+  financeFunctionName?: string;
+  settingsFunctionName?: string;
 }
 
 function tenant(context: RequestContext) {
@@ -107,6 +109,29 @@ async function student(studentId: string, context: RequestContext, deps: Deps) {
     payload: { tenantId: tenant(context), studentId: studentId.trim() },
   });
 }
+
+async function activePortalAccount(context: RequestContext, deps: Deps) {
+  const tenantId = tenant(context);
+  const authenticatedUser = requireAuth(context.authContext).user;
+  if (!authenticatedUser) throw new ForbiddenError("authenticated portal account is required");
+
+  const repository = await (deps.repository ?? studentAccessRepository());
+  const account = await repository.getAccountBySubject(tenantId, authenticatedUser.id);
+  const role = authenticatedUser.role?.trim().toUpperCase() || undefined;
+  // Portal users are intentionally not employee-directory users. The tenant-scoped Cognito
+  // subject binding remains the source of truth when the employee role is absent.
+  if (
+    !account ||
+    account.status !== "ACTIVE" ||
+    (role !== undefined && account.accountType !== role)
+  ) {
+    throw new ForbiddenError("an active student or parent portal account is required");
+  }
+  if (account.studentIds.length === 0) {
+    throw new ForbiddenError("no student profiles are linked to this portal account");
+  }
+  return { tenantId, account };
+}
 async function nextLoginId(
   code: string,
   type: PortalAccountType,
@@ -184,6 +209,117 @@ export async function getStudentPortalAccess(
     parentAccount: parentAccount ? view(parentAccount) : null,
   };
 }
+
+export async function getMyPortalContext(context: RequestContext, deps: Deps) {
+  const { tenantId, account } = await activePortalAccount(context, deps);
+
+  const invoker = deps.invoker ?? internalServiceInvoker();
+  type InternalPortalStudentContext = Record<string, unknown> & {
+    studentId: string;
+    fullName: string;
+    campusId: string;
+    academicYearId: string;
+  };
+  const profiles = await Promise.all(
+    [...new Set(account.studentIds)].map((studentId) =>
+      invoker.invoke<Record<string, string>, InternalPortalStudentContext>(
+        deps.academicsFunctionName,
+        {
+          operation: "GET_STUDENT_PORTAL_CONTEXT",
+          payload: { tenantId, studentId },
+        },
+      ),
+    ),
+  );
+
+  const campusYearKeys = [
+    ...new Set(profiles.map((profile) => `${profile.campusId}:${profile.academicYearId}`)),
+  ];
+  const institutionContexts = new Map<string, Record<string, unknown>>();
+  if (deps.settingsFunctionName) {
+    const resolved = await Promise.all(
+      campusYearKeys.map(async (key) => {
+        const [campusId, academicYearId] = key.split(":");
+        if (!campusId || !academicYearId) throw new Error("student enrollment context is invalid");
+        const settings = await invoker.invoke<Record<string, string>, Record<string, unknown>>(
+          deps.settingsFunctionName!,
+          {
+            operation: "GET_INSTITUTION_CONTEXT",
+            payload: { tenantId, campusId, academicYearId },
+          },
+        );
+        return [key, settings] as const;
+      }),
+    );
+    for (const [key, value] of resolved) institutionContexts.set(key, value);
+  }
+
+  const students = profiles
+    .map((profile) => {
+      const key = `${profile.campusId}:${profile.academicYearId}`;
+      const institution = institutionContexts.get(key);
+      const campus = institution?.campus as Record<string, unknown> | undefined;
+      const academicYear = institution?.academicYear as Record<string, unknown> | undefined;
+      return {
+        ...profile,
+        campusName: typeof campus?.name === "string" ? campus.name : null,
+        academicYear: typeof academicYear?.name === "string" ? academicYear.name : null,
+      };
+    })
+    .sort((left, right) => String(left.fullName ?? "").localeCompare(String(right.fullName ?? "")));
+
+  return {
+    accountType: account.accountType,
+    displayName: account.displayName,
+    loginId: account.loginId,
+    ...(account.email ? { email: account.email } : {}),
+    students,
+  };
+}
+
+export async function getMyPortalFeeLedger(
+  studentIdValue: string,
+  context: RequestContext,
+  deps: Deps,
+) {
+  const studentId = studentIdValue.trim();
+  if (!studentId)
+    throw new ValidationError([{ field: "studentId", message: "studentId is required" }]);
+  if (!deps.financeFunctionName)
+    throw new ConflictError("student fee ledger service is not configured");
+  const { tenantId, account } = await activePortalAccount(context, deps);
+  if (!account.studentIds.includes(studentId))
+    throw new ForbiddenError("this student is not linked to the signed-in portal account");
+  const invoker = deps.invoker ?? internalServiceInvoker();
+  const studentContext = await student(studentId, context, deps);
+  let academicYear: string | undefined;
+  if (deps.settingsFunctionName) {
+    const institution = await invoker.invoke<Record<string, string>, Record<string, unknown>>(
+      deps.settingsFunctionName,
+      {
+        operation: "GET_INSTITUTION_CONTEXT",
+        payload: {
+          tenantId,
+          campusId: studentContext.campusId,
+          academicYearId: studentContext.academicYearId,
+        },
+      },
+    );
+    const academicYearContext = institution.academicYear as Record<string, unknown> | undefined;
+    academicYear =
+      typeof academicYearContext?.name === "string" ? academicYearContext.name : undefined;
+  }
+  return invoker.invoke<Record<string, string>, Record<string, unknown>>(deps.financeFunctionName, {
+    operation: "GET_STUDENT_PORTAL_FEE_LEDGER",
+    payload: {
+      tenantId,
+      studentId,
+      academicYearId: studentContext.academicYearId,
+      ...(academicYear ? { academicYear } : {}),
+    },
+  });
+}
+
 export async function provisionPortalAccount(
   input: Record<string, unknown>,
   context: RequestContext,

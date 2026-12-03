@@ -168,6 +168,7 @@ import {
   saveTeacherAttendance,
 } from "../modules/attendance/attendance.service";
 import { getStudentAcademicProgress } from "../modules/student-academic-progress/student-academic-progress.service";
+import { getStudentPortalContext } from "../modules/student-portal/student-portal.service";
 import {
   getTeacherMarksWorkspace,
   getMarksModerationQueue,
@@ -1026,6 +1027,18 @@ export async function handler(event: Event): Promise<unknown> {
           ...(record.enrollment.sectionId ? { sectionId: record.enrollment.sectionId } : {}),
           guardian: record.student.guardian,
         },
+      };
+    }
+    if (event.source === "erp.internal" && event.operation === "GET_STUDENT_PORTAL_CONTEXT") {
+      const tenantId = event.payload?.tenantId;
+      const studentId = event.payload?.studentId;
+      if (typeof tenantId !== "string" || typeof studentId !== "string") {
+        throw new ValidationError([
+          { field: "context", message: "tenantId and studentId are required" },
+        ]);
+      }
+      return {
+        result: await getStudentPortalContext(tenantId, studentId),
       };
     }
     return await handleAcademicsGraphql(event);

@@ -384,6 +384,8 @@ type Query {
   employeeInviteDeliveryEvents(id: ID!): [EmailDeliveryEvent!]!
   institutionAccessSettings: InstitutionAccessSettings
   studentPortalAccess(id: ID!): StudentPortalAccess!
+  myPortalContext: MyPortalContext!
+  myPortalFeeLedger(studentId: ID!): PortalFeeLedger!
   enquiries(filter: EnquiryFilter): [Enquiry!]!
   enquiryPage(filter: EnquiryFilter): EnquiryPage!
   enquiry(id: ID!): Enquiry!

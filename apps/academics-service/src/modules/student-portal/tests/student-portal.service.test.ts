@@ -1,0 +1,411 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { StudentRepository } from "../../students/students.repository";
+import type { ClassRepository } from "../../classes/classes.repository";
+import type { ProgramRepository } from "../../programs/programs.repository";
+import type { SectionRepository } from "../../sections/sections.repository";
+import type { PlanningStore } from "../../planning-store/planning-store.repository";
+import { getStudentPortalContext } from "../student-portal.service";
+
+function dependencies(options: { sectionId?: string } = {}) {
+  const requested: Array<{
+    collection: string;
+    tenantId: string;
+    filter: Record<string, unknown>;
+  }> = [];
+  const record = {
+    student: {
+      id: "student-1",
+      tenantId: "tenant-1",
+      admissionApplicationId: "application-1",
+      admissionNumber: "ADM/2026-27/000001",
+      registrationNumber: "REG/2026-27/000001",
+      name: "Aarav Rao",
+      dateOfBirth: new Date("2012-03-14T00:00:00.000Z"),
+      gender: "MALE" as const,
+      phone: "9000000000",
+      email: "aarav@example.test",
+      address: "Main Road",
+      guardian: { name: "Meera Rao", phone: "9111111111", relation: "Mother" },
+      status: "ACTIVE" as const,
+      createdBy: "admin",
+      createdAt: new Date("2026-06-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-06-01T00:00:00.000Z"),
+    },
+    enrollment: {
+      id: "enrollment-1",
+      tenantId: "tenant-1",
+      studentId: "student-1",
+      campusId: "campus-1",
+      academicYearId: "year-1",
+      programId: "program-1",
+      classId: "class-1",
+      ...(options.sectionId ? { sectionId: options.sectionId } : {}),
+      rollNumber: "12",
+      status: "ACTIVE" as const,
+      enrolledAt: new Date("2026-06-01T00:00:00.000Z"),
+      createdBy: "admin",
+      createdAt: new Date("2026-06-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-06-01T00:00:00.000Z"),
+    },
+  };
+  return {
+    requested,
+    record,
+    dependencies: {
+      students: {
+        getById: async (tenantId: string, studentId: string) => {
+          assert.equal(tenantId, "tenant-1");
+          assert.equal(studentId, "student-1");
+          return record;
+        },
+      } as unknown as StudentRepository,
+      classes: {
+        getById: async () => ({ name: "Grade 7" }),
+      } as unknown as ClassRepository,
+      sections: {
+        getById: async () => ({ name: "Section B" }),
+      } as unknown as SectionRepository,
+      programs: {
+        getById: async () => ({ name: "Secondary School" }),
+      } as unknown as ProgramRepository,
+      store: {
+        list: async (collection: string, tenantId: string, filter: Record<string, unknown>) => {
+          requested.push({ collection, tenantId, filter });
+          if (collection !== "attendance_sessions") return [];
+          return [
+            {
+              _id: "session-present",
+              id: "session-present",
+              tenantId,
+              date: "2026-11-24",
+              subjectName: "Mathematics",
+              status: "SUBMITTED",
+              students: [{ studentId: "student-1", status: "PRESENT" }],
+            },
+            {
+              _id: "session-absent",
+              id: "session-absent",
+              tenantId,
+              date: "2026-11-23",
+              subjectName: "Science",
+              status: "SUBMITTED",
+              students: [{ studentId: "student-1", status: "ABSENT" }],
+            },
+          ];
+        },
+      } as unknown as PlanningStore,
+    },
+  };
+}
+
+test("student portal context resolves friendly enrollment and submitted attendance data", async () => {
+  const fixture = dependencies({ sectionId: "section-1" });
+  const result = await getStudentPortalContext("tenant-1", "student-1", fixture.dependencies);
+
+  assert.equal(result.fullName, "Aarav Rao");
+  assert.equal(result.className, "Grade 7");
+  assert.equal(result.sectionName, "Section B");
+  assert.equal(result.programName, "Secondary School");
+  assert.equal(result.guardianName, "Meera Rao");
+  assert.deepEqual(result.attendance, {
+    held: 2,
+    attended: 1,
+    absent: 1,
+    percentage: 50,
+    bySubject: [
+      { subjectName: "Mathematics", held: 1, attended: 1, percentage: 100 },
+      { subjectName: "Science", held: 1, attended: 0, percentage: 0 },
+    ],
+    recentSessions: [
+      { date: "2026-11-24", subjectName: "Mathematics", status: "PRESENT" },
+      { date: "2026-11-23", subjectName: "Science", status: "ABSENT" },
+    ],
+  });
+  assert.ok(
+    fixture.requested.some(
+      (request) =>
+        request.collection === "attendance_sessions" &&
+        request.tenantId === "tenant-1" &&
+        request.filter.campusId === "campus-1" &&
+        request.filter.academicYearId === "year-1" &&
+        request.filter.status === "SUBMITTED" &&
+        request.filter["students.studentId"] === "student-1",
+    ),
+  );
+});
+
+test("student without a section gets attendance from their enrolled subject groups", async () => {
+  const fixture = dependencies();
+  fixture.dependencies.store = {
+    list: async (
+      collection: Parameters<PlanningStore["list"]>[0],
+      tenantId: string,
+      filter?: Record<string, unknown>,
+    ) => {
+      fixture.requested.push({ collection, tenantId, filter: filter ?? {} });
+      return [];
+    },
+  } as unknown as PlanningStore;
+  const result = await getStudentPortalContext("tenant-1", "student-1", fixture.dependencies);
+
+  assert.equal(result.sectionName, null);
+  assert.deepEqual(result.attendance, {
+    held: 0,
+    attended: 0,
+    absent: 0,
+    percentage: null,
+    bySubject: [],
+    recentSessions: [],
+  });
+  assert.ok(
+    fixture.requested.some(
+      (request) =>
+        request.collection === "attendance_sessions" &&
+        request.tenantId === "tenant-1" &&
+        request.filter.campusId === "campus-1" &&
+        request.filter.academicYearId === "year-1" &&
+        request.filter.status === "SUBMITTED" &&
+        request.filter["students.studentId"] === "student-1",
+    ),
+  );
+});
+
+test("student portal shows only linked scope, published timetable, released results and class content", async () => {
+  const fixture = dependencies({ sectionId: "section-1" });
+  const rows: Record<string, Array<Record<string, unknown>>> = {
+    subject_offerings: [
+      {
+        id: "offering-1",
+        tenantId: "tenant-1",
+        status: "ACTIVE",
+        sectionId: "section-1",
+        subjectName: "Mathematics",
+      },
+      {
+        id: "offering-2",
+        tenantId: "tenant-1",
+        status: "ACTIVE",
+        sectionId: "section-2",
+        subjectName: "Science",
+      },
+    ],
+    timetable_versions: [
+      {
+        id: "published-version",
+        tenantId: "tenant-1",
+        status: "PUBLISHED",
+        sectionId: "section-1",
+        periodSetId: "period-set-1",
+        versionNumber: 2,
+      },
+      {
+        id: "draft-version",
+        tenantId: "tenant-1",
+        status: "DRAFT",
+        sectionId: "section-1",
+        periodSetId: "period-set-1",
+        versionNumber: 3,
+      },
+    ],
+    timetable_entries: [
+      {
+        id: "entry-1",
+        tenantId: "tenant-1",
+        status: "ACTIVE",
+        timetableVersionId: "published-version",
+        sectionId: "section-1",
+        subjectOfferingId: "offering-1",
+        periodSlotIds: ["slot-1"],
+        dayOfWeek: "MONDAY",
+      },
+    ],
+    timetable_period_slots: [
+      {
+        id: "slot-1",
+        tenantId: "tenant-1",
+        status: "ACTIVE",
+        periodSetId: "period-set-1",
+        sequence: 1,
+        startTime: "09:00",
+        endTime: "09:45",
+      },
+    ],
+    rooms: [],
+    examination_events: [
+      {
+        id: "exam-1",
+        tenantId: "tenant-1",
+        campusId: "campus-1",
+        academicYearId: "year-1",
+        classIds: ["class-1"],
+        programIds: ["program-1"],
+        status: "RESULTS_PUBLISHED",
+        name: "Term 1 Examination",
+        mode: "ON_CAMPUS",
+        startDate: "2026-10-01",
+        endDate: "2026-10-10",
+        papers: [
+          {
+            subjectOfferingId: "offering-1",
+            subjectName: "Mathematics",
+            examDate: "2026-10-02",
+            startTime: "09:00",
+            durationMinutes: 90,
+            maximumMarks: 100,
+          },
+        ],
+      },
+      {
+        id: "exam-other-class",
+        tenantId: "tenant-1",
+        campusId: "campus-1",
+        academicYearId: "year-1",
+        classIds: ["class-2"],
+        programIds: ["program-1"],
+        status: "RESULTS_PUBLISHED",
+      },
+    ],
+    examination_result_runs: [
+      {
+        id: "run-published",
+        tenantId: "tenant-1",
+        eventId: "exam-1",
+        campusId: "campus-1",
+        academicYearId: "year-1",
+        status: "PUBLISHED",
+        resultVersion: 1,
+        publishedAt: "2026-10-12T10:00:00.000Z",
+      },
+      {
+        id: "run-draft",
+        tenantId: "tenant-1",
+        eventId: "exam-1",
+        campusId: "campus-1",
+        academicYearId: "year-1",
+        status: "APPROVAL_PENDING",
+        resultVersion: 2,
+      },
+    ],
+    examination_results: [
+      {
+        id: "result-1",
+        tenantId: "tenant-1",
+        eventId: "exam-1",
+        runId: "run-published",
+        studentId: "student-1",
+        percentage: 82,
+        grade: "A",
+        status: "PASS",
+        subjects: [
+          {
+            subjectName: "Mathematics",
+            percentage: 82,
+            grade: "A",
+            status: "PASS",
+            components: [],
+          },
+        ],
+      },
+      {
+        id: "other-student-result",
+        tenantId: "tenant-1",
+        eventId: "exam-1",
+        runId: "run-published",
+        studentId: "student-2",
+        percentage: 100,
+        grade: "A+",
+        status: "PASS",
+        subjects: [],
+      },
+    ],
+    teacher_resources: [
+      {
+        id: "resource-1",
+        tenantId: "tenant-1",
+        status: "ACTIVE",
+        campusId: "campus-1",
+        academicYearId: "year-1",
+        sectionId: "section-1",
+        subjectOfferingId: "offering-1",
+        title: "Fractions revision",
+        subjectName: "Mathematics",
+        resourceType: "LINK",
+        externalUrl: "https://example.test/fractions",
+        updatedAt: "2026-10-01T00:00:00.000Z",
+      },
+      {
+        id: "resource-other-section",
+        tenantId: "tenant-1",
+        status: "ACTIVE",
+        sectionId: "section-2",
+        subjectOfferingId: "offering-2",
+        title: "Other section resource",
+      },
+      {
+        id: "resource-draft",
+        tenantId: "tenant-1",
+        status: "DRAFT",
+        sectionId: "section-1",
+        subjectOfferingId: "offering-1",
+        title: "Unpublished resource",
+      },
+    ],
+    daily_student_updates: [
+      {
+        id: "update-1",
+        tenantId: "tenant-1",
+        status: "PUBLISHED",
+        audience: "STUDENTS_AND_PARENTS",
+        sectionId: "section-1",
+        subjectOfferingId: "offering-1",
+        updateDate: "2026-10-03",
+        title: "Homework",
+        message: "Complete exercises 1–5.",
+        subjectName: "Mathematics",
+      },
+      {
+        id: "update-draft",
+        tenantId: "tenant-1",
+        status: "DRAFT",
+        audience: "STUDENTS_AND_PARENTS",
+        sectionId: "section-1",
+        subjectOfferingId: "offering-1",
+        title: "Unpublished update",
+      },
+    ],
+  };
+  fixture.dependencies.store = {
+    list: async (collection: string, tenantId: string) => {
+      if (collection === "attendance_sessions") return [];
+      return (rows[collection] ?? []).map((row) => ({
+        _id: String(row.id ?? "record"),
+        tenantId,
+        ...row,
+      }));
+    },
+  } as unknown as PlanningStore;
+
+  const result = await getStudentPortalContext("tenant-1", "student-1", fixture.dependencies);
+
+  assert.deepEqual(result.timetable, [
+    {
+      dayOfWeek: "MONDAY",
+      startTime: "09:00",
+      endTime: "09:45",
+      subjectName: "Mathematics",
+    },
+  ]);
+  assert.equal(result.examinations.length, 1);
+  assert.equal(result.examinations[0]?.papers[0]?.subjectName, "Mathematics");
+  assert.equal(result.results.length, 1);
+  assert.equal(result.results[0]?.percentage, 82);
+  assert.deepEqual(
+    result.learningResources.map((resource) => resource.title),
+    ["Fractions revision"],
+  );
+  assert.deepEqual(
+    result.notices.map((notice) => notice.title),
+    ["Homework"],
+  );
+});

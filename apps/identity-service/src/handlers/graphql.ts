@@ -40,6 +40,8 @@ import { studentAccessPermissions } from "../modules/student-access/student-acce
 import {
   configureInstitutionAccess,
   getInstitutionAccessSettings,
+  getMyPortalContext,
+  getMyPortalFeeLedger,
   getStudentPortalAccess,
   provisionPortalAccount,
   resetPortalPassword,
@@ -160,6 +162,12 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
   const academicsFunctionName =
     runtime.ACADEMICS_FUNCTION_NAME?.trim() ||
     (runtime.STAGE?.trim() ? `academics-service-graphql-${runtime.STAGE.trim()}` : undefined);
+  const settingsFunctionName =
+    runtime.SETTINGS_FUNCTION_NAME?.trim() ||
+    (runtime.STAGE?.trim() ? `settings-service-graphql-${runtime.STAGE.trim()}` : undefined);
+  const financeFunctionName =
+    runtime.FINANCE_FUNCTION_NAME?.trim() ||
+    (runtime.STAGE?.trim() ? `finance-service-graphql-${runtime.STAGE.trim()}` : undefined);
   const employeeDeps = userPoolId
     ? { identityGateway: new CognitoStaffIdentityGateway(userPoolId, runtime.AWS_REGION) }
     : {};
@@ -168,6 +176,8 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
       ? {
           identityGateway: new CognitoPortalIdentityGateway(userPoolId, runtime.AWS_REGION),
           academicsFunctionName,
+          ...(financeFunctionName ? { financeFunctionName } : {}),
+          ...(settingsFunctionName ? { settingsFunctionName } : {}),
         }
       : null;
   switch (event.info.fieldName) {
@@ -205,6 +215,12 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
     case "studentPortalAccess":
       if (!portalDeps) throw new Error("portal account service is not configured");
       return getStudentPortalAccess(requiredId(args), context, portalDeps);
+    case "myPortalContext":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return getMyPortalContext(context, portalDeps);
+    case "myPortalFeeLedger":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return getMyPortalFeeLedger(requiredId(args), context, portalDeps);
     case "createEmployee": {
       const payload = input(args);
       if (typeof payload.customFields === "string") {

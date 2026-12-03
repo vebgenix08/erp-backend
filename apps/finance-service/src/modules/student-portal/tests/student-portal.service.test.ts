@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { FeeOrderRepository } from "../../fee-orders/fee-orders.repository";
+import type { PaymentRepository } from "../../payments/payments.repository";
+import { getStudentPortalFeeLedger } from "../student-portal.service";
+
+test("student fee ledger returns only the requested student's fee totals and payment history", async () => {
+  const result = await getStudentPortalFeeLedger("tenant-1", "student-1", "year-1", "2026–27", {
+    orders: {
+      listPage: async (
+        tenantId: string,
+        filter: { studentId?: string; academicYearId?: string },
+      ) => {
+        assert.equal(tenantId, "tenant-1");
+        assert.equal(filter.studentId, "student-1");
+        assert.equal(filter.academicYearId, "year-1");
+        return {
+          items: [
+            {
+              orderNumber: "FEE/26-27/000001",
+              structureName: "Grade 4 Annual Fee",
+              scheduleName: "Annual Fee Schedule 2026–27",
+              studentName: "Aarav Rao",
+              totalMinor: 125_000,
+              paidMinor: 50_000,
+              balanceMinor: 75_000,
+              status: "PARTIALLY_PAID",
+            },
+          ],
+          total: 1,
+          limit: 200,
+          offset: 0,
+        };
+      },
+    } as unknown as FeeOrderRepository,
+    payments: {
+      listPage: async (
+        tenantId: string,
+        filter: { studentId?: string; academicYearId?: string },
+      ) => {
+        assert.equal(tenantId, "tenant-1");
+        assert.equal(filter.studentId, "student-1");
+        assert.equal(filter.academicYearId, "year-1");
+        return {
+          items: [
+            {
+              receiptNumber: "RCP/26-27/000001",
+              amountMinor: 50_000,
+              method: "CASH",
+              status: "SUCCESS",
+              paidAt: new Date("2026-10-01T10:30:00.000Z"),
+              reference: "Office counter",
+              studentName: "Aarav Rao",
+            },
+          ],
+          total: 1,
+          limit: 200,
+          offset: 0,
+        };
+      },
+    } as unknown as PaymentRepository,
+  });
+
+  assert.deepEqual(result, {
+    studentName: "Aarav Rao",
+    totalAmount: 1250,
+    paidAmount: 500,
+    balance: 750,
+    orders: [
+      {
+        orderNumber: "FEE/26-27/000001",
+        title: "Grade 4 Annual Fee",
+        academicYear: "2026–27",
+        totalAmount: 1250,
+        paidAmount: 500,
+        balance: 750,
+        status: "PARTIALLY_PAID",
+      },
+    ],
+    payments: [
+      {
+        receiptNumber: "RCP/26-27/000001",
+        amount: 500,
+        method: "CASH",
+        status: "SUCCESS",
+        paidAt: "2026-10-01T10:30:00.000Z",
+        reference: "Office counter",
+      },
+    ],
+  });
+});
