@@ -87,6 +87,20 @@ function configView(record: RazorpayGatewayConfigRecord | null): RazorpayGateway
   };
 }
 
+/** A tenant-safe, secret-free flag used by linked student and parent portals. */
+export async function getStudentPortalRazorpayAvailability(
+  tenantValue: string,
+  deps?: RazorpayGatewayDependencies,
+) {
+  const tenant = tenantValue.trim();
+  if (!tenant) throw new BadRequestError("tenantId is required");
+  const [config, credentials] = await Promise.all([
+    (await repository(deps)).getConfig(tenant),
+    credentialStore(deps).get(tenant),
+  ]);
+  return { enabled: Boolean(config?.enabled && credentials) };
+}
+
 function orderView(record: RazorpayGatewayOrderRecord): RazorpayCheckoutOrderView {
   return {
     id: record.id,

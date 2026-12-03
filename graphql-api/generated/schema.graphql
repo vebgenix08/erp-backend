@@ -470,6 +470,7 @@ type MyPortalContext {
   students: [PortalStudentContext!]!
 }
 type PortalFeeOrder {
+  feeOrderId: ID!
   orderNumber: String!
   title: String!
   academicYear: String!
@@ -479,6 +480,7 @@ type PortalFeeOrder {
   status: String!
 }
 type PortalFeePayment {
+  paymentId: ID!
   receiptNumber: String!
   amount: Float!
   method: String!
@@ -493,6 +495,14 @@ type PortalFeeLedger {
   balance: Float!
   orders: [PortalFeeOrder!]!
   payments: [PortalFeePayment!]!
+}
+type PortalPaymentAvailability {
+  enabled: Boolean!
+}
+type PortalReceiptFile {
+  fileName: String!
+  contentType: String!
+  base64: String!
 }
 input ConfigureInstitutionAccessInput {
   institutionCode: String!
@@ -6729,6 +6739,8 @@ type Query {
   studentPortalAccess(id: ID!): StudentPortalAccess!
   myPortalContext: MyPortalContext!
   myPortalFeeLedger(studentId: ID!): PortalFeeLedger!
+  myPortalPaymentAvailability: PortalPaymentAvailability!
+  myPortalReceiptPdf(paymentId: ID!): PortalReceiptFile!
   enquiries(filter: EnquiryFilter): [Enquiry!]!
   enquiryPage(filter: EnquiryFilter): EnquiryPage!
   enquiry(id: ID!): Enquiry!
@@ -6941,6 +6953,11 @@ type Mutation {
   configureInstitutionAccess(input: ConfigureInstitutionAccessInput!): InstitutionAccessSettings!
   provisionPortalAccount(input: ProvisionPortalAccountInput!): ProvisionPortalAccountPayload!
   resetPortalPassword(id: ID!): ResetPortalPasswordPayload!
+  createMyPortalRazorpayOrder(input: CreateRazorpayOrderInput!): RazorpayCheckoutOrder!
+  verifyMyPortalRazorpayPayment(input: VerifyRazorpayPaymentInput!): FinancePayment!
+  recordMyPortalRazorpayCheckoutOutcome(
+    input: RecordRazorpayCheckoutOutcomeInput!
+  ): RazorpayPaymentAttempt!
   createEnquiry(input: CreateEnquiryInput!): Enquiry!
   updateEnquiry(id: ID!, input: UpdateEnquiryInput!): Enquiry!
   closeEnquiry(id: ID!): Enquiry!

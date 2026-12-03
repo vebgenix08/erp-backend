@@ -331,6 +331,121 @@ export async function getMyPortalFeeLedger(
   });
 }
 
+export async function getMyPortalPaymentAvailability(context: RequestContext, deps: Deps) {
+  const { tenantId } = await activePortalAccount(context, deps);
+  if (!deps.financeFunctionName) return { enabled: false };
+  return (deps.invoker ?? internalServiceInvoker()).invoke<
+    Record<string, unknown>,
+    { enabled: boolean }
+  >(deps.financeFunctionName, {
+    operation: "GET_PORTAL_RAZORPAY_AVAILABILITY",
+    payload: { tenantId },
+  });
+}
+
+export async function getMyPortalReceiptPdf(
+  paymentIdValue: string,
+  context: RequestContext,
+  deps: Deps,
+) {
+  const paymentId = paymentIdValue.trim();
+  if (!paymentId)
+    throw new ValidationError([{ field: "paymentId", message: "paymentId is required" }]);
+  if (!deps.financeFunctionName)
+    throw new ConflictError("student receipt service is not configured");
+  const { tenantId, account } = await activePortalAccount(context, deps);
+  return (deps.invoker ?? internalServiceInvoker()).invoke<
+    Record<string, unknown>,
+    { fileName: string; contentType: string; base64: string }
+  >(deps.financeFunctionName, {
+    operation: "GET_PORTAL_RECEIPT_PDF",
+    payload: {
+      tenantId,
+      paymentId,
+      actorId: actor(context),
+      allowedStudentIds: account.studentIds,
+    },
+  });
+}
+
+export async function createMyPortalRazorpayOrder(
+  input: unknown,
+  context: RequestContext,
+  deps: Deps,
+) {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new ValidationError([{ field: "input", message: "payment details are required" }]);
+  const value = input as Record<string, unknown>;
+  const studentId = typeof value.studentId === "string" ? value.studentId.trim() : "";
+  if (!studentId)
+    throw new ValidationError([{ field: "input.studentId", message: "studentId is required" }]);
+  if (!deps.financeFunctionName)
+    throw new ConflictError("online payment service is not configured");
+  const { tenantId, account } = await activePortalAccount(context, deps);
+  if (!account.studentIds.includes(studentId))
+    throw new ForbiddenError("this student is not linked to the signed-in portal account");
+  return (deps.invoker ?? internalServiceInvoker()).invoke<
+    Record<string, unknown>,
+    Record<string, unknown>
+  >(deps.financeFunctionName, {
+    operation: "CREATE_PORTAL_RAZORPAY_ORDER",
+    payload: {
+      tenantId,
+      actorId: actor(context),
+      allowedStudentIds: account.studentIds,
+      input: value,
+    },
+  });
+}
+
+export async function verifyMyPortalRazorpayPayment(
+  input: unknown,
+  context: RequestContext,
+  deps: Deps,
+) {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new ValidationError([{ field: "input", message: "payment details are required" }]);
+  if (!deps.financeFunctionName)
+    throw new ConflictError("online payment service is not configured");
+  const { tenantId, account } = await activePortalAccount(context, deps);
+  return (deps.invoker ?? internalServiceInvoker()).invoke<
+    Record<string, unknown>,
+    Record<string, unknown>
+  >(deps.financeFunctionName, {
+    operation: "VERIFY_PORTAL_RAZORPAY_PAYMENT",
+    payload: {
+      tenantId,
+      actorId: actor(context),
+      allowedStudentIds: account.studentIds,
+      input,
+    },
+  });
+}
+
+export async function recordMyPortalRazorpayCheckoutOutcome(
+  input: unknown,
+  context: RequestContext,
+  deps: Deps,
+) {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new ValidationError([{ field: "input", message: "checkout status is required" }]);
+  if (!deps.financeFunctionName)
+    throw new ConflictError("online payment service is not configured");
+  const { tenantId, account } = await activePortalAccount(context, deps);
+  return (deps.invoker ?? internalServiceInvoker()).invoke<
+    Record<string, unknown>,
+    Record<string, unknown>
+  >(deps.financeFunctionName, {
+    operation: "RECORD_PORTAL_RAZORPAY_CHECKOUT_OUTCOME",
+    payload: {
+      tenantId,
+      actorId: actor(context),
+      allowedStudentIds: account.studentIds,
+      input,
+    },
+  });
+}
+
 export async function provisionPortalAccount(
   input: Record<string, unknown>,
   context: RequestContext,

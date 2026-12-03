@@ -34,6 +34,7 @@ export async function getStudentPortalFeeLedger(
     }),
   ]);
   const orderItems = orders.items.map((order) => ({
+    feeOrderId: order.id,
     orderNumber: order.orderNumber,
     title: order.structureName || order.scheduleName || "Fee order",
     academicYear: academicYear ?? null,
@@ -49,6 +50,7 @@ export async function getStudentPortalFeeLedger(
     balance: orders.items.reduce((sum, order) => sum + order.balanceMinor, 0) / 100,
     orders: orderItems,
     payments: payments.items.map((payment) => ({
+      paymentId: payment.id,
       receiptNumber: payment.receiptNumber,
       amount: payment.amountMinor / 100,
       method: payment.method,

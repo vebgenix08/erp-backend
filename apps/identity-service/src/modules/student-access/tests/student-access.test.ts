@@ -14,6 +14,9 @@ import {
   getStudentPortalAccess,
   getMyPortalContext,
   getMyPortalFeeLedger,
+  getMyPortalPaymentAvailability,
+  getMyPortalReceiptPdf,
+  createMyPortalRazorpayOrder,
   provisionPortalAccount,
   resetPortalPassword,
 } from "../student-access.service";
@@ -357,5 +360,78 @@ test("portal fee ledger only invokes finance for a student linked to the authent
   assert.equal(
     operations.filter((operation) => operation === "GET_STUDENT_PORTAL_FEE_LEDGER").length,
     1,
+  );
+});
+
+test("portal receipt and online-payment calls pass only linked student identities to finance", async () => {
+  const fixture = setup();
+  await configureInstitutionAccess({ institutionCode: "TBL" }, context(), fixture.deps);
+  const issued = await provisionPortalAccount(
+    { studentId: "student-1", accountType: "STUDENT" },
+    context(),
+    fixture.deps,
+  );
+  await activatePortalAccountLogin(
+    "tenant-test",
+    `sub-${issued.account.loginId}`,
+    fixture.repository,
+  );
+  const requestContext = context();
+  requestContext.authContext!.user = {
+    ...requestContext.authContext!.user!,
+    id: `sub-${issued.account.loginId}`,
+    role: "STUDENT",
+  };
+  fixture.deps.financeFunctionName = "finance";
+  const calls: Array<{ operation: string; payload: Record<string, unknown> }> = [];
+  fixture.deps.invoker = {
+    invoke: async <TPayload, TResult>(
+      _name: string,
+      request: { operation: string; payload: TPayload },
+    ) => {
+      const payload = request.payload as Record<string, unknown>;
+      calls.push({ operation: request.operation, payload });
+      if (request.operation === "GET_PORTAL_RAZORPAY_AVAILABILITY")
+        return { enabled: true } as TResult;
+      if (request.operation === "GET_PORTAL_RECEIPT_PDF")
+        return {
+          fileName: "receipt.pdf",
+          contentType: "application/pdf",
+          base64: "JVBERi0=",
+        } as TResult;
+      if (request.operation === "CREATE_PORTAL_RAZORPAY_ORDER")
+        return { gatewayOrderId: "gateway-order" } as TResult;
+      throw new Error(`Unexpected internal operation: ${request.operation}`);
+    },
+  };
+
+  assert.deepEqual(await getMyPortalPaymentAvailability(requestContext, fixture.deps), {
+    enabled: true,
+  });
+  assert.equal(
+    (await getMyPortalReceiptPdf("payment-1", requestContext, fixture.deps)).fileName,
+    "receipt.pdf",
+  );
+  await assert.rejects(
+    () =>
+      createMyPortalRazorpayOrder(
+        { studentId: "student-not-linked", allocations: [], idempotencyKey: "attempt-1" },
+        requestContext,
+        fixture.deps,
+      ),
+    /not linked/i,
+  );
+  assert.equal(
+    calls.find((call) => call.operation === "GET_PORTAL_RECEIPT_PDF")?.payload
+      .allowedStudentIds instanceof Array,
+    true,
+  );
+  assert.deepEqual(
+    calls.find((call) => call.operation === "GET_PORTAL_RECEIPT_PDF")?.payload.allowedStudentIds,
+    ["student-1"],
+  );
+  assert.equal(
+    calls.some((call) => call.operation === "CREATE_PORTAL_RAZORPAY_ORDER"),
+    false,
   );
 });

@@ -17,6 +17,7 @@ test("student fee ledger returns only the requested student's fee totals and pay
         return {
           items: [
             {
+              id: "fee-order-1",
               orderNumber: "FEE/26-27/000001",
               structureName: "Grade 4 Annual Fee",
               scheduleName: "Annual Fee Schedule 2026–27",
@@ -44,6 +45,7 @@ test("student fee ledger returns only the requested student's fee totals and pay
         return {
           items: [
             {
+              id: "payment-1",
               receiptNumber: "RCP/26-27/000001",
               amountMinor: 50_000,
               method: "CASH",
@@ -68,6 +70,7 @@ test("student fee ledger returns only the requested student's fee totals and pay
     balance: 750,
     orders: [
       {
+        feeOrderId: "fee-order-1",
         orderNumber: "FEE/26-27/000001",
         title: "Grade 4 Annual Fee",
         academicYear: "2026–27",
@@ -79,6 +82,7 @@ test("student fee ledger returns only the requested student's fee totals and pay
     ],
     payments: [
       {
+        paymentId: "payment-1",
         receiptNumber: "RCP/26-27/000001",
         amount: 500,
         method: "CASH",

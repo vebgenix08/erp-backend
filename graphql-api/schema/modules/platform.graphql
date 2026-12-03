@@ -386,6 +386,8 @@ type Query {
   studentPortalAccess(id: ID!): StudentPortalAccess!
   myPortalContext: MyPortalContext!
   myPortalFeeLedger(studentId: ID!): PortalFeeLedger!
+  myPortalPaymentAvailability: PortalPaymentAvailability!
+  myPortalReceiptPdf(paymentId: ID!): PortalReceiptFile!
   enquiries(filter: EnquiryFilter): [Enquiry!]!
   enquiryPage(filter: EnquiryFilter): EnquiryPage!
   enquiry(id: ID!): Enquiry!
@@ -598,6 +600,11 @@ type Mutation {
   configureInstitutionAccess(input: ConfigureInstitutionAccessInput!): InstitutionAccessSettings!
   provisionPortalAccount(input: ProvisionPortalAccountInput!): ProvisionPortalAccountPayload!
   resetPortalPassword(id: ID!): ResetPortalPasswordPayload!
+  createMyPortalRazorpayOrder(input: CreateRazorpayOrderInput!): RazorpayCheckoutOrder!
+  verifyMyPortalRazorpayPayment(input: VerifyRazorpayPaymentInput!): FinancePayment!
+  recordMyPortalRazorpayCheckoutOutcome(
+    input: RecordRazorpayCheckoutOutcomeInput!
+  ): RazorpayPaymentAttempt!
   createEnquiry(input: CreateEnquiryInput!): Enquiry!
   updateEnquiry(id: ID!, input: UpdateEnquiryInput!): Enquiry!
   closeEnquiry(id: ID!): Enquiry!

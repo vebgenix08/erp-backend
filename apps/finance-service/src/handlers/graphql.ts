@@ -12,9 +12,11 @@ import {
 import {
   collectPayment,
   getReceipt,
+  getReceiptDocument,
   listPaymentPage,
   listPayments,
 } from "../modules/payments/payments.service";
+import { paymentRepository } from "../modules/payments/payments.repository";
 import {
   createFeeHead,
   createFeeMapping,
@@ -61,7 +63,9 @@ import {
   listRazorpayPaymentAttempts,
   listRazorpayPaymentAttemptPage,
   recordRazorpayCheckoutOutcome,
+  getStudentPortalRazorpayAvailability,
 } from "../modules/razorpay-gateway/razorpay-gateway.service";
+import { razorpayGatewayRepository } from "../modules/razorpay-gateway/razorpay-gateway.repository";
 
 interface Event {
   info: { fieldName: string };
@@ -135,6 +139,65 @@ function requiredText(args: Record<string, unknown>, name: string) {
   if (typeof value !== "string" || !value.trim())
     throw new ValidationError([{ field: name, message: `${name} is required` }]);
   return value.trim();
+}
+
+function portalInternalContext(
+  tenantId: string,
+  userId: string,
+  permission: string,
+): RequestContext {
+  const now = new Date();
+  return {
+    requestId: `portal_${crypto.randomUUID()}`,
+    path: "internal:student-parent-portal",
+    method: "POST",
+    headers: {},
+    query: {},
+    body: undefined,
+    params: {},
+    tenantContext: { tenantId, source: "request", resolvedAt: now },
+    authContext: {
+      source: "request",
+      authenticatedAt: now,
+      user: {
+        id: userId,
+        role: "PORTAL_USER",
+        permissions: normalizePermissions([permission]),
+        source: "request",
+      },
+    },
+  };
+}
+
+function internalText(payload: Record<string, unknown>, field: string) {
+  const value = payload[field];
+  if (typeof value !== "string" || !value.trim())
+    throw new ValidationError([{ field: `payload.${field}`, message: `${field} is required` }]);
+  return value.trim();
+}
+
+function internalStudentIds(payload: Record<string, unknown>) {
+  const value = payload.allowedStudentIds;
+  if (!Array.isArray(value) || value.some((id) => typeof id !== "string" || !id.trim()))
+    throw new ValidationError([
+      { field: "payload.allowedStudentIds", message: "linked student access is required" },
+    ]);
+  return value.map((id) => String(id).trim());
+}
+
+function internalInput(payload: Record<string, unknown>) {
+  const value = payload.input;
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new ValidationError([{ field: "payload.input", message: "input is required" }]);
+  return value as Record<string, unknown>;
+}
+
+function bytesToBase64(bytes: Uint8Array) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
 }
 
 export async function handleFinanceGraphql(event: Event) {
@@ -234,6 +297,93 @@ export async function handler(event: Event) {
           studentId.trim(),
           typeof academicYearId === "string" ? academicYearId : undefined,
           typeof academicYear === "string" ? academicYear : undefined,
+        ),
+      };
+    }
+    if (event.source === "erp.internal" && event.operation === "GET_PORTAL_RAZORPAY_AVAILABILITY") {
+      const tenantId = internalText(event.payload ?? {}, "tenantId");
+      return { result: await getStudentPortalRazorpayAvailability(tenantId) };
+    }
+    if (event.source === "erp.internal" && event.operation === "GET_PORTAL_RECEIPT_PDF") {
+      const payload = event.payload ?? {};
+      const tenantId = internalText(payload, "tenantId");
+      const paymentId = internalText(payload, "paymentId");
+      const actorId = internalText(payload, "actorId");
+      const allowedStudentIds = internalStudentIds(payload);
+      const payment = await (await paymentRepository()).getById(tenantId, paymentId);
+      if (!payment || !allowedStudentIds.includes(payment.studentId))
+        throw new NotFoundError("receipt was not found for a linked student");
+      const document = await getReceiptDocument(
+        paymentId,
+        portalInternalContext(tenantId, actorId, paymentPermissions.readReceipt),
+        undefined,
+        "STUDENT",
+        "FULL_PAGE",
+      );
+      return {
+        result: {
+          fileName: document.fileName,
+          contentType: document.contentType,
+          base64: bytesToBase64(document.bytes),
+        },
+      };
+    }
+    if (event.source === "erp.internal" && event.operation === "CREATE_PORTAL_RAZORPAY_ORDER") {
+      const payload = event.payload ?? {};
+      const tenantId = internalText(payload, "tenantId");
+      const actorId = internalText(payload, "actorId");
+      const allowedStudentIds = internalStudentIds(payload);
+      const input = internalInput(payload);
+      const studentId = typeof input.studentId === "string" ? input.studentId.trim() : "";
+      if (!studentId || !allowedStudentIds.includes(studentId))
+        throw new ForbiddenError("this student is not linked to the signed-in portal account");
+      return {
+        result: await createRazorpayOrder(
+          input,
+          portalInternalContext(tenantId, actorId, razorpayGatewayPermissions.pay),
+        ),
+      };
+    }
+    if (event.source === "erp.internal" && event.operation === "VERIFY_PORTAL_RAZORPAY_PAYMENT") {
+      const payload = event.payload ?? {};
+      const tenantId = internalText(payload, "tenantId");
+      const actorId = internalText(payload, "actorId");
+      const allowedStudentIds = internalStudentIds(payload);
+      const input = internalInput(payload);
+      const gatewayOrderId =
+        typeof input.gatewayOrderId === "string" ? input.gatewayOrderId.trim() : "";
+      const order = gatewayOrderId
+        ? await (await razorpayGatewayRepository()).getOrderByGatewayId(tenantId, gatewayOrderId)
+        : null;
+      if (!order || !allowedStudentIds.includes(order.studentId))
+        throw new NotFoundError("payment order was not found for a linked student");
+      return {
+        result: await verifyRazorpayPayment(
+          input,
+          portalInternalContext(tenantId, actorId, razorpayGatewayPermissions.pay),
+        ),
+      };
+    }
+    if (
+      event.source === "erp.internal" &&
+      event.operation === "RECORD_PORTAL_RAZORPAY_CHECKOUT_OUTCOME"
+    ) {
+      const payload = event.payload ?? {};
+      const tenantId = internalText(payload, "tenantId");
+      const actorId = internalText(payload, "actorId");
+      const allowedStudentIds = internalStudentIds(payload);
+      const input = internalInput(payload);
+      const gatewayOrderId =
+        typeof input.gatewayOrderId === "string" ? input.gatewayOrderId.trim() : "";
+      const order = gatewayOrderId
+        ? await (await razorpayGatewayRepository()).getOrderByGatewayId(tenantId, gatewayOrderId)
+        : null;
+      if (!order || !allowedStudentIds.includes(order.studentId))
+        throw new NotFoundError("payment order was not found for a linked student");
+      return {
+        result: await recordRazorpayCheckoutOutcome(
+          input,
+          portalInternalContext(tenantId, actorId, razorpayGatewayPermissions.pay),
         ),
       };
     }

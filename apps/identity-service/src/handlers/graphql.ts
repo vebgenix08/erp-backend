@@ -42,6 +42,11 @@ import {
   getInstitutionAccessSettings,
   getMyPortalContext,
   getMyPortalFeeLedger,
+  getMyPortalPaymentAvailability,
+  getMyPortalReceiptPdf,
+  createMyPortalRazorpayOrder,
+  verifyMyPortalRazorpayPayment,
+  recordMyPortalRazorpayCheckoutOutcome,
   getStudentPortalAccess,
   provisionPortalAccount,
   resetPortalPassword,
@@ -225,6 +230,21 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
     case "myPortalFeeLedger":
       if (!portalDeps) throw new Error("portal account service is not configured");
       return getMyPortalFeeLedger(requiredStringArgument(args, "studentId"), context, portalDeps);
+    case "myPortalPaymentAvailability":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return getMyPortalPaymentAvailability(context, portalDeps);
+    case "myPortalReceiptPdf":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return getMyPortalReceiptPdf(requiredStringArgument(args, "paymentId"), context, portalDeps);
+    case "createMyPortalRazorpayOrder":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return createMyPortalRazorpayOrder(input(args), context, portalDeps);
+    case "verifyMyPortalRazorpayPayment":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return verifyMyPortalRazorpayPayment(input(args), context, portalDeps);
+    case "recordMyPortalRazorpayCheckoutOutcome":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return recordMyPortalRazorpayCheckoutOutcome(input(args), context, portalDeps);
     case "createEmployee": {
       const payload = input(args);
       if (typeof payload.customFields === "string") {

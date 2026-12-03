@@ -208,6 +208,8 @@ export class AppSyncStack extends Stack {
       "studentPortalAccess",
       "myPortalContext",
       "myPortalFeeLedger",
+      "myPortalPaymentAvailability",
+      "myPortalReceiptPdf",
     ]) {
       identityDataSource.createResolver(`IdentityQuery${fieldName}`, {
         typeName: "Query",
@@ -229,6 +231,9 @@ export class AppSyncStack extends Stack {
       "configureInstitutionAccess",
       "provisionPortalAccount",
       "resetPortalPassword",
+      "createMyPortalRazorpayOrder",
+      "verifyMyPortalRazorpayPayment",
+      "recordMyPortalRazorpayCheckoutOutcome",
     ]) {
       identityDataSource.createResolver(`IdentityMutation${fieldName}`, {
         typeName: "Mutation",

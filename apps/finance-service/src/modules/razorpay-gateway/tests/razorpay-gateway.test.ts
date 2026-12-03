@@ -13,6 +13,7 @@ import { InMemoryRazorpayCredentialStore } from "../razorpay-credential-store";
 import { InMemoryRazorpayGatewayRepository } from "../razorpay-gateway.repository";
 import {
   createRazorpayOrder,
+  getStudentPortalRazorpayAvailability,
   listRazorpayPaymentAttemptPage,
   listRazorpayPaymentAttempts,
   processRazorpayWebhook,
@@ -150,6 +151,17 @@ async function fixture() {
     },
   };
 }
+
+test("student portal checkout is available only when enabled with saved credentials", async () => {
+  const setup = await fixture();
+  assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", setup.deps), {
+    enabled: true,
+  });
+  await saveRazorpayGatewayConfig({ enabled: false, mode: "TEST" }, context(), setup.deps);
+  assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", setup.deps), {
+    enabled: false,
+  });
+});
 
 function orderInput(feeOrderId: string) {
   return {
