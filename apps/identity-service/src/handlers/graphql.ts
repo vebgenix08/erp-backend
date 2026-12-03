@@ -124,10 +124,14 @@ function input(args: Record<string, unknown>): Record<string, unknown> {
     throw new ValidationError([{ field: "input", message: "input is required" }]);
   return args.input as Record<string, unknown>;
 }
+function requiredStringArgument(args: Record<string, unknown>, field: string): string {
+  const value = args[field];
+  if (typeof value !== "string" || !value.trim())
+    throw new ValidationError([{ field, message: `${field} is required` }]);
+  return value.trim();
+}
 function requiredId(args: Record<string, unknown>): string {
-  if (typeof args.id !== "string" || !args.id.trim())
-    throw new ValidationError([{ field: "id", message: "id is required" }]);
-  return args.id.trim();
+  return requiredStringArgument(args, "id");
 }
 
 export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promise<unknown> {
@@ -220,7 +224,7 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
       return getMyPortalContext(context, portalDeps);
     case "myPortalFeeLedger":
       if (!portalDeps) throw new Error("portal account service is not configured");
-      return getMyPortalFeeLedger(requiredId(args), context, portalDeps);
+      return getMyPortalFeeLedger(requiredStringArgument(args, "studentId"), context, portalDeps);
     case "createEmployee": {
       const payload = input(args);
       if (typeof payload.customFields === "string") {
