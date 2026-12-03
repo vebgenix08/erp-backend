@@ -450,6 +450,8 @@ type PortalStudentContext {
   className: String
   sectionName: String
   programName: String
+  academicUnitType: String
+  academicUnitName: String
   rollNumber: String
   campusName: String
   academicYear: String

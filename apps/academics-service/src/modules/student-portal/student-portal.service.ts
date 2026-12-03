@@ -441,6 +441,7 @@ export async function getStudentPortalContext(
     className: academicClass?.name ?? null,
     sectionName: section?.name ?? null,
     programName: program?.name ?? null,
+    academicUnitId: program?.academicUnitId ?? null,
     ...(enrollment.rollNumber ? { rollNumber: enrollment.rollNumber } : {}),
     attendance: {
       held: sessions.length,

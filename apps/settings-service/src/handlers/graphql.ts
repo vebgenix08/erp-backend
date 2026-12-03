@@ -51,6 +51,7 @@ import { getAdminDashboard } from "../modules/admin-dashboard/admin-dashboard.se
 import { createCampusSetup } from "../modules/campus-setup/campus-setup.service";
 import { academicYearRepository } from "../modules/academic-years/academic-years.repository";
 import { campusRepository } from "../modules/campuses/campuses.repository";
+import { campusAcademicUnitRepository } from "../modules/campus-academic-units/campus-academic-units.repository";
 import { institutionRepository } from "../modules/institution/institution.repository";
 import { hydrateConfiguredAuthorization } from "@school-erp/service-client";
 
@@ -331,10 +332,14 @@ export async function handler(event: SettingsGraphqlEvent): Promise<unknown> {
             { field: "context", message: "campusId and academicYearId are required" },
           ]);
         }
-        const [profiles, campus, year] = await Promise.all([
+        const [profiles, campus, year, academicUnits] = await Promise.all([
           institutionRepository.list(tenantId.trim()),
           campusRepository.getById(tenantId.trim(), campusId.trim()),
           academicYearRepository.getById(tenantId.trim(), academicYearId.trim()),
+          campusAcademicUnitRepository.list(tenantId.trim(), {
+            campusId: campusId.trim(),
+            status: "ACTIVE",
+          }),
         ]);
         if (!campus || !year) {
           throw new NotFoundError("institution context was not found");
@@ -344,6 +349,11 @@ export async function handler(event: SettingsGraphqlEvent): Promise<unknown> {
             profile: profiles[0] ?? null,
             campus: { id: campus.id, name: campus.name, code: campus.code },
             academicYear: { id: year.id, name: year.name, code: year.code },
+            academicUnits: academicUnits.map((academicUnit) => ({
+              id: academicUnit.id,
+              name: academicUnit.name,
+              type: academicUnit.type,
+            })),
           },
         };
       }

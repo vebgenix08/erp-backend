@@ -214,6 +214,7 @@ test("portal context returns linked children when the employee role is not assig
   fixture.deps.settingsFunctionName = "settings";
 
   const requestedStudentIds: string[] = [];
+  let institutionContextCalls = 0;
   const invoker: InternalServiceInvoker = {
     invoke: async <TPayload, TResult>(
       _name: string,
@@ -227,6 +228,7 @@ test("portal context returns linked children when the employee role is not assig
           fullName: `Student ${payload.studentId}`,
           campusId: "campus-1",
           academicYearId: "year-1",
+          academicUnitId: "unit-school",
           attendance: {
             held: 0,
             attended: 0,
@@ -238,7 +240,12 @@ test("portal context returns linked children when the employee role is not assig
         } as TResult;
       }
       if (request.operation === "GET_INSTITUTION_CONTEXT") {
-        return { campus: { name: "North Campus" }, academicYear: { name: "2026–27" } } as TResult;
+        institutionContextCalls += 1;
+        return {
+          campus: { name: "North Campus" },
+          academicYear: { name: "2026–27" },
+          academicUnits: [{ id: "unit-school", name: "School Education", type: "SCHOOL" }],
+        } as TResult;
       }
       throw new Error(`Unexpected internal operation: ${request.operation}`);
     },
@@ -262,6 +269,9 @@ test("portal context returns linked children when the employee role is not assig
     "student-2",
   ]);
   assert.ok(result.students.every((student) => student.campusName === "North Campus"));
+  assert.ok(result.students.every((student) => student.academicUnitType === "SCHOOL"));
+  assert.ok(result.students.every((student) => student.academicUnitName === "School Education"));
+  assert.equal(institutionContextCalls, 1);
   assert.ok(!requestedStudentIds.includes("student-not-linked"));
   assert.ok(first.account && second.account);
 });

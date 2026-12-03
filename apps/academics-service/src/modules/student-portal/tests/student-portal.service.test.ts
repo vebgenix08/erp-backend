@@ -67,7 +67,7 @@ function dependencies(options: { sectionId?: string } = {}) {
         getById: async () => ({ name: "Section B" }),
       } as unknown as SectionRepository,
       programs: {
-        getById: async () => ({ name: "Secondary School" }),
+        getById: async () => ({ name: "Secondary School", academicUnitId: "unit-school" }),
       } as unknown as ProgramRepository,
       store: {
         list: async (collection: string, tenantId: string, filter: Record<string, unknown>) => {
@@ -107,6 +107,7 @@ test("student portal context resolves friendly enrollment and submitted attendan
   assert.equal(result.className, "Grade 7");
   assert.equal(result.sectionName, "Section B");
   assert.equal(result.programName, "Secondary School");
+  assert.equal(result.academicUnitId, "unit-school");
   assert.equal(result.guardianName, "Meera Rao");
   assert.deepEqual(result.attendance, {
     held: 2,

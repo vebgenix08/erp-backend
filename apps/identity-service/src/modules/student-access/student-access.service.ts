@@ -219,6 +219,7 @@ export async function getMyPortalContext(context: RequestContext, deps: Deps) {
     fullName: string;
     campusId: string;
     academicYearId: string;
+    academicUnitId?: string | null;
   };
   const profiles = await Promise.all(
     [...new Set(account.studentIds)].map((studentId) =>
@@ -245,7 +246,11 @@ export async function getMyPortalContext(context: RequestContext, deps: Deps) {
           deps.settingsFunctionName!,
           {
             operation: "GET_INSTITUTION_CONTEXT",
-            payload: { tenantId, campusId, academicYearId },
+            payload: {
+              tenantId,
+              campusId,
+              academicYearId,
+            },
           },
         );
         return [key, settings] as const;
@@ -260,10 +265,16 @@ export async function getMyPortalContext(context: RequestContext, deps: Deps) {
       const institution = institutionContexts.get(key);
       const campus = institution?.campus as Record<string, unknown> | undefined;
       const academicYear = institution?.academicYear as Record<string, unknown> | undefined;
+      const academicUnits = Array.isArray(institution?.academicUnits)
+        ? (institution.academicUnits as Array<Record<string, unknown>>)
+        : [];
+      const academicUnit = academicUnits.find((unit) => unit.id === profile.academicUnitId);
       return {
         ...profile,
         campusName: typeof campus?.name === "string" ? campus.name : null,
         academicYear: typeof academicYear?.name === "string" ? academicYear.name : null,
+        academicUnitType: typeof academicUnit?.type === "string" ? academicUnit.type : null,
+        academicUnitName: typeof academicUnit?.name === "string" ? academicUnit.name : null,
       };
     })
     .sort((left, right) => String(left.fullName ?? "").localeCompare(String(right.fullName ?? "")));
