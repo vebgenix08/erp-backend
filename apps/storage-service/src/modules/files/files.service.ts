@@ -118,12 +118,21 @@ function isTenantBrandingImage(record: Pick<FileRecord, "metadata">): boolean {
   return record.metadata?.category === "institution_logo";
 }
 
+function isPortalProfilePhoto(record: Pick<FileRecord, "metadata">): boolean {
+  return record.metadata?.category === "portal_profile";
+}
+
 const managedImageContentTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const maximumManagedImageBytes = 5 * 1024 * 1024;
 
 function validateManagedImage(input: FileCreateUploadInput): void {
   const category = input.metadata?.category;
-  if (category !== "staff_profile" && category !== "institution_logo") return;
+  if (
+    category !== "staff_profile" &&
+    category !== "portal_profile" &&
+    category !== "institution_logo"
+  )
+    return;
   if (!managedImageContentTypes.has(input.contentType.toLowerCase())) {
     throw new BadRequestError("profile and institution images must be PNG, JPEG, or WebP");
   }
@@ -143,6 +152,13 @@ function isOwnedStaffProfilePhoto(
   return isStaffProfilePhoto(record) && record.createdBy === getActorId(context);
 }
 
+function isOwnedPortalProfilePhoto(
+  record: Pick<FileRecord, "metadata" | "createdBy">,
+  context: RequestContext | FileServiceContext,
+): boolean {
+  return isPortalProfilePhoto(record) && record.createdBy === getActorId(context);
+}
+
 function isSelfServiceProfilePhotoUpload(input: FileCreateUploadInput): boolean {
   return (
     input.scopeType === "TENANT" &&
@@ -151,6 +167,22 @@ function isSelfServiceProfilePhotoUpload(input: FileCreateUploadInput): boolean 
     typeof input.sizeBytes === "number" &&
     input.sizeBytes > 0 &&
     input.sizeBytes <= 5 * 1024 * 1024
+  );
+}
+
+function isSelfServicePortalProfilePhotoUpload(
+  input: FileCreateUploadInput,
+  context: RequestContext | FileServiceContext,
+): boolean {
+  const role = context.authContext?.user?.role?.trim().toUpperCase();
+  return (
+    (role === "STUDENT" || role === "PARENT") &&
+    input.scopeType === "TENANT" &&
+    input.metadata?.category === "portal_profile" &&
+    input.contentType.toLowerCase().startsWith("image/") &&
+    typeof input.sizeBytes === "number" &&
+    input.sizeBytes > 0 &&
+    input.sizeBytes <= maximumManagedImageBytes
   );
 }
 
@@ -196,7 +228,10 @@ export async function createFileUploadUrl(
   const payload = validateFileCreateUploadInput(input);
   validateManagedImage(payload);
   const canManageFiles = hasPermission(context, filePermissions.create);
-  if (!canManageFiles && !isSelfServiceProfilePhotoUpload(payload)) {
+  const selfServicePhoto =
+    isSelfServiceProfilePhotoUpload(payload) ||
+    isSelfServicePortalProfilePhotoUpload(payload, context);
+  if (!canManageFiles && !selfServicePhoto) {
     throw new BadRequestError("permission denied");
   }
   const repository = await resolveRepository(deps);
@@ -213,7 +248,7 @@ export async function createFileUploadUrl(
     metadata: payload.metadata
       ? {
           ...payload.metadata,
-          ...(isSelfServiceProfilePhotoUpload(payload) ? { ownerUserId: actorId } : {}),
+          ...(selfServicePhoto ? { ownerUserId: actorId } : {}),
         }
       : undefined,
     storageKey: storageKey(tenantId, payload),
@@ -248,7 +283,8 @@ export async function completeFileUpload(
   if (!existing) return null;
   if (
     !hasPermission(context, filePermissions.update) &&
-    !isOwnedStaffProfilePhoto(existing, context)
+    !isOwnedStaffProfilePhoto(existing, context) &&
+    !isOwnedPortalProfilePhoto(existing, context)
   ) {
     throw new BadRequestError("permission denied");
   }
@@ -300,7 +336,8 @@ export async function createFileDownloadUrl(
   if (
     !hasPermission(context, filePermissions.read) &&
     !isStaffProfilePhoto(existing) &&
-    !isTenantBrandingImage(existing)
+    !isTenantBrandingImage(existing) &&
+    !isOwnedPortalProfilePhoto(existing, context)
   ) {
     throw new BadRequestError("permission denied");
   }
@@ -329,7 +366,8 @@ export async function deleteFile(
   if (!existing) return false;
   if (
     !hasPermission(context, filePermissions.delete) &&
-    !isOwnedStaffProfilePhoto(existing, context)
+    !isOwnedStaffProfilePhoto(existing, context) &&
+    !isOwnedPortalProfilePhoto(existing, context)
   ) {
     throw new BadRequestError("permission denied");
   }

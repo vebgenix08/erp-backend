@@ -19,6 +19,7 @@ export interface PortalAccountRecord {
   loginId: string;
   email?: string;
   displayName: string;
+  profilePhotoFileId?: string;
   studentIds: string[];
   status: PortalAccountStatus;
   createdBy: string;

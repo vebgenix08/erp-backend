@@ -13,6 +13,7 @@ import {
   activatePortalAccountLogin,
   getStudentPortalAccess,
   getMyPortalContext,
+  setMyPortalProfilePhoto,
   getMyPortalFeeLedger,
   getMyPortalPaymentAvailability,
   getMyPortalReceiptPdf,
@@ -214,6 +215,12 @@ test("portal context returns linked children when the employee role is not assig
     `sub-${parent.account.loginId}`,
     fixture.repository,
   );
+  const parentRecord = await fixture.repository.getAccount("tenant-test", parent.account.id);
+  if (!parentRecord) throw new Error("parent portal account was not found");
+  await fixture.repository.updateAccount({
+    ...parentRecord,
+    profilePhotoFileId: "file_parent_photo",
+  });
   fixture.deps.settingsFunctionName = "settings";
 
   const requestedStudentIds: string[] = [];
@@ -266,6 +273,7 @@ test("portal context returns linked children when the employee role is not assig
   assert.equal(result.accountType, "PARENT");
   assert.equal(result.loginId, parent.account.loginId);
   assert.equal(result.email, "parent@example.com");
+  assert.equal(result.profilePhotoFileId, "file_parent_photo");
   assert.deepEqual(requestedStudentIds.sort(), ["student-1", "student-2"]);
   assert.deepEqual(result.students.map((student) => student.studentId).sort(), [
     "student-1",
@@ -301,6 +309,96 @@ test("portal context rejects a role that does not match the provisioned account 
   await assert.rejects(
     () => getMyPortalContext(requestContext, fixture.deps),
     /active student or parent/i,
+  );
+});
+
+test("portal members can attach only an owned uploaded profile photo to their account", async () => {
+  const fixture = setup();
+  await configureInstitutionAccess({ institutionCode: "TBL" }, context(), fixture.deps);
+  const issued = await provisionPortalAccount(
+    { studentId: "student-1", accountType: "STUDENT" },
+    context(),
+    fixture.deps,
+  );
+  await activatePortalAccountLogin(
+    "tenant-test",
+    `sub-${issued.account.loginId}`,
+    fixture.repository,
+  );
+  Object.assign(fixture.deps, { storageFunctionName: "storage-test" });
+  const operations: string[] = [];
+  fixture.deps.invoker = {
+    invoke: async <TPayload, TResult>(
+      _name: string,
+      request: { operation: string; payload: TPayload },
+    ) => {
+      operations.push(request.operation);
+      assert.deepEqual(request.payload, {
+        tenantId: "tenant-test",
+        fileId: "file_owned_photo",
+        userId: `sub-${issued.account.loginId}`,
+      });
+      return true as TResult;
+    },
+  };
+  const memberContext = context();
+  memberContext.authContext!.user = {
+    ...memberContext.authContext!.user!,
+    id: `sub-${issued.account.loginId}`,
+    role: "STUDENT",
+  };
+
+  const savedFileId = await setMyPortalProfilePhoto(
+    "file_owned_photo",
+    memberContext,
+    fixture.deps,
+  );
+  assert.equal(savedFileId, "file_owned_photo");
+  assert.equal(
+    (await fixture.repository.getAccount("tenant-test", issued.account.id))?.profilePhotoFileId,
+    "file_owned_photo",
+  );
+  assert.deepEqual(operations, ["VERIFY_PORTAL_PROFILE_PHOTO"]);
+
+  const removedFileId = await setMyPortalProfilePhoto(null, memberContext, fixture.deps);
+  assert.equal(removedFileId, null);
+  assert.equal(
+    (await fixture.repository.getAccount("tenant-test", issued.account.id))?.profilePhotoFileId,
+    undefined,
+  );
+});
+
+test("portal members cannot link another account's photo", async () => {
+  const fixture = setup();
+  await configureInstitutionAccess({ institutionCode: "TBL" }, context(), fixture.deps);
+  const issued = await provisionPortalAccount(
+    { studentId: "student-1", accountType: "PARENT" },
+    context(),
+    fixture.deps,
+  );
+  await activatePortalAccountLogin(
+    "tenant-test",
+    `sub-${issued.account.loginId}`,
+    fixture.repository,
+  );
+  Object.assign(fixture.deps, { storageFunctionName: "storage-test" });
+  fixture.deps.invoker = {
+    invoke: async <_TPayload, TResult>() => false as TResult,
+  };
+  const memberContext = context();
+  memberContext.authContext!.user = {
+    ...memberContext.authContext!.user!,
+    id: `sub-${issued.account.loginId}`,
+    role: "PARENT",
+  };
+
+  await assert.rejects(
+    () => setMyPortalProfilePhoto("file_someone_elses_photo", memberContext, fixture.deps),
+    /uploaded by this account/i,
+  );
+  assert.equal(
+    (await fixture.repository.getAccount("tenant-test", issued.account.id))?.profilePhotoFileId,
+    undefined,
   );
 });
 

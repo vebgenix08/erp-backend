@@ -74,6 +74,86 @@ test("staff can manage only their own profile photo without general file permiss
   );
 });
 
+test("student and parent accounts can manage only their own portal profile photos", async () => {
+  const repository = new InMemoryFileRepository();
+  const studentContext = createStorageContext();
+  studentContext.authContext!.user!.id = "student-user";
+  studentContext.authContext!.user!.role = "STUDENT";
+  studentContext.authContext!.user!.permissions = [];
+
+  const created = await createFileUploadUrlUseCase(
+    {
+      fileName: "portal-photo.png",
+      contentType: "image/png",
+      sizeBytes: 2048,
+      scopeType: "TENANT",
+      metadata: { category: "portal_profile" },
+    },
+    studentContext,
+    { repository },
+  );
+  assert.equal(created.file.metadata?.ownerUserId, "student-user");
+  await completeFileUploadUseCase(created.file.id, studentContext, { repository });
+  const ownDownload = await createFileDownloadUrlUseCase(created.file.id, {}, studentContext, {
+    repository,
+  });
+  assert.match(ownDownload?.downloadUrl ?? "", /storage\.local\/download/);
+
+  const otherParent = createStorageContext();
+  otherParent.authContext!.user!.id = "parent-user";
+  otherParent.authContext!.user!.role = "PARENT";
+  otherParent.authContext!.user!.permissions = [];
+  await assert.rejects(
+    createFileDownloadUrlUseCase(created.file.id, {}, otherParent, { repository }),
+    /permission denied/,
+  );
+  await assert.rejects(
+    deleteFileUseCase(created.file.id, otherParent, { repository }),
+    /permission denied/,
+  );
+
+  const parentPhoto = await createFileUploadUrlUseCase(
+    {
+      fileName: "parent-photo.webp",
+      contentType: "image/webp",
+      sizeBytes: 4096,
+      scopeType: "TENANT",
+      metadata: { category: "portal_profile" },
+    },
+    otherParent,
+    { repository },
+  );
+  assert.equal(parentPhoto.file.metadata?.ownerUserId, "parent-user");
+  await completeFileUploadUseCase(parentPhoto.file.id, otherParent, { repository });
+  const parentDownload = await createFileDownloadUrlUseCase(parentPhoto.file.id, {}, otherParent, {
+    repository,
+  });
+  assert.match(parentDownload?.downloadUrl ?? "", /storage\.local\/download/);
+  await assert.rejects(
+    createFileDownloadUrlUseCase(parentPhoto.file.id, {}, studentContext, { repository }),
+    /permission denied/,
+  );
+  assert.equal(await deleteFileUseCase(parentPhoto.file.id, otherParent, { repository }), true);
+
+  const staffContext = createStorageContext();
+  staffContext.authContext!.user!.role = "TEACHER";
+  staffContext.authContext!.user!.permissions = [];
+  await assert.rejects(
+    createFileUploadUrlUseCase(
+      {
+        fileName: "portal-photo.png",
+        contentType: "image/png",
+        sizeBytes: 2048,
+        scopeType: "TENANT",
+        metadata: { category: "portal_profile" },
+      },
+      staffContext,
+      { repository },
+    ),
+    /permission denied/,
+  );
+});
+
 test("profile photo self service rejects oversized images", async () => {
   const repository = new InMemoryFileRepository();
   const staffContext = createStorageContext();
@@ -99,7 +179,7 @@ test("managed profile and institution images reject unsafe content types", async
   const repository = new InMemoryFileRepository();
   const context = createStorageContext();
 
-  for (const category of ["staff_profile", "institution_logo"]) {
+  for (const category of ["staff_profile", "portal_profile", "institution_logo"]) {
     await assert.rejects(
       createFileUploadUrlUseCase(
         {

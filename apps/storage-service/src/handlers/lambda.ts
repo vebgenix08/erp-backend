@@ -64,6 +64,27 @@ export async function handler(event: HttpApiEvent) {
         },
       };
     }
+    if (event.source === "erp.internal" && event.operation === "VERIFY_PORTAL_PROFILE_PHOTO") {
+      const tenantId = event.payload?.tenantId;
+      const fileId = event.payload?.fileId;
+      const userId = event.payload?.userId;
+      if (
+        typeof tenantId !== "string" ||
+        typeof fileId !== "string" ||
+        typeof userId !== "string"
+      ) {
+        return { error: "tenantId, fileId and userId are required" };
+      }
+      const file = await (await fileRepository()).getById(tenantId.trim(), fileId.trim());
+      return {
+        result: Boolean(
+          file?.status === "AVAILABLE" &&
+            file.metadata?.category === "portal_profile" &&
+            file.metadata.ownerUserId === userId.trim() &&
+            file.createdBy === userId.trim(),
+        ),
+      };
+    }
     const identity = claims(event);
     const tenantId = identity["custom:tenantId"]?.trim();
     const userId = identity.sub?.trim();

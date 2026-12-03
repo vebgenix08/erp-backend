@@ -439,6 +439,7 @@ type MyPortalContext {
   displayName: String!
   loginId: String!
   email: AWSEmail
+  profilePhotoFileId: ID
   students: [PortalStudentContext!]!
 }
 type PortalFeeOrder {

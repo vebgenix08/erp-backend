@@ -30,6 +30,7 @@ interface Deps {
   academicsFunctionName: string;
   financeFunctionName?: string;
   settingsFunctionName?: string;
+  storageFunctionName?: string;
 }
 
 function tenant(context: RequestContext) {
@@ -284,8 +285,46 @@ export async function getMyPortalContext(context: RequestContext, deps: Deps) {
     displayName: account.displayName,
     loginId: account.loginId,
     ...(account.email ? { email: account.email } : {}),
+    ...(account.profilePhotoFileId ? { profilePhotoFileId: account.profilePhotoFileId } : {}),
     students,
   };
+}
+
+export async function setMyPortalProfilePhoto(
+  fileIdValue: string | null,
+  context: RequestContext,
+  deps: Deps,
+): Promise<string | null> {
+  const { tenantId, account } = await activePortalAccount(context, deps);
+  const fileId = fileIdValue?.trim() || undefined;
+  if (fileId) {
+    if (!deps.storageFunctionName)
+      throw new ConflictError("profile photo storage validation is not configured");
+    const owned = await (deps.invoker ?? internalServiceInvoker()).invoke<
+      { tenantId: string; fileId: string; userId: string },
+      boolean
+    >(deps.storageFunctionName, {
+      operation: "VERIFY_PORTAL_PROFILE_PHOTO",
+      payload: { tenantId, fileId, userId: actor(context) },
+    });
+    if (!owned) throw new ForbiddenError("profile photo must be uploaded by this account");
+  }
+
+  const repository = await (deps.repository ?? studentAccessRepository());
+  const nextAccount: PortalAccountRecord = {
+    ...account,
+    updatedAt: new Date(),
+  };
+  if (fileId) nextAccount.profilePhotoFileId = fileId;
+  else delete nextAccount.profilePhotoFileId;
+  const updated = await repository.updateAccount(nextAccount);
+  await audit(
+    context,
+    deps,
+    fileId ? "PORTAL_PROFILE_PHOTO_UPDATED" : "PORTAL_PROFILE_PHOTO_REMOVED",
+    account.id,
+  );
+  return updated.profilePhotoFileId ?? null;
 }
 
 export async function getMyPortalFeeLedger(

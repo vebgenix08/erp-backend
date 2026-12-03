@@ -41,6 +41,7 @@ import {
   configureInstitutionAccess,
   getInstitutionAccessSettings,
   getMyPortalContext,
+  setMyPortalProfilePhoto,
   getMyPortalFeeLedger,
   getMyPortalPaymentAvailability,
   getMyPortalReceiptPdf,
@@ -177,6 +178,9 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
   const financeFunctionName =
     runtime.FINANCE_FUNCTION_NAME?.trim() ||
     (runtime.STAGE?.trim() ? `finance-service-graphql-${runtime.STAGE.trim()}` : undefined);
+  const storageFunctionName =
+    runtime.STORAGE_FUNCTION_NAME?.trim() ||
+    (runtime.STAGE?.trim() ? `storage-service-files-${runtime.STAGE.trim()}` : undefined);
   const employeeDeps = userPoolId
     ? { identityGateway: new CognitoStaffIdentityGateway(userPoolId, runtime.AWS_REGION) }
     : {};
@@ -187,6 +191,7 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
           academicsFunctionName,
           ...(financeFunctionName ? { financeFunctionName } : {}),
           ...(settingsFunctionName ? { settingsFunctionName } : {}),
+          ...(storageFunctionName ? { storageFunctionName } : {}),
         }
       : null;
   switch (event.info.fieldName) {
@@ -227,6 +232,20 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
     case "myPortalContext":
       if (!portalDeps) throw new Error("portal account service is not configured");
       return getMyPortalContext(context, portalDeps);
+    case "setMyPortalProfilePhoto": {
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      const fileId = args.fileId;
+      if (fileId !== null && fileId !== undefined && typeof fileId !== "string") {
+        throw new ValidationError([
+          { field: "fileId", message: "fileId must be a string or null" },
+        ]);
+      }
+      return setMyPortalProfilePhoto(
+        typeof fileId === "string" ? fileId : null,
+        context,
+        portalDeps,
+      );
+    }
     case "myPortalFeeLedger":
       if (!portalDeps) throw new Error("portal account service is not configured");
       return getMyPortalFeeLedger(requiredStringArgument(args, "studentId"), context, portalDeps);

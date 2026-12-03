@@ -467,6 +467,7 @@ type MyPortalContext {
   displayName: String!
   loginId: String!
   email: AWSEmail
+  profilePhotoFileId: ID
   students: [PortalStudentContext!]!
 }
 type PortalFeeOrder {
@@ -6953,6 +6954,7 @@ type Mutation {
   configureInstitutionAccess(input: ConfigureInstitutionAccessInput!): InstitutionAccessSettings!
   provisionPortalAccount(input: ProvisionPortalAccountInput!): ProvisionPortalAccountPayload!
   resetPortalPassword(id: ID!): ResetPortalPasswordPayload!
+  setMyPortalProfilePhoto(fileId: ID): ID
   createMyPortalRazorpayOrder(input: CreateRazorpayOrderInput!): RazorpayCheckoutOrder!
   verifyMyPortalRazorpayPayment(input: VerifyRazorpayPaymentInput!): FinancePayment!
   recordMyPortalRazorpayCheckoutOutcome(

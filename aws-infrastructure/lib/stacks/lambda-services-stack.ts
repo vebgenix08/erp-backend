@@ -1224,6 +1224,11 @@ export class LambdaServicesStack extends Stack {
       "FINANCE_FUNCTION_NAME",
       functionName("finance-service-graphql"),
     );
+    addInternalTarget(
+      this.identityGraphqlFunction,
+      "STORAGE_FUNCTION_NAME",
+      functionName("storage-service-files"),
+    );
 
     for (const caller of [
       this.settingsGraphqlFunction,
