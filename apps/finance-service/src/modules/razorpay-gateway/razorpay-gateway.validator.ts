@@ -38,6 +38,19 @@ export function validateRazorpayConfig(input: unknown): SaveRazorpayGatewayConfi
   if (provided.length > 0 && provided.length !== credentialFields.length)
     throw new BadRequestError("key ID, key secret and webhook secret must be saved together");
   const result: SaveRazorpayGatewayConfigInput = { enabled: value.enabled, mode };
+  if (value.minimumAnnualInstallmentMinor !== undefined) {
+    const minimum = value.minimumAnnualInstallmentMinor;
+    if (
+      typeof minimum !== "number" ||
+      !Number.isSafeInteger(minimum) ||
+      minimum < 0 ||
+      minimum > 2_147_483_647
+    )
+      throw new BadRequestError(
+        "minimumAnnualInstallmentMinor must be a non-negative amount in paise",
+      );
+    result.minimumAnnualInstallmentMinor = minimum;
+  }
   if (provided.length === credentialFields.length) {
     result.keyId = text(value.keyId, "keyId");
     result.keySecret = text(value.keySecret, "keySecret");

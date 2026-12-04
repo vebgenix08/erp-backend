@@ -78,6 +78,8 @@ test("student fee ledger returns only the requested student's fee totals and pay
         paidAmount: 500,
         balance: 750,
         status: "PARTIALLY_PAID",
+        sourceType: "ANNUAL",
+        collectionPolicy: "PARTIAL_ALLOWED",
       },
     ],
     payments: [

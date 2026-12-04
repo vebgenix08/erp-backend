@@ -42,6 +42,8 @@ export async function getStudentPortalFeeLedger(
     paidAmount: order.paidMinor / 100,
     balance: order.balanceMinor / 100,
     status: order.status,
+    sourceType: order.sourceType ?? "ANNUAL",
+    collectionPolicy: order.collectionPolicy ?? "PARTIAL_ALLOWED",
   }));
   return {
     studentName: orders.items[0]?.studentName ?? payments.items[0]?.studentName ?? "Student",

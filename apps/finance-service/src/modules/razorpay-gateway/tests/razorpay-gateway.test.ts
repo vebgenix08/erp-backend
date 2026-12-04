@@ -128,6 +128,7 @@ async function fixture() {
     repository,
     credentials,
     payments,
+    feeOrders,
     client: () => client,
   };
   await saveRazorpayGatewayConfig(
@@ -145,6 +146,7 @@ async function fixture() {
     deps,
     repository,
     payments,
+    feeOrders,
     feeOrder,
     getCreateCalls: () => createCalls,
     setOrderPayments: (value: typeof orderPayments) => {
@@ -157,10 +159,12 @@ test("student portal checkout is available only when enabled with saved credenti
   const setup = await fixture();
   assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", setup.deps), {
     enabled: true,
+    minimumAnnualInstallmentMinor: 0,
   });
   await saveRazorpayGatewayConfig({ enabled: false, mode: "TEST" }, context(), setup.deps);
   assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", setup.deps), {
     enabled: false,
+    minimumAnnualInstallmentMinor: 0,
   });
 });
 
@@ -190,6 +194,87 @@ test("creates one gateway order for a repeated client request", async () => {
   assert.equal(second.id, first.id);
   assert.equal(first.amountMinor, 50_000);
   assert.equal(state.getCreateCalls(), 1);
+});
+
+test("allows annual-fee installments only at or above the configured minimum", async () => {
+  const state = await fixture();
+  await saveRazorpayGatewayConfig(
+    { enabled: true, mode: "TEST", minimumAnnualInstallmentMinor: 10_000 },
+    context(),
+    state.deps,
+  );
+
+  const partial = await createRazorpayOrder(
+    {
+      ...orderInput(state.feeOrder.id),
+      allocations: [{ feeOrderId: state.feeOrder.id, amountMinor: 15_000 }],
+      idempotencyKey: "annual-installment-valid",
+    },
+    context(),
+    state.deps,
+  );
+  assert.equal(partial.amountMinor, 15_000);
+  assert.equal(
+    (await getStudentPortalRazorpayAvailability("tenant_one", state.deps))
+      .minimumAnnualInstallmentMinor,
+    10_000,
+  );
+
+  await assert.rejects(
+    () =>
+      createRazorpayOrder(
+        {
+          ...orderInput(state.feeOrder.id),
+          allocations: [{ feeOrderId: state.feeOrder.id, amountMinor: 5_000 }],
+          idempotencyKey: "annual-installment-below-minimum",
+        },
+        context(),
+        state.deps,
+      ),
+    /below the minimum amount set by the institution/,
+  );
+});
+
+test("does not allow partial online payment on a general or exam charge", async () => {
+  const state = await fixture();
+  const generalOrder = { ...state.feeOrder, sourceType: "GENERAL" as const };
+  await state.feeOrders.replace("tenant_one", generalOrder);
+  await saveRazorpayGatewayConfig(
+    { enabled: true, mode: "TEST", minimumAnnualInstallmentMinor: 10_000 },
+    context(),
+    state.deps,
+  );
+
+  await assert.rejects(
+    () =>
+      createRazorpayOrder(
+        {
+          ...orderInput(generalOrder.id),
+          allocations: [{ feeOrderId: generalOrder.id, amountMinor: 15_000 }],
+          idempotencyKey: "general-charge-partial",
+        },
+        context(),
+        state.deps,
+      ),
+    /only annual fee orders with an administrator-set installment minimum/,
+  );
+});
+
+test("requires full annual balance until an administrator configures the minimum", async () => {
+  const state = await fixture();
+  await assert.rejects(
+    () =>
+      createRazorpayOrder(
+        {
+          ...orderInput(state.feeOrder.id),
+          allocations: [{ feeOrderId: state.feeOrder.id, amountMinor: 15_000 }],
+          idempotencyKey: "annual-installment-no-minimum",
+        },
+        context(),
+        state.deps,
+      ),
+    /only annual fee orders with an administrator-set installment minimum/,
+  );
 });
 
 test("does not return a cached checkout order after the tenant disables online payments", async () => {
@@ -233,6 +318,7 @@ test("keeps checkout disabled when Razorpay connection verification fails", asyn
   assert.equal((await state.repository.getConfig("tenant_one"))?.enabled, false);
   assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", state.deps), {
     enabled: false,
+    minimumAnnualInstallmentMinor: 0,
   });
 });
 
@@ -244,6 +330,7 @@ test("hides legacy enabled checkout until its current credentials are reverified
 
   assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", state.deps), {
     enabled: false,
+    minimumAnnualInstallmentMinor: 0,
   });
   await assert.rejects(
     () =>
@@ -258,10 +345,12 @@ test("hides legacy enabled checkout until its current credentials are reverified
   await testRazorpayGatewayConnection(context(), state.deps);
   assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", state.deps), {
     enabled: false,
+    minimumAnnualInstallmentMinor: 0,
   });
   await saveRazorpayGatewayConfig({ enabled: true, mode: "TEST" }, context(), state.deps);
   assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", state.deps), {
     enabled: true,
+    minimumAnnualInstallmentMinor: 0,
   });
 });
 
@@ -275,6 +364,7 @@ test("does not expose checkout when stored credentials do not match the configur
 
   assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", state.deps), {
     enabled: false,
+    minimumAnnualInstallmentMinor: 0,
   });
   await assert.rejects(
     () =>

@@ -372,10 +372,10 @@ export async function getMyPortalFeeLedger(
 
 export async function getMyPortalPaymentAvailability(context: RequestContext, deps: Deps) {
   const { tenantId } = await activePortalAccount(context, deps);
-  if (!deps.financeFunctionName) return { enabled: false };
+  if (!deps.financeFunctionName) return { enabled: false, minimumAnnualInstallmentMinor: 0 };
   return (deps.invoker ?? internalServiceInvoker()).invoke<
     Record<string, unknown>,
-    { enabled: boolean }
+    { enabled: boolean; minimumAnnualInstallmentMinor: number }
   >(deps.financeFunctionName, {
     operation: "GET_PORTAL_RAZORPAY_AVAILABILITY",
     payload: { tenantId },

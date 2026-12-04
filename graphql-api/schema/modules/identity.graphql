@@ -451,6 +451,8 @@ type PortalFeeOrder {
   paidAmount: Float!
   balance: Float!
   status: String!
+  sourceType: String!
+  collectionPolicy: String!
 }
 type PortalFeePayment {
   paymentId: ID!
@@ -471,6 +473,7 @@ type PortalFeeLedger {
 }
 type PortalPaymentAvailability {
   enabled: Boolean!
+  minimumAnnualInstallmentMinor: Int!
 }
 type PortalReceiptFile {
   fileName: String!

@@ -479,6 +479,8 @@ type PortalFeeOrder {
   paidAmount: Float!
   balance: Float!
   status: String!
+  sourceType: String!
+  collectionPolicy: String!
 }
 type PortalFeePayment {
   paymentId: ID!
@@ -499,6 +501,7 @@ type PortalFeeLedger {
 }
 type PortalPaymentAvailability {
   enabled: Boolean!
+  minimumAnnualInstallmentMinor: Int!
 }
 type PortalReceiptFile {
   fileName: String!
@@ -6191,6 +6194,7 @@ enum RazorpayMode {
 type RazorpayGatewayConfig {
   enabled: Boolean!
   mode: RazorpayMode!
+  minimumAnnualInstallmentMinor: Int!
   keyIdLast4: String
   credentialsConfigured: Boolean!
   connectionVerified: Boolean!
@@ -6201,6 +6205,7 @@ type RazorpayGatewayConfig {
 input SaveRazorpayGatewayConfigInput {
   enabled: Boolean!
   mode: RazorpayMode!
+  minimumAnnualInstallmentMinor: Int
   keyId: String
   keySecret: String
   webhookSecret: String

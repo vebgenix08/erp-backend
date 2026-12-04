@@ -7,6 +7,8 @@ export interface RazorpayGatewayConfigRecord {
   tenantId: string;
   enabled: boolean;
   mode: RazorpayMode;
+  /** Zero keeps portal checkout at the full annual-fee balance. */
+  minimumAnnualInstallmentMinor?: number;
   keyIdLast4?: string;
   credentialsConfigured: boolean;
   connectionVerifiedAt?: Date | null;
@@ -19,6 +21,7 @@ export interface RazorpayGatewayConfigRecord {
 export interface RazorpayGatewayConfigView {
   enabled: boolean;
   mode: RazorpayMode;
+  minimumAnnualInstallmentMinor: number;
   keyIdLast4?: string;
   credentialsConfigured: boolean;
   connectionVerified: boolean;
@@ -30,6 +33,7 @@ export interface RazorpayGatewayConfigView {
 export interface SaveRazorpayGatewayConfigInput {
   enabled: boolean;
   mode: RazorpayMode;
+  minimumAnnualInstallmentMinor?: number;
   keyId?: string;
   keySecret?: string;
   webhookSecret?: string;

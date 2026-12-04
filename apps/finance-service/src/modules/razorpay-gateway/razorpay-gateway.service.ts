@@ -1,6 +1,7 @@
 import type { RequestContext } from "@school-erp/api";
 import type { Permission } from "@school-erp/auth";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@school-erp/errors";
+import { feeOrderRepository, type FeeOrderRepository } from "../fee-orders/fee-orders.repository";
 import { paymentRepository, type PaymentRepository } from "../payments/payments.repository";
 import { toPaymentView } from "../payments/payments.mapper";
 import {
@@ -36,6 +37,7 @@ export interface RazorpayGatewayDependencies {
   repository?: RazorpayGatewayRepository | Promise<RazorpayGatewayRepository>;
   credentials?: RazorpayCredentialStore;
   payments?: PaymentRepository | Promise<PaymentRepository>;
+  feeOrders?: FeeOrderRepository | Promise<FeeOrderRepository>;
   client?: (credentials: {
     keyId: string;
     keySecret: string;
@@ -81,6 +83,7 @@ function configView(record: RazorpayGatewayConfigRecord | null): RazorpayGateway
     return {
       enabled: false,
       mode: "TEST",
+      minimumAnnualInstallmentMinor: 0,
       credentialsConfigured: false,
       connectionVerified: false,
       webhookPath: "",
@@ -88,6 +91,7 @@ function configView(record: RazorpayGatewayConfigRecord | null): RazorpayGateway
   return {
     enabled: Boolean(record.enabled && record.connectionVerifiedAt),
     mode: record.mode,
+    minimumAnnualInstallmentMinor: record.minimumAnnualInstallmentMinor ?? 0,
     credentialsConfigured: record.credentialsConfigured,
     connectionVerified: Boolean(record.connectionVerifiedAt),
     webhookPath: `/v1/payments/razorpay/webhook/${record.webhookKey}`,
@@ -106,10 +110,12 @@ export async function getStudentPortalRazorpayAvailability(
   if (!tenant) throw new BadRequestError("tenantId is required");
   const config = await (await repository(deps)).getConfig(tenant);
   if (!config?.enabled || !config.connectionVerifiedAt || !isModeAllowed(config.mode))
-    return { enabled: false };
+    return { enabled: false, minimumAnnualInstallmentMinor: 0 };
   const credentials = await credentialStore(deps).get(tenant);
+  const enabled = Boolean(credentials && credentialsMatchMode(config.mode, credentials.keyId));
   return {
-    enabled: Boolean(credentials && credentialsMatchMode(config.mode, credentials.keyId)),
+    enabled,
+    minimumAnnualInstallmentMinor: enabled ? (config.minimumAnnualInstallmentMinor ?? 0) : 0,
   };
 }
 
@@ -269,6 +275,8 @@ export async function saveRazorpayGatewayConfig(
     tenantId: tenant,
     enabled: validated.enabled,
     mode: validated.mode,
+    minimumAnnualInstallmentMinor:
+      validated.minimumAnnualInstallmentMinor ?? current?.minimumAnnualInstallmentMinor ?? 0,
     credentialsConfigured: configured,
     connectionVerifiedAt: supplied ? null : (current?.connectionVerifiedAt ?? null),
     webhookKey: current?.webhookKey ?? crypto.randomUUID().replaceAll("-", ""),
@@ -310,6 +318,7 @@ export async function saveRazorpayGatewayConfig(
     enabled: saved.enabled,
     mode: saved.mode,
     credentialsChanged: supplied,
+    minimumAnnualInstallmentMinor: saved.minimumAnnualInstallmentMinor ?? 0,
   });
   return configView(saved);
 }
@@ -380,6 +389,29 @@ export async function createRazorpayOrder(
       actorId: actor,
     });
     return orderView(existing);
+  }
+  const feeOrders = await (deps?.feeOrders ?? feeOrderRepository());
+  for (const allocation of validated.allocations) {
+    const feeOrder = await feeOrders.getById(tenant, allocation.feeOrderId);
+    if (!feeOrder) continue; // The payment preview returns the canonical missing-order error.
+    const balanceMinor = feeOrder.balanceMinor;
+    const isFullBalance = allocation.amountMinor === balanceMinor;
+    const annualPartialAllowed =
+      feeOrder.sourceType === "ANNUAL" &&
+      feeOrder.collectionPolicy === "PARTIAL_ALLOWED" &&
+      (config.minimumAnnualInstallmentMinor ?? 0) > 0;
+    if (!isFullBalance && !annualPartialAllowed)
+      throw new ConflictError(
+        "only annual fee orders with an administrator-set installment minimum allow partial online payments",
+      );
+    if (
+      annualPartialAllowed &&
+      !isFullBalance &&
+      allocation.amountMinor < (config.minimumAnnualInstallmentMinor ?? 0)
+    )
+      throw new ConflictError(
+        "annual fee installment is below the minimum amount set by the institution",
+      );
   }
   const preview = await (await payments(deps)).preview(tenant, validated);
   const internalId = `razorpay_order_${crypto.randomUUID()}`;
