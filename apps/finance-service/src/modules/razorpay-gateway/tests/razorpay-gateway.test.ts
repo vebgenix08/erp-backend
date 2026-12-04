@@ -20,6 +20,7 @@ import {
   recordRazorpayCheckoutOutcome,
   reconcileRazorpayOrders,
   saveRazorpayGatewayConfig,
+  testRazorpayGatewayConnection,
   verifyRazorpayPayment,
   type RazorpayGatewayDependencies,
 } from "../razorpay-gateway.service";
@@ -191,6 +192,127 @@ test("creates one gateway order for a repeated client request", async () => {
   assert.equal(state.getCreateCalls(), 1);
 });
 
+test("does not return a cached checkout order after the tenant disables online payments", async () => {
+  const state = await fixture();
+  const input = orderInput(state.feeOrder.id);
+  await createRazorpayOrder(input, context(), state.deps);
+  await saveRazorpayGatewayConfig({ enabled: false, mode: "TEST" }, context(), state.deps);
+
+  await assert.rejects(
+    () => createRazorpayOrder(input, context(), state.deps),
+    /online payments are disabled/,
+  );
+  assert.equal(state.getCreateCalls(), 1);
+});
+
+test("keeps checkout disabled when Razorpay connection verification fails", async () => {
+  const state = await fixture();
+  await saveRazorpayGatewayConfig({ enabled: false, mode: "TEST" }, context(), state.deps);
+  const failingDeps: RazorpayGatewayDependencies = {
+    ...state.deps,
+    client: () => ({
+      async createOrder() {
+        throw new Error("should not create an order");
+      },
+      async fetchPayment() {
+        throw new Error("not used");
+      },
+      async fetchOrderPayments() {
+        return [];
+      },
+      async testConnection() {
+        throw new Error("credential rejected");
+      },
+    }),
+  };
+
+  await assert.rejects(
+    () => saveRazorpayGatewayConfig({ enabled: true, mode: "TEST" }, context(), failingDeps),
+    /connection could not be verified/,
+  );
+  assert.equal((await state.repository.getConfig("tenant_one"))?.enabled, false);
+  assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", state.deps), {
+    enabled: false,
+  });
+});
+
+test("hides legacy enabled checkout until its current credentials are reverified", async () => {
+  const state = await fixture();
+  const config = await state.repository.getConfig("tenant_one");
+  assert.ok(config);
+  await state.repository.saveConfig({ ...config, connectionVerifiedAt: null });
+
+  assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", state.deps), {
+    enabled: false,
+  });
+  await assert.rejects(
+    () =>
+      createRazorpayOrder(
+        { ...orderInput(state.feeOrder.id), idempotencyKey: "legacy_order" },
+        context(),
+        state.deps,
+      ),
+    /verify Razorpay connection/,
+  );
+
+  await testRazorpayGatewayConnection(context(), state.deps);
+  assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", state.deps), {
+    enabled: false,
+  });
+  await saveRazorpayGatewayConfig({ enabled: true, mode: "TEST" }, context(), state.deps);
+  assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", state.deps), {
+    enabled: true,
+  });
+});
+
+test("does not expose checkout when stored credentials do not match the configured mode", async () => {
+  const state = await fixture();
+  await state.deps.credentials?.save("tenant_one", {
+    keyId: "rzp_live_mismatched_key",
+    keySecret,
+    webhookSecret,
+  });
+
+  assert.deepEqual(await getStudentPortalRazorpayAvailability("tenant_one", state.deps), {
+    enabled: false,
+  });
+  await assert.rejects(
+    () =>
+      createRazorpayOrder(
+        { ...orderInput(state.feeOrder.id), idempotencyKey: "wrong_mode" },
+        context(),
+        state.deps,
+      ),
+    /key ID does not match the selected mode/,
+  );
+});
+
+test("rejects live mode outside the production stage", async () => {
+  const state = await fixture();
+  const previousStage = process.env.STAGE;
+  process.env.STAGE = "dev";
+  try {
+    await assert.rejects(
+      () =>
+        saveRazorpayGatewayConfig(
+          {
+            enabled: false,
+            mode: "LIVE",
+            keyId: "rzp_live_testkeyid",
+            keySecret: "live_key_secret_123",
+            webhookSecret: "live_webhook_secret_123",
+          },
+          context(),
+          state.deps,
+        ),
+      /Live Razorpay mode is available only in production/,
+    );
+  } finally {
+    if (previousStage === undefined) delete process.env.STAGE;
+    else process.env.STAGE = previousStage;
+  }
+});
+
 test("rejects a forged checkout response and records only a captured payment", async () => {
   const state = await fixture();
   const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
@@ -270,6 +392,41 @@ test("deduplicates a valid payment.captured webhook", async () => {
       (item) => item.status === "CAPTURED",
     ).length,
     1,
+  );
+});
+
+test("rejects an invalid webhook signature before recording a payment", async () => {
+  const state = await fixture();
+  const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
+  const config = await state.repository.getConfig("tenant_one");
+  assert.ok(config);
+  const body = JSON.stringify({
+    event: "payment.captured",
+    payload: {
+      payment: {
+        entity: {
+          id: "payment_forged_webhook",
+          order_id: order.gatewayOrderId,
+          amount: 50_000,
+          currency: "INR",
+          status: "captured",
+          captured: true,
+        },
+      },
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      processRazorpayWebhook(config.webhookKey, "event_forged_1", "0".repeat(64), body, state.deps),
+    /webhook signature is invalid/,
+  );
+  assert.equal((await state.payments.list("tenant_one")).length, 0);
+  assert.equal(
+    (await state.repository.listAttempts("tenant_one", 50)).some(
+      (attempt) => attempt.status === "CAPTURED",
+    ),
+    false,
   );
 });
 

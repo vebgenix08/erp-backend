@@ -68,18 +68,28 @@ const api = (
   deps?: RazorpayGatewayDependencies,
 ) => (deps?.client ? deps.client(credentials) : new RazorpayHttpClient(credentials));
 
+function isModeAllowed(mode: RazorpayGatewayConfigRecord["mode"]) {
+  return mode !== "LIVE" || process.env.STAGE?.trim().toLowerCase() === "prod";
+}
+
+function credentialsMatchMode(mode: RazorpayGatewayConfigRecord["mode"], keyId: string) {
+  return keyId.startsWith(mode === "TEST" ? "rzp_test_" : "rzp_live_");
+}
+
 function configView(record: RazorpayGatewayConfigRecord | null): RazorpayGatewayConfigView {
   if (!record)
     return {
       enabled: false,
       mode: "TEST",
       credentialsConfigured: false,
+      connectionVerified: false,
       webhookPath: "",
     };
   return {
-    enabled: record.enabled,
+    enabled: Boolean(record.enabled && record.connectionVerifiedAt),
     mode: record.mode,
     credentialsConfigured: record.credentialsConfigured,
+    connectionVerified: Boolean(record.connectionVerifiedAt),
     webhookPath: `/v1/payments/razorpay/webhook/${record.webhookKey}`,
     updatedBy: record.updatedBy,
     updatedAt: record.updatedAt.toISOString(),
@@ -94,11 +104,13 @@ export async function getStudentPortalRazorpayAvailability(
 ) {
   const tenant = tenantValue.trim();
   if (!tenant) throw new BadRequestError("tenantId is required");
-  const [config, credentials] = await Promise.all([
-    (await repository(deps)).getConfig(tenant),
-    credentialStore(deps).get(tenant),
-  ]);
-  return { enabled: Boolean(config?.enabled && credentials) };
+  const config = await (await repository(deps)).getConfig(tenant);
+  if (!config?.enabled || !config.connectionVerifiedAt || !isModeAllowed(config.mode))
+    return { enabled: false };
+  const credentials = await credentialStore(deps).get(tenant);
+  return {
+    enabled: Boolean(credentials && credentialsMatchMode(config.mode, credentials.keyId)),
+  };
 }
 
 function orderView(record: RazorpayGatewayOrderRecord): RazorpayCheckoutOrderView {
@@ -238,6 +250,8 @@ export async function saveRazorpayGatewayConfig(
   const repo = await repository(deps);
   const current = await repo.getConfig(tenant);
   const supplied = Boolean(validated.keyId && validated.keySecret && validated.webhookSecret);
+  if (!isModeAllowed(validated.mode) && (validated.enabled || supplied))
+    throw new ConflictError("Live Razorpay mode is available only in production");
   const configured = supplied || current?.credentialsConfigured === true;
   if (current?.credentialsConfigured && current.mode !== validated.mode && !supplied)
     throw new ConflictError("save credentials for the selected Razorpay mode");
@@ -256,6 +270,7 @@ export async function saveRazorpayGatewayConfig(
     enabled: validated.enabled,
     mode: validated.mode,
     credentialsConfigured: configured,
+    connectionVerifiedAt: supplied ? null : (current?.connectionVerifiedAt ?? null),
     webhookKey: current?.webhookKey ?? crypto.randomUUID().replaceAll("-", ""),
     updatedBy: actor,
     createdAt: current?.createdAt ?? now,
@@ -266,7 +281,31 @@ export async function saveRazorpayGatewayConfig(
         ? { keyIdLast4: current.keyIdLast4 }
         : {}),
   };
-  const saved = await repo.saveConfig(record);
+  if (validated.enabled) {
+    // Persist the disabled state first. If Razorpay credentials are stale or invalid,
+    // portals must not continue advertising checkout as enabled.
+    await repo.saveConfig({ ...record, enabled: false });
+    try {
+      const activeCredentials = await credentialStore(deps).get(tenant);
+      if (!activeCredentials) throw new ConflictError("Razorpay credentials are not configured");
+      if (!credentialsMatchMode(validated.mode, activeCredentials.keyId))
+        throw new ConflictError("Razorpay key ID does not match the selected mode");
+      await api(activeCredentials, deps).testConnection();
+    } catch {
+      await audit(repo, tenant, actor, "RAZORPAY_CONFIGURATION_UPDATED", "FAILURE", {
+        enabled: false,
+        mode: validated.mode,
+        credentialsChanged: supplied,
+      });
+      throw new ConflictError(
+        "Razorpay connection could not be verified; checkout remains disabled",
+      );
+    }
+  }
+  const saved = await repo.saveConfig({
+    ...record,
+    ...(validated.enabled ? { connectionVerifiedAt: now } : {}),
+  });
   await audit(repo, tenant, actor, "RAZORPAY_CONFIGURATION_UPDATED", "SUCCESS", {
     enabled: saved.enabled,
     mode: saved.mode,
@@ -283,10 +322,24 @@ export async function testRazorpayGatewayConnection(
   const tenant = tenantId(context);
   const actor = actorId(context);
   const repo = await repository(deps);
+  const config = await repo.getConfig(tenant);
+  if (config && !isModeAllowed(config.mode))
+    throw new ConflictError("Live Razorpay mode is available only in production");
   const credentials = await credentialStore(deps).get(tenant);
   if (!credentials) throw new ConflictError("Razorpay credentials are not configured");
+  if (config && !credentialsMatchMode(config.mode, credentials.keyId))
+    throw new ConflictError("Razorpay key ID does not match the selected mode");
   try {
     await api(credentials, deps).testConnection();
+    if (config) {
+      const verifiedAt = new Date();
+      await repo.saveConfig({
+        ...config,
+        ...(config.connectionVerifiedAt ? {} : { enabled: false }),
+        connectionVerifiedAt: verifiedAt,
+        updatedAt: verifiedAt,
+      });
+    }
     await audit(repo, tenant, actor, "RAZORPAY_CONNECTION_TESTED", "SUCCESS", {});
     return { ok: true, checkedAt: new Date().toISOString() };
   } catch (error) {
@@ -305,8 +358,21 @@ export async function createRazorpayOrder(
   const actor = actorId(context);
   const validated = validateCreateRazorpayOrder(input);
   const repo = await repository(deps);
+  const config = await repo.getConfig(tenant);
+  if (!config?.enabled)
+    throw new ConflictError("online payments are disabled for this institution");
+  if (!config.connectionVerifiedAt)
+    throw new ConflictError("verify Razorpay connection before accepting online payments");
+  if (!isModeAllowed(config.mode))
+    throw new ConflictError("Live Razorpay mode is available only in production");
+  const credentials = await credentialStore(deps).get(tenant);
+  if (!credentials) throw new ConflictError("Razorpay credentials are not configured");
+  if (!credentialsMatchMode(config.mode, credentials.keyId))
+    throw new ConflictError("Razorpay key ID does not match the selected mode");
   const existing = await repo.getOrderByIdempotencyKey(tenant, validated.idempotencyKey);
   if (existing) {
+    if (existing.keyId !== credentials.keyId)
+      throw new ConflictError("Razorpay keys changed; start a new checkout attempt");
     await recordAttempt(repo, existing, {
       dedupeKey: `order:${existing.gatewayOrderId}`,
       status: "ORDER_CREATED",
@@ -315,11 +381,6 @@ export async function createRazorpayOrder(
     });
     return orderView(existing);
   }
-  const config = await repo.getConfig(tenant);
-  if (!config?.enabled)
-    throw new ConflictError("online payments are disabled for this institution");
-  const credentials = await credentialStore(deps).get(tenant);
-  if (!credentials) throw new ConflictError("Razorpay credentials are not configured");
   const preview = await (await payments(deps)).preview(tenant, validated);
   const internalId = `razorpay_order_${crypto.randomUUID()}`;
   const gatewayOrder = await api(credentials, deps).createOrder({

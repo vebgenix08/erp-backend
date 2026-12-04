@@ -9,6 +9,7 @@ export interface RazorpayGatewayConfigRecord {
   mode: RazorpayMode;
   keyIdLast4?: string;
   credentialsConfigured: boolean;
+  connectionVerifiedAt?: Date | null;
   webhookKey: string;
   updatedBy: string;
   createdAt: Date;
@@ -20,6 +21,7 @@ export interface RazorpayGatewayConfigView {
   mode: RazorpayMode;
   keyIdLast4?: string;
   credentialsConfigured: boolean;
+  connectionVerified: boolean;
   webhookPath: string;
   updatedBy?: string;
   updatedAt?: string;

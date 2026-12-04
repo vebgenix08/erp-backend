@@ -447,6 +447,7 @@ type RazorpayGatewayConfig {
   mode: RazorpayMode!
   keyIdLast4: String
   credentialsConfigured: Boolean!
+  connectionVerified: Boolean!
   webhookPath: String!
   updatedBy: ID
   updatedAt: AWSDateTime
