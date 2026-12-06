@@ -48,6 +48,11 @@ export class FrontendHostingStack extends Stack {
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         compress: true,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.fromResponseHeadersPolicyId(
+          this,
+          "ManagedSecurityHeadersPolicy",
+          "67f7725c-6f97-4210-82d7-5512b31e9d03",
+        ),
         allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
       },
       errorResponses: [403, 404].map((httpStatus) => ({
