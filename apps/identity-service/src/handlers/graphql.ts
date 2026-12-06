@@ -125,6 +125,16 @@ export function createIdentityGraphqlContext(event: IdentityGraphqlEvent): Reque
   };
 }
 
+export function hasTrustedTenantAdminGroup(event: IdentityGraphqlEvent): boolean {
+  const value = event.identity?.claims?.["cognito:groups"];
+  const groups = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? value.split(",").map((group) => group.trim())
+      : [];
+  return groups.includes("TENANT_ADMIN");
+}
+
 function input(args: Record<string, unknown>): Record<string, unknown> {
   if (!args.input || typeof args.input !== "object" || Array.isArray(args.input))
     throw new ValidationError([{ field: "input", message: "input is required" }]);
@@ -142,9 +152,9 @@ function requiredId(args: Record<string, unknown>): string {
 
 export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promise<unknown> {
   const context = createIdentityGraphqlContext(event);
-  if (context.authContext?.user?.role === "TENANT_ADMIN") {
-    await bootstrapCurrentTenantAdmin(context);
-  }
+  // Only Cognito's server-managed group can trigger first-admin bootstrap.
+  // custom:role is a display/assignment claim, never proof of admin authority.
+  if (hasTrustedTenantAdminGroup(event)) await bootstrapCurrentTenantAdmin(context);
   const resolvedAuthorization = await resolvePrincipalAuthorization(
     context.tenantContext!.tenantId!,
     context.authContext!.user!.id,

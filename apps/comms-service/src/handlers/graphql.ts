@@ -60,7 +60,7 @@ function isSuperAdmin(event: Event) {
     : typeof groups === "string"
       ? groups.split(",")
       : [];
-  return claims["custom:role"] === "SUPER_ADMIN" || values.includes("SUPER_ADMIN");
+  return values.includes("SUPER_ADMIN");
 }
 export async function handleCommsGraphql(event: Event) {
   switch (event.info.fieldName) {

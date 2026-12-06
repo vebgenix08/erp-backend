@@ -17,6 +17,8 @@ const allowedScopes: FileScopeType[] = [
   "STUDENT",
   "PUBLIC",
 ];
+const maximumDownloadUrlLifetimeSeconds = 60 * 60;
+export const maximumFileUploadBytes = 100 * 1024 * 1024;
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -61,9 +63,16 @@ export function validateFileCreateUploadInput(input: unknown): FileCreateUploadI
   const contentType = asString(value.contentType);
   const scopeType = asString(value.scopeType).toUpperCase() as FileScopeType;
   const scopeId = asString(value.scopeId);
+  const sizeBytes = asNumber(value.sizeBytes);
 
   if (!fileName) throw new BadRequestError("fileName is required");
   if (!contentType) throw new BadRequestError("contentType is required");
+  if (sizeBytes === undefined || sizeBytes <= 0) {
+    throw new BadRequestError("sizeBytes is required and must be positive");
+  }
+  if (sizeBytes > maximumFileUploadBytes) {
+    throw new BadRequestError("Files must be 100 MB or smaller");
+  }
   if (value.scopeType !== undefined && !allowedScopes.includes(scopeType))
     throw new BadRequestError("scopeType is invalid");
 
@@ -72,7 +81,7 @@ export function validateFileCreateUploadInput(input: unknown): FileCreateUploadI
     scopeId: scopeId || undefined,
     fileName,
     contentType,
-    sizeBytes: asNumber(value.sizeBytes),
+    sizeBytes,
     metadata: asMetadata(value.metadata),
   };
 }
@@ -85,6 +94,9 @@ export function validateFileDownloadUrlInput(input: unknown): FileDownloadUrlInp
   const expiresInSeconds = asNumber(value.expiresInSeconds);
   if (expiresInSeconds !== undefined && expiresInSeconds <= 0) {
     throw new BadRequestError("expiresInSeconds must be positive");
+  }
+  if (expiresInSeconds !== undefined && expiresInSeconds > maximumDownloadUrlLifetimeSeconds) {
+    throw new BadRequestError("expiresInSeconds must be 3600 seconds or less");
   }
   return { expiresInSeconds };
 }

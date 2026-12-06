@@ -8,6 +8,7 @@ import {
   validateFileCreateUploadInput,
   validateFileDownloadUrlInput,
   validateFileListFilter,
+  maximumFileUploadBytes,
 } from "./files.validator";
 import type {
   FileCreateUploadInput,
@@ -29,8 +30,10 @@ export interface StorageUrlPort {
     bucket: string;
     storageKey: string;
     contentType: string;
+    sizeBytes: number;
+    maximumFileBytes: number;
     expiresInSeconds: number;
-  }): Promise<{ url: string; expiresAt: Date; headers?: Record<string, string> }>;
+  }): Promise<{ url: string; expiresAt: Date; fields: Record<string, string> }>;
   createDownloadUrl(input: {
     bucket: string;
     storageKey: string;
@@ -46,13 +49,15 @@ export class InMemoryStorageUrlPort implements StorageUrlPort {
     bucket: string;
     storageKey: string;
     contentType: string;
+    sizeBytes: number;
+    maximumFileBytes: number;
     expiresInSeconds: number;
   }) {
     const expiresAt = new Date(Date.now() + input.expiresInSeconds * 1000);
     return {
       url: `https://storage.local/upload/${encodeURIComponent(input.bucket)}/${encodeURIComponent(input.storageKey)}`,
       expiresAt,
-      headers: { "content-type": input.contentType },
+      fields: { key: input.storageKey, "Content-Type": input.contentType },
     };
   }
 
@@ -124,6 +129,13 @@ function isPortalProfilePhoto(record: Pick<FileRecord, "metadata">): boolean {
 
 const managedImageContentTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const maximumManagedImageBytes = 5 * 1024 * 1024;
+const managedImageCategories = new Set(["staff_profile", "portal_profile", "institution_logo"]);
+
+function maximumUploadSize(input: FileCreateUploadInput): number {
+  return managedImageCategories.has(input.metadata?.category ?? "")
+    ? maximumManagedImageBytes
+    : maximumFileUploadBytes;
+}
 
 function validateManagedImage(input: FileCreateUploadInput): void {
   const category = input.metadata?.category;
@@ -262,13 +274,15 @@ export async function createFileUploadUrl(
     bucket: record.bucket,
     storageKey: record.storageKey,
     contentType: record.contentType,
+    sizeBytes: record.sizeBytes!,
+    maximumFileBytes: maximumUploadSize(payload),
     expiresInSeconds: deps?.defaultUploadExpiresInSeconds ?? 900,
   });
   return {
     file: toFileView(record) as FileView,
     uploadUrl: upload.url,
     expiresAt: upload.expiresAt.toISOString(),
-    headers: upload.headers,
+    fields: upload.fields,
   };
 }
 

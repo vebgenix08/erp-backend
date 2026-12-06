@@ -22,7 +22,7 @@ export class DocumentBucket extends Construct {
       encryption: s3.BucketEncryption.S3_MANAGED,
       cors: [
         {
-          allowedMethods: [s3.HttpMethods.PUT],
+          allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.POST],
           allowedOrigins: props.config.allowedOrigins,
           allowedHeaders: ["content-type"],
           exposedHeaders: ["etag"],

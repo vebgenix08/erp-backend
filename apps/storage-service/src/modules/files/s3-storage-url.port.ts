@@ -1,6 +1,20 @@
 import type { StorageUrlPort } from "./files.service";
 import { BadRequestError } from "@school-erp/errors";
 
+type UploadPostCondition = ["content-length-range", number, number] | ["eq", string, string];
+
+export function buildS3UploadPostConditions(input: {
+  contentType: string;
+  storageKey: string;
+  maximumFileBytes: number;
+}): UploadPostCondition[] {
+  return [
+    ["content-length-range", 1, input.maximumFileBytes],
+    ["eq", "$Content-Type", input.contentType],
+    ["eq", "$key", input.storageKey],
+  ];
+}
+
 let singleton: StorageUrlPort | undefined;
 
 export function createS3StorageUrlPort(): StorageUrlPort {
@@ -27,24 +41,22 @@ export function createS3StorageUrlPort(): StorageUrlPort {
         throw new BadRequestError("uploaded file size does not match");
     },
     async createUploadUrl(input) {
-      const [{ PutObjectCommand, S3Client }, { getSignedUrl }] = await Promise.all([
+      const [{ S3Client }, { createPresignedPost }] = await Promise.all([
         import("@aws-sdk/client-s3"),
-        import("@aws-sdk/s3-request-presigner"),
+        import("@aws-sdk/s3-presigned-post"),
       ]);
       const expiresAt = new Date(Date.now() + input.expiresInSeconds * 1000);
-      const url = await getSignedUrl(
-        new S3Client({}),
-        new PutObjectCommand({
-          Bucket: input.bucket,
-          Key: input.storageKey,
-          ContentType: input.contentType,
-        }),
-        { expiresIn: input.expiresInSeconds },
-      );
+      const { url, fields } = await createPresignedPost(new S3Client({}), {
+        Bucket: input.bucket,
+        Key: input.storageKey,
+        Conditions: buildS3UploadPostConditions(input),
+        Fields: { "Content-Type": input.contentType, key: input.storageKey },
+        Expires: input.expiresInSeconds,
+      });
       return {
         url,
         expiresAt,
-        headers: { "content-type": input.contentType },
+        fields,
       };
     },
     async createDownloadUrl(input) {

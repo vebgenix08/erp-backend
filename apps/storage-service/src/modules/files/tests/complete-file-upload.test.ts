@@ -8,7 +8,7 @@ import { InMemoryStorageUrlPort } from "../files.service";
 test("complete file upload marks file available", async () => {
   const repository = new InMemoryFileRepository();
   const created = await createFileUploadUrlUseCase(
-    { tenantId: "tenant_1", fileName: "doc.pdf", contentType: "application/pdf" },
+    { tenantId: "tenant_1", fileName: "doc.pdf", contentType: "application/pdf", sizeBytes: 128 },
     createStorageContext(),
     { repository },
   );

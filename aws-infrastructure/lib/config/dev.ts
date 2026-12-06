@@ -30,7 +30,12 @@ export function buildDevConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     cognitoEmailMode: "SES",
     appSyncWafEnabled: false,
     monitoringAlarmsEnabled: false,
-    allowedOrigins: ["https://sun-strom.in", "https://www.sun-strom.in", "http://localhost:5173"],
+    allowedOrigins: [
+      "https://dlapq00nog4eq.cloudfront.net",
+      "https://sun-strom.in",
+      "https://www.sun-strom.in",
+      "http://localhost:5173",
+    ],
     lambdaNamePrefix: "",
     secretNames: {
       mongodb: "mongodb-dev",

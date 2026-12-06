@@ -20,6 +20,7 @@ function event(
       claims: {
         "custom:role": "SUPER_ADMIN",
         "custom:permissions": permissions,
+        "cognito:groups": ["SUPER_ADMIN"],
       },
     },
   };
@@ -55,7 +56,10 @@ test("platform GraphQL create is idempotent and list is paginated", async () => 
 
 test("platform GraphQL rejects a tenant admin even with a platform permission", async () => {
   const request = event("tenants", {}, ["platform.tenants.read"]);
-  if (request.identity?.claims) request.identity.claims["custom:role"] = "TENANT_ADMIN";
+  if (request.identity?.claims) {
+    request.identity.claims["custom:role"] = "TENANT_ADMIN";
+    delete request.identity.claims["cognito:groups"];
+  }
   await assert.rejects(
     () => handlePlatformGraphql(request, { repository: new InMemoryTenantRepository() }),
     /platform administrator/i,
@@ -74,6 +78,7 @@ test("tenant user can read only the current tenant summary from JWT tenancy", as
   if (request.identity?.claims) {
     request.identity.claims["custom:role"] = "TENANT_ADMIN";
     request.identity.claims["custom:tenantId"] = tenant.id;
+    delete request.identity.claims["cognito:groups"];
   }
 
   const summary = (await handlePlatformGraphql(request, { repository })) as {
@@ -96,6 +101,16 @@ test("platform GraphQL grants server-owned permissions to the Cognito SUPER_ADMI
     repository: new InMemoryTenantRepository(),
   })) as { edges: unknown[] };
   assert.equal(result.edges.length, 0);
+});
+
+test("platform GraphQL does not trust a self-asserted SUPER_ADMIN custom claim", async () => {
+  const request = event("tenants", {}, ["platform.tenants.read"]);
+  if (request.identity?.claims) delete request.identity.claims["cognito:groups"];
+
+  await assert.rejects(
+    () => handlePlatformGraphql(request, { repository: new InMemoryTenantRepository() }),
+    /platform administrator/i,
+  );
 });
 
 test("platform GraphQL exposes real dashboard and feature module services", async () => {

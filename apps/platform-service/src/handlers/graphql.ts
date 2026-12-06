@@ -81,9 +81,13 @@ export function createPlatformGraphqlContext(event: PlatformGraphqlEvent): Reque
     : typeof groups === "string"
       ? groups.split(",")
       : [];
-  const role =
-    stringClaim(claims, "custom:role", "role") ??
-    (groupList.includes("SUPER_ADMIN") ? "SUPER_ADMIN" : undefined);
+  const isPlatformAdmin = groupList.includes("SUPER_ADMIN");
+  const claimedRole = stringClaim(claims, "custom:role", "role");
+  const role = isPlatformAdmin
+    ? "SUPER_ADMIN"
+    : claimedRole?.toUpperCase() === "SUPER_ADMIN"
+      ? undefined
+      : (claimedRole ?? (groupList.includes("TENANT_ADMIN") ? "TENANT_ADMIN" : undefined));
   const systemPermissions =
     role === "SUPER_ADMIN"
       ? Object.values(platformPermissions).flatMap((resource) => Object.values(resource))

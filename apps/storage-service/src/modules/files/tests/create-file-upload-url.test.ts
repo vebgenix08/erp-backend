@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { InMemoryFileRepository } from "../files.repository";
+import type { StorageUrlPort } from "../files.service";
 import {
   completeFileUploadUseCase,
   createFileDownloadUrlUseCase,
@@ -16,6 +17,7 @@ test("create file upload url stores pending metadata", async () => {
       tenantId: "tenant_1",
       fileName: "admission-form.pdf",
       contentType: "application/pdf",
+      sizeBytes: 2048,
       scopeType: "TENANT",
       metadata: {
         documentType: "IDENTITY",
@@ -29,6 +31,68 @@ test("create file upload url stores pending metadata", async () => {
   assert.equal(result.file.status, "PENDING_UPLOAD");
   assert.equal(result.file.metadata?.documentType, "IDENTITY");
   assert.match(result.uploadUrl, /https:\/\/storage\.local\/upload\//);
+});
+
+test("file uploads require an exact declared size under the server limit", async () => {
+  const repository = new InMemoryFileRepository();
+  const context = createStorageContext();
+  await assert.rejects(
+    createFileUploadUrlUseCase(
+      { fileName: "missing-size.pdf", contentType: "application/pdf" },
+      context,
+      { repository },
+    ),
+    /sizeBytes is required and must be positive/,
+  );
+  await assert.rejects(
+    createFileUploadUrlUseCase(
+      {
+        fileName: "oversized.pdf",
+        contentType: "application/pdf",
+        sizeBytes: 100 * 1024 * 1024 + 1,
+      },
+      context,
+      { repository },
+    ),
+    /Files must be 100 MB or smaller/,
+  );
+});
+
+test("signed upload policy uses a smaller limit for profile photos", async () => {
+  const repository = new InMemoryFileRepository();
+  const limits: number[] = [];
+  const urlPort: StorageUrlPort = {
+    async verifyUpload() {},
+    async createUploadUrl(input) {
+      limits.push(input.maximumFileBytes);
+      return {
+        url: "https://storage.test/upload",
+        expiresAt: new Date(Date.now() + 900_000),
+        fields: {},
+      };
+    },
+    async createDownloadUrl() {
+      return { url: "https://storage.test/download", expiresAt: new Date() };
+    },
+  };
+
+  await createFileUploadUrlUseCase(
+    { fileName: "course-notes.pdf", contentType: "application/pdf", sizeBytes: 2048 },
+    createStorageContext(),
+    { repository, urlPort },
+  );
+  await createFileUploadUrlUseCase(
+    {
+      fileName: "teacher.png",
+      contentType: "image/png",
+      sizeBytes: 2048,
+      metadata: { category: "staff_profile" },
+    },
+    createStorageContext(),
+    { repository, urlPort },
+  );
+
+  assert.deepEqual(limits, [100 * 1024 * 1024, 5 * 1024 * 1024]);
 });
 
 test("staff can manage only their own profile photo without general file permissions", async () => {

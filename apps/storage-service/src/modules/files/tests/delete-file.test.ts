@@ -12,7 +12,7 @@ import { createStorageContext } from "./fixtures";
 test("delete file soft deletes the record", async () => {
   const repository = new InMemoryFileRepository();
   const created = await createFileUploadUrlUseCase(
-    { tenantId: "tenant_1", fileName: "doc.pdf", contentType: "application/pdf" },
+    { tenantId: "tenant_1", fileName: "doc.pdf", contentType: "application/pdf", sizeBytes: 128 },
     createStorageContext(),
     { repository },
   );

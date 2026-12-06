@@ -61,13 +61,13 @@ function cognitoGroups(claims: Record<string, string | undefined>): string[] {
 }
 
 function resolveRole(claims: Record<string, string | undefined>): string | undefined {
-  const explicitRole = claim(claims, "custom:role", "role");
-  if (explicitRole) return explicitRole;
-
   const groups = cognitoGroups(claims);
   if (groups.includes("SUPER_ADMIN")) return "SUPER_ADMIN";
   if (groups.includes("TENANT_ADMIN")) return "TENANT_ADMIN";
-  return undefined;
+
+  const explicitRole = claim(claims, "custom:role", "role");
+  if (["SUPER_ADMIN", "TENANT_ADMIN"].includes(explicitRole?.toUpperCase() ?? "")) return undefined;
+  return explicitRole;
 }
 
 export function toIdentityApiRequest(event: IdentityHttpApiEvent): ApiRequest {

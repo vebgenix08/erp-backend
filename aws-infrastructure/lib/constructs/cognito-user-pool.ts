@@ -65,6 +65,10 @@ export class CognitoUserPool extends Construct {
 
     this.userPoolClient = this.userPool.addClient("AppClient", {
       userPoolClientName: `app-client-${props.config.environment}`,
+      // Role and tenant claims are authorization boundaries. Cognito's default is
+      // to let app clients write every standard and custom attribute, which would
+      // let a signed-in user change custom:role or custom:tenantId themselves.
+      writeAttributes: new cognito.ClientAttributes(),
       authFlows: {
         userPassword: true,
         userSrp: true,

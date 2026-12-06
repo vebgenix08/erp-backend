@@ -11,6 +11,7 @@ test("list files filters by scope", async () => {
       tenantId: "tenant_1",
       fileName: "doc.pdf",
       contentType: "application/pdf",
+      sizeBytes: 128,
       scopeType: "TENANT",
     },
     createStorageContext(),
@@ -30,6 +31,7 @@ test("list files isolates records by student scope id", async () => {
     {
       fileName: "student-one.pdf",
       contentType: "application/pdf",
+      sizeBytes: 128,
       scopeType: "STUDENT",
       scopeId: "student_1",
     },
@@ -40,6 +42,7 @@ test("list files isolates records by student scope id", async () => {
     {
       fileName: "student-two.pdf",
       contentType: "application/pdf",
+      sizeBytes: 128,
       scopeType: "STUDENT",
       scopeId: "student_2",
     },

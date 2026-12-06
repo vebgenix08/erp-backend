@@ -53,7 +53,7 @@ export interface FileCreateUploadInput {
   scopeId?: string | undefined;
   fileName: string;
   contentType: string;
-  sizeBytes?: number | undefined;
+  sizeBytes: number;
   metadata?: Record<string, string> | undefined;
 }
 
@@ -65,7 +65,7 @@ export interface FileUploadUrlResponse {
   file: FileView;
   uploadUrl: string;
   expiresAt: string;
-  headers?: Record<string, string> | undefined;
+  fields: Record<string, string>;
 }
 
 export interface FileDownloadUrlResponse {

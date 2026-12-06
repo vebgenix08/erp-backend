@@ -11,7 +11,7 @@ import { createStorageContext } from "./fixtures";
 test("create file download url requires available file", async () => {
   const repository = new InMemoryFileRepository();
   const created = await createFileUploadUrlUseCase(
-    { tenantId: "tenant_1", fileName: "doc.pdf", contentType: "application/pdf" },
+    { tenantId: "tenant_1", fileName: "doc.pdf", contentType: "application/pdf", sizeBytes: 128 },
     createStorageContext(),
     { repository },
   );
@@ -29,6 +29,15 @@ test("create file download url requires available file", async () => {
 
   assert.equal(downloaded?.file.status, "AVAILABLE");
   assert.match(downloaded?.downloadUrl ?? "", /https:\/\/storage\.local\/download\//);
+  await assert.rejects(
+    createFileDownloadUrlUseCase(
+      created.file.id,
+      { expiresInSeconds: 7 * 24 * 60 * 60 },
+      createStorageContext(),
+      { repository },
+    ),
+    /expiresInSeconds must be 3600 seconds or less/,
+  );
 });
 
 test("tenant members can download the institution logo without general file access", async () => {

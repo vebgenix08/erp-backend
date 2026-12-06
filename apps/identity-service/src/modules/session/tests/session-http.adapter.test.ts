@@ -66,7 +66,26 @@ test("session HTTP adapter resolves tenant admin from a serialized group claim",
   assert.equal(request.authContext?.user?.role, "TENANT_ADMIN");
 });
 
-test("session HTTP adapter prefers the explicit custom role over group claims", () => {
+test("session HTTP adapter does not trust a custom tenant-admin role without its Cognito group", () => {
+  const request = toIdentityApiRequest({
+    requestContext: {
+      http: { method: "GET" },
+      authorizer: {
+        jwt: {
+          claims: {
+            sub: "forged_admin_1",
+            "custom:tenantId": "tenant_1",
+            "custom:role": "TENANT_ADMIN",
+          },
+        },
+      },
+    },
+  });
+
+  assert.equal(request.authContext?.user?.role, undefined);
+});
+
+test("session HTTP adapter ignores a non-admin custom role when the user is in the admin group", () => {
   const request = toIdentityApiRequest({
     requestContext: {
       http: { method: "GET" },
@@ -82,7 +101,7 @@ test("session HTTP adapter prefers the explicit custom role over group claims", 
     },
   });
 
-  assert.equal(request.authContext?.user?.role, "TEACHER");
+  assert.equal(request.authContext?.user?.role, "SUPER_ADMIN");
 });
 
 test("session HTTP adapter serializes API responses for Lambda proxy", () => {
