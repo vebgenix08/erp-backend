@@ -57,6 +57,11 @@ type Campus {
   updatedAt: AWSDateTime!
   deactivatedAt: AWSDateTime
 }
+
+type TenantCampusCount {
+  tenantId: ID!
+  activeCampusCount: Int!
+}
 type CampusAcademicUnit {
   id: ID!
   tenantId: ID!

@@ -209,6 +209,7 @@ type EmailDeliveryEvent {
 input UpdateTenantInput {
   tenantId: ID!
   name: String
+  slug: String
   contactEmail: String
   contactPhone: String
   address: String
@@ -221,6 +222,7 @@ type Query {
   currentTenantSummary: CurrentTenantSummary!
   tenants(first: Int = 25, after: String): TenantConnection!
   tenant(tenantId: ID!): Tenant
+  platformTenantCampusCounts(tenantIds: [ID!]!): [TenantCampusCount!]!
   platformDashboardSummary: PlatformDashboardSummary!
   platformFeatureFlags: [PlatformFeatureFlag!]!
   platformAuditLogs(

@@ -256,6 +256,7 @@ export class AppSyncStack extends Stack {
       "tenantTemplates",
       "numberingPolicies",
       "notificationPolicy",
+      "platformTenantCampusCounts",
     ]) {
       settingsDataSource.createResolver(`SettingsQuery${fieldName}`, {
         typeName: "Query",

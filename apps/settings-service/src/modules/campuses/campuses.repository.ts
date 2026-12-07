@@ -285,6 +285,31 @@ export async function createCampusRepository(
     createMongoCollectionAdapter(sequence),
   );
 }
+
+export interface TenantCampusCount {
+  tenantId: string;
+  activeCampusCount: number;
+}
+
+export async function getActiveCampusCountsByTenantIds(
+  tenantIds: string[],
+  env: MongoEnvLike = runtimeEnv(),
+): Promise<TenantCampusCount[]> {
+  if (!tenantIds.length) return [];
+  const collection = await getCollection<CampusDocument>("settings_campuses", env);
+  const rows = await collection
+    .aggregate<{
+      _id: string;
+      activeCampusCount: number;
+    }>([{ $match: { tenantId: { $in: tenantIds }, status: "ACTIVE" } }, { $group: { _id: "$tenantId", activeCampusCount: { $sum: 1 } } }])
+    .toArray();
+  const counts = new Map(rows.map((row) => [row._id, row.activeCampusCount]));
+  return tenantIds.map((tenantId) => ({
+    tenantId,
+    activeCampusCount: counts.get(tenantId) ?? 0,
+  }));
+}
+
 async function getDefaultRepository() {
   defaultRepository ??= createCampusRepository();
   return defaultRepository;

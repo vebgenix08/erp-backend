@@ -50,7 +50,11 @@ import { adminDashboardPermissions } from "../modules/admin-dashboard/admin-dash
 import { getAdminDashboard } from "../modules/admin-dashboard/admin-dashboard.service";
 import { createCampusSetup } from "../modules/campus-setup/campus-setup.service";
 import { academicYearRepository } from "../modules/academic-years/academic-years.repository";
-import { campusRepository } from "../modules/campuses/campuses.repository";
+import {
+  campusRepository,
+  getActiveCampusCountsByTenantIds,
+  type TenantCampusCount,
+} from "../modules/campuses/campuses.repository";
 import { campusAcademicUnitRepository } from "../modules/campus-academic-units/campus-academic-units.repository";
 import { institutionRepository } from "../modules/institution/institution.repository";
 import { hydrateConfiguredAuthorization } from "@school-erp/service-client";
@@ -67,6 +71,10 @@ export interface SettingsGraphqlEvent {
   source?: string;
   operation?: string;
   payload?: Record<string, unknown>;
+}
+
+export interface SettingsGraphqlDependencies {
+  getActiveCampusCounts?: (tenantIds: string[]) => Promise<TenantCampusCount[]>;
 }
 
 const TENANT_ADMIN_SETUP_PERMISSIONS = [
@@ -158,10 +166,48 @@ function templateInput(args: Record<string, unknown>): Record<string, unknown> {
   return parsed;
 }
 
-export async function handleSettingsGraphql(event: SettingsGraphqlEvent): Promise<unknown> {
+function cognitoGroups(event: SettingsGraphqlEvent): string[] {
+  const value = event.identity?.claims?.["cognito:groups"];
+  if (Array.isArray(value))
+    return value.filter((group): group is string => typeof group === "string");
+  if (typeof value !== "string") return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (Array.isArray(parsed))
+      return parsed.filter((group): group is string => typeof group === "string");
+  } catch {
+    // Cognito may provide group claims as a comma-separated string.
+  }
+  return value
+    .split(",")
+    .map((group) => group.trim())
+    .filter(Boolean);
+}
+
+export async function handleSettingsGraphql(
+  event: SettingsGraphqlEvent,
+  deps: SettingsGraphqlDependencies = {},
+): Promise<unknown> {
+  const args = event.arguments ?? {};
+  if (event.info.fieldName === "platformTenantCampusCounts") {
+    if (!cognitoGroups(event).includes("SUPER_ADMIN"))
+      throw new ForbiddenError("platform administrator access is required");
+    const requested = args.tenantIds;
+    if (
+      !Array.isArray(requested) ||
+      requested.length < 1 ||
+      requested.length > 100 ||
+      requested.some((id) => typeof id !== "string" || !id.trim())
+    ) {
+      throw new ValidationError([
+        { field: "tenantIds", message: "provide between 1 and 100 valid tenant IDs" },
+      ]);
+    }
+    const tenantIds = [...new Set((requested as string[]).map((id) => id.trim()))];
+    return await (deps.getActiveCampusCounts ?? getActiveCampusCountsByTenantIds)(tenantIds);
+  }
   const context = createSettingsGraphqlContext(event);
   await hydrateConfiguredAuthorization(context);
-  const args = event.arguments ?? {};
   switch (event.info.fieldName) {
     case "institutionBranding":
       return getInstitutionBranding(context);

@@ -62,6 +62,12 @@ export async function updateTenant(
       throw new ConflictError("tenant code must be unique");
     }
   }
+  if (payload.slug) {
+    const existing = await repository.getBySlug(payload.slug);
+    if (existing && existing.id !== id) {
+      throw new ConflictError("tenant slug must be unique");
+    }
+  }
   const updated = await repository.update(id, payload);
   if (!updated) return null;
   return toTenantView(updated);
