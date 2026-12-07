@@ -7,7 +7,7 @@
     "dev": "pnpm cdk synth -c environment=dev",
     "deploy:dev": "pnpm cdk deploy --require-approval never -c environment=dev",
     "deploy:prod": "pnpm cdk deploy --require-approval never -c environment=prod",
-    "test": "tsx --test runtime/health/index.test.ts runtime/frontend-hosting-security.test.ts",
+    "test": "tsx --test runtime/health/index.test.ts runtime/cognito-user-pool-security.test.ts runtime/frontend-hosting-security.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {

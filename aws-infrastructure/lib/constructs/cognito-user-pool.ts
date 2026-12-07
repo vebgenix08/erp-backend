@@ -68,6 +68,15 @@ export class CognitoUserPool extends Construct {
 
     this.userPoolClient = this.userPool.addClient("AppClient", {
       userPoolClientName: `app-client-${props.config.environment}`,
+      // Authorization claims are server-managed. Allow profile edits only;
+      // custom:role and custom:tenantId must never be writable by app users.
+      writeAttributes: new cognito.ClientAttributes().withStandardAttributes({
+        email: true,
+        familyName: true,
+        givenName: true,
+        fullname: true,
+        phoneNumber: true,
+      }),
       authFlows: {
         userPassword: true,
         userSrp: true,
