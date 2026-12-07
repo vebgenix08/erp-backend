@@ -1,4 +1,9 @@
 import type { AuthContext } from "@school-erp/auth";
+import {
+  hydrateConfiguredAuthorization,
+  type InternalServiceInvoker,
+} from "@school-erp/service-client";
+import type { RequestContext } from "@school-erp/api";
 import { BadRequestError, ForbiddenError, NotFoundError, toGraphqlError } from "@school-erp/errors";
 import { listSesDeliveryEvents } from "../modules/delivery-events/delivery-events.service";
 import {
@@ -7,6 +12,12 @@ import {
   removePushSubscription,
   sendTestPushNotification,
 } from "../modules/push-notifications/push-notifications.service";
+import {
+  getTwilioMessagingIntegration,
+  saveTwilioMessagingIntegration,
+  sendTwilioIntegrationTestMessage,
+  testTwilioMessagingConnection,
+} from "../modules/twilio-messaging/twilio-messaging.service";
 import { hydrateCommsRuntimeConfig } from "./runtime-config";
 
 interface Event {
@@ -31,6 +42,19 @@ function tenantUserContext(event: Event) {
   const claims = event.identity?.claims ?? {};
   const tenantId = claim(claims, "custom:tenantId", "tenantId");
   const userId = event.identity?.sub ?? claim(claims, "sub");
+  const rawGroups = claims["cognito:groups"];
+  const groups = Array.isArray(rawGroups)
+    ? rawGroups.filter((group): group is string => typeof group === "string")
+    : typeof rawGroups === "string"
+      ? rawGroups.split(",").map((group) => group.trim())
+      : [];
+  const role =
+    claim(claims, "custom:role", "role") ??
+    (groups.includes("TENANT_ADMIN")
+      ? "TENANT_ADMIN"
+      : groups.includes("ADMIN")
+        ? "ADMIN"
+        : undefined);
   if (!tenantId || !userId) throw new ForbiddenError("authenticated tenant identity is required");
   const authContext: AuthContext = {
     source: "jwt-claims",
@@ -38,12 +62,29 @@ function tenantUserContext(event: Event) {
     user: {
       id: userId,
       email: claim(claims, "email"),
-      role: claim(claims, "custom:role", "role"),
+      role,
       permissions: [],
       source: "jwt-claims",
     },
   };
   return { tenantId, userId, authContext };
+}
+
+export async function createTwilioMessagingContext(event: Event, invoker?: InternalServiceInvoker) {
+  const { tenantId, userId, authContext } = tenantUserContext(event);
+  const context: RequestContext = {
+    requestId: event.request?.headers?.["x-amzn-trace-id"] ?? `gql_${crypto.randomUUID()}`,
+    path: `graphql:${event.info.fieldName}`,
+    method: "POST",
+    headers: event.request?.headers ?? {},
+    query: {},
+    body: event.arguments ?? {},
+    params: {},
+    tenantContext: { tenantId, source: "jwt-claims", resolvedAt: new Date() },
+    authContext,
+  };
+  await hydrateConfiguredAuthorization(context, invoker);
+  return { tenantId, userId, authContext: context.authContext! };
 }
 
 function requiredEndpoint(event: Event): string {
@@ -72,6 +113,23 @@ export async function handleCommsGraphql(event: Event) {
       return removePushSubscription(requiredEndpoint(event), tenantUserContext(event));
     case "sendTestPushNotification":
       return sendTestPushNotification(requiredEndpoint(event), tenantUserContext(event));
+    case "twilioMessagingIntegration":
+      return getTwilioMessagingIntegration(await createTwilioMessagingContext(event));
+    case "saveTwilioMessagingIntegration":
+      return saveTwilioMessagingIntegration(
+        event.arguments?.input,
+        await createTwilioMessagingContext(event),
+      );
+    case "testTwilioMessagingConnection":
+      return testTwilioMessagingConnection(
+        event.arguments?.channel,
+        await createTwilioMessagingContext(event),
+      );
+    case "sendTwilioIntegrationTestMessage":
+      return sendTwilioIntegrationTestMessage(
+        event.arguments?.input,
+        await createTwilioMessagingContext(event),
+      );
     case "inviteDeliveryEvents": {
       if (!isSuperAdmin(event))
         throw new ForbiddenError("platform administrator access is required");

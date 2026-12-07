@@ -45,11 +45,6 @@ import {
   setTenantEntitlement,
   type EntitlementDeps,
 } from "../modules/entitlements/entitlements.service";
-import {
-  listPlatformIntegrations,
-  setPlatformIntegration,
-  type IntegrationDeps,
-} from "../modules/integrations/integrations.service";
 import { listTenantCapabilities } from "../modules/capability-catalog/capability-catalog.service";
 
 interface AppSyncIdentity {
@@ -147,7 +142,6 @@ export interface PlatformGraphqlDeps extends TenantServiceDeps {
   bootstrap?: FirstAdminBootstrapServiceDeps;
   provisioning?: ProvisioningServiceDeps;
   entitlements?: EntitlementDeps;
-  integrations?: IntegrationDeps;
 }
 
 export function firstAdminInviteAuditAction(status: string): string {
@@ -245,8 +239,6 @@ async function executePlatformGraphql(
         context,
         deps.entitlements,
       );
-    case "platformIntegrations":
-      return listPlatformIntegrations(context, deps.integrations);
     case "createTenant": {
       const payload = input(args);
       return createTenantUseCase(payload, context, deps);
@@ -353,8 +345,6 @@ async function executePlatformGraphql(
     }
     case "setTenantEntitlement":
       return setTenantEntitlement(input(args), context, deps.entitlements);
-    case "setPlatformIntegration":
-      return setPlatformIntegration(input(args), context, deps.integrations);
     default:
       throw new NotFoundError(`unsupported platform GraphQL field: ${event.info.fieldName}`);
   }
@@ -379,10 +369,6 @@ const AUDITED_MUTATIONS: Record<string, { action: string; entityType: string }> 
     entityType: "FIRST_ADMIN_BOOTSTRAP",
   },
   setTenantEntitlement: { action: "TENANT_ENTITLEMENT_CHANGED", entityType: "TENANT_ENTITLEMENT" },
-  setPlatformIntegration: {
-    action: "PLATFORM_INTEGRATION_CHANGED",
-    entityType: "PLATFORM_INTEGRATION",
-  },
 };
 
 export async function handlePlatformGraphql(

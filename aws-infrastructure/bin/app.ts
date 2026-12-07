@@ -77,6 +77,7 @@ const lambdaServicesStack = new LambdaServicesStack(app, `lambda-services-${conf
   secretNames: config.secretNames,
   mongodbSecretArn: secretsStack.mongodbSecret.attrId,
   webPushSecretArn: secretsStack.webPushSecret.attrId,
+  twilioCredentialEncryptionSecretArn: secretsStack.twilioCredentialEncryptionSecret.attrId,
   emailEventsQueue: emailEventsStack.eventQueue,
 });
 

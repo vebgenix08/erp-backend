@@ -11,6 +11,7 @@ export class SecretsStack extends Stack {
   public readonly razorpaySecret: secretsmanager.CfnSecret;
   public readonly cognitoSecret: secretsmanager.CfnSecret;
   public readonly webPushSecret: secretsmanager.CfnSecret;
+  public readonly twilioCredentialEncryptionSecret: secretsmanager.CfnSecret;
 
   constructor(scope: Construct, id: string, props: SecretsStackProps) {
     super(scope, id, props);
@@ -35,9 +36,25 @@ export class SecretsStack extends Stack {
       description: "VAPID key pair used for signed browser push notifications",
     });
 
+    this.twilioCredentialEncryptionSecret = new secretsmanager.CfnSecret(
+      this,
+      "TwilioCredentialEncryptionSecret",
+      {
+        name: props.config.secretNames.twilioCredentialEncryption,
+        description: "Environment-specific encryption key for tenant Twilio credentials",
+        generateSecretString: {
+          passwordLength: 64,
+          excludePunctuation: true,
+        },
+      },
+    );
+
     new CfnOutput(this, "MongoDbSecretName", { value: props.config.secretNames.mongodb });
     new CfnOutput(this, "RazorpaySecretName", { value: props.config.secretNames.razorpay });
     new CfnOutput(this, "CognitoSecretName", { value: props.config.secretNames.cognito });
     new CfnOutput(this, "WebPushSecretName", { value: props.config.secretNames.webPush });
+    new CfnOutput(this, "TwilioCredentialEncryptionSecretName", {
+      value: props.config.secretNames.twilioCredentialEncryption,
+    });
   }
 }

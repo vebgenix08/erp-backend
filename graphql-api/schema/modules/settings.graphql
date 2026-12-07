@@ -376,6 +376,65 @@ type NotificationPolicy {
   createdAt: AWSDateTime!
   updatedAt: AWSDateTime!
 }
+enum TwilioMessagingChannel {
+  SMS
+  WHATSAPP
+}
+type TwilioMessagingChannelSettings {
+  enabled: Boolean!
+  messagingServiceSid: String
+  from: String
+  contentTemplateSid: String
+}
+type TwilioMessagingIntegration {
+  configured: Boolean!
+  environment: String!
+  accountSid: String
+  hasCredentials: Boolean!
+  sms: TwilioMessagingChannelSettings!
+  whatsapp: TwilioMessagingChannelSettings!
+  updatedAt: AWSDateTime
+  lastVerifiedAt: AWSDateTime
+  lastVerifiedChannel: TwilioMessagingChannel
+  lastVerificationMessage: String
+  lastTestAt: AWSDateTime
+  lastTestChannel: TwilioMessagingChannel
+  lastTestMessageSid: String
+  lastTestStatus: String
+  lastTestRecipientMasked: String
+}
+input TwilioMessagingChannelSettingsInput {
+  enabled: Boolean!
+  messagingServiceSid: String
+  from: String
+  contentTemplateSid: String
+}
+input SaveTwilioMessagingIntegrationInput {
+  accountSid: String!
+  apiKeySid: String
+  apiKeySecret: String
+  sms: TwilioMessagingChannelSettingsInput!
+  whatsapp: TwilioMessagingChannelSettingsInput!
+}
+type TwilioConnectionTestResult {
+  channel: TwilioMessagingChannel!
+  connected: Boolean!
+  message: String!
+  checkedAt: AWSDateTime!
+}
+input SendTwilioIntegrationTestMessageInput {
+  channel: TwilioMessagingChannel!
+  to: String!
+  body: String!
+  contentSid: String
+  contentVariables: String
+}
+type TwilioTestMessageResult {
+  channel: TwilioMessagingChannel!
+  messageSid: String!
+  status: String!
+  recipientMasked: String!
+}
 input NotificationEventPolicyInput {
   event: NotificationEvent!
   audience: NotificationAudience!

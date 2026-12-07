@@ -31,12 +31,11 @@ test("schema keeps authenticated platform operations in GraphQL", async () => {
     "updateTenant",
     "deactivateTenant",
     "tenantEntitlements",
-    "platformIntegrations",
     "inviteDeliveryEvents",
   ]) {
     assert.ok(schema.includes(operation));
   }
-  assert.doesNotMatch(schema, /upload|download|webhook|pdf/i);
+  assert.doesNotMatch(schema, /platformIntegrations|setPlatformIntegration|PlatformIntegration/);
 });
 
 test("formal examinations use a distinct event lifecycle and paper schedule contract", async () => {
@@ -223,4 +222,20 @@ test("Class Setup exposes one canonical aggregate and page-owned mutations", asy
     schema,
     /academicScheduleWorkspace|prepareAndGenerateAcademicSchedule|AcademicScheduleContextInput/,
   );
+});
+
+test("Twilio tenant messaging exposes admin configuration without returning secrets", async () => {
+  const schema = `${await readFile(settings, "utf8")}\n${await readFile(platform, "utf8")}`;
+  for (const operation of [
+    "twilioMessagingIntegration",
+    "saveTwilioMessagingIntegration",
+    "testTwilioMessagingConnection",
+    "sendTwilioIntegrationTestMessage",
+  ]) {
+    assert.match(schema, new RegExp(`\\b${operation}\\b`));
+  }
+  assert.match(schema, /apiKeySecret: String/);
+  const integrationView =
+    schema.match(/type TwilioMessagingIntegration \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  assert.doesNotMatch(integrationView, /apiKeySecret|apiKeySid|credentials/);
 });

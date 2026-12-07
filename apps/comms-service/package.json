@@ -9,6 +9,7 @@
     "@school-erp/errors": "workspace:*",
     "@school-erp/logger": "workspace:*",
     "@school-erp/mongodb": "workspace:*",
+    "@school-erp/service-client": "workspace:*",
     "@school-erp/tenancy": "workspace:*",
     "@school-erp/types": "workspace:*",
     "web-push": "3.6.7"

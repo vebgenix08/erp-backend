@@ -16,9 +16,19 @@ test("list tenants returns tenants sorted by name", async () => {
     createPlatformAdminContext(),
     { repository },
   );
+  await createTenantUseCase(
+    createTenantFixture({ name: "Removed Test Tenant", code: "REMOVED" }),
+    createPlatformAdminContext(),
+    { repository },
+  );
+  await repository.update((await repository.getByCode("REMOVED"))!.id, { deletedAt: new Date() });
 
   const tenants = await listTenantsUseCase(createPlatformAdminContext(), { repository });
   assert.equal(tenants.length, 2);
   assert.equal(tenants[0]?.name, "Alpha College");
   assert.equal(tenants[1]?.name, "Zeta School");
+
+  const page = await repository.listPage({ limit: 10, offset: 0 });
+  assert.equal(page.items.length, 2);
+  assert.equal(page.hasNextPage, false);
 });

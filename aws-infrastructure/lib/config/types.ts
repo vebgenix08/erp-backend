@@ -45,6 +45,7 @@ export interface EnvironmentConfig {
     razorpay: string;
     cognito: string;
     webPush: string;
+    twilioCredentialEncryption: string;
   };
   logRetentionDays: RetentionDays;
   lambdaTimeout: Duration;

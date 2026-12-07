@@ -20,8 +20,7 @@
     "src/modules/feature-flags/**/*.ts",
     "src/modules/audit-logs/**/*.ts",
     "src/modules/provisioning/**/*.ts",
-    "src/modules/entitlements/**/*.ts",
-    "src/modules/integrations/**/*.ts"
+    "src/modules/entitlements/**/*.ts"
   ],
   "exclude": [".dist-tests", "node_modules"]
 }

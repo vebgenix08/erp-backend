@@ -44,6 +44,7 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
       razorpay: "razorpay-prod",
       cognito: "cognito-prod",
       webPush: "web-push-prod",
+      twilioCredentialEncryption: "twilio-credential-encryption-prod",
     },
     logRetentionDays: RetentionDays.ONE_MONTH,
     lambdaTimeout: Duration.seconds(25),

@@ -189,32 +189,6 @@ input SetTenantEntitlementInput {
   status: TenantEntitlementStatus!
   limits: AWSJSON
 }
-enum PlatformIntegrationCode {
-  EMAIL
-  SMS
-  PAYMENTS
-  STORAGE
-}
-enum PlatformIntegrationStatus {
-  CONFIGURED
-  DISABLED
-  DEGRADED
-}
-type PlatformIntegration {
-  id: ID!
-  code: PlatformIntegrationCode!
-  status: PlatformIntegrationStatus!
-  secretReference: String
-  settings: AWSJSON!
-  createdAt: AWSDateTime!
-  updatedAt: AWSDateTime!
-}
-input SetPlatformIntegrationInput {
-  code: PlatformIntegrationCode!
-  status: PlatformIntegrationStatus!
-  secretReference: String
-  settings: AWSJSON
-}
 enum EmailDeliveryEventType {
   SEND
   DELIVERY
@@ -259,7 +233,6 @@ type Query {
   firstAdminBootstrap(tenantId: ID!): FirstAdminBootstrap
   tenantCapabilityCatalog: [TenantCapability!]!
   tenantEntitlements(tenantId: ID): [TenantEntitlement!]!
-  platformIntegrations: [PlatformIntegration!]!
   inviteDeliveryEvents(email: AWSEmail!): [EmailDeliveryEvent!]!
   pushNotificationStatus: PushNotificationStatus!
   institutionBranding: InstitutionBranding
@@ -275,6 +248,7 @@ type Query {
   ): [TenantTemplate!]!
   numberingPolicies: [NumberingPolicy!]!
   notificationPolicy: NotificationPolicy!
+  twilioMessagingIntegration: TwilioMessagingIntegration!
   curricula(filter: CurriculumFilter): [Curriculum!]!
   academicOfferings(filter: AcademicOfferingFilter): [AcademicOffering!]!
   academicPrograms(filter: AcademicProgramFilter): [AcademicProgram!]!
@@ -426,7 +400,6 @@ type Mutation {
   resendFirstAdminBootstrapInvite(tenantId: ID!): FirstAdminBootstrap!
   completeFirstAdminBootstrap(tenantId: ID!, inviteId: ID): FirstAdminBootstrap!
   setTenantEntitlement(input: SetTenantEntitlementInput!): TenantEntitlement!
-  setPlatformIntegration(input: SetPlatformIntegrationInput!): PlatformIntegration!
   registerPushSubscription(input: RegisterPushSubscriptionInput!): PushNotificationStatus!
   removePushSubscription(endpoint: String!): PushNotificationStatus!
   sendTestPushNotification(endpoint: String!): PushNotificationDeliveryResult!
@@ -452,6 +425,13 @@ type Mutation {
   archiveTenantTemplate(id: ID!): Boolean!
   saveNumberingPolicy(input: SaveNumberingPolicyInput!): NumberingPolicy!
   updateNotificationPolicy(input: UpdateNotificationPolicyInput!): NotificationPolicy!
+  saveTwilioMessagingIntegration(
+    input: SaveTwilioMessagingIntegrationInput!
+  ): TwilioMessagingIntegration!
+  testTwilioMessagingConnection(channel: TwilioMessagingChannel!): TwilioConnectionTestResult!
+  sendTwilioIntegrationTestMessage(
+    input: SendTwilioIntegrationTestMessageInput!
+  ): TwilioTestMessageResult!
   createCurriculum(input: CreateCurriculumInput!): Curriculum!
   updateCurriculum(id: ID!, input: UpdateCurriculumInput!): Curriculum!
   deactivateCurriculum(id: ID!): Curriculum!

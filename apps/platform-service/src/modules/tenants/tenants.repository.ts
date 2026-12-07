@@ -144,6 +144,7 @@ class InMemoryTenantRepository implements TenantRepository {
   async listPage(input: TenantListQuery) {
     const search = input.search?.trim().toLowerCase();
     const matches = [...this.tenants.values()]
+      .filter((tenant) => !tenant.deletedAt)
       .filter((tenant) => !input.status || tenant.status === input.status)
       .filter(
         (tenant) =>
@@ -243,7 +244,7 @@ class MongoTenantRepository implements TenantRepository {
   }
 
   async listPage(input: TenantListQuery) {
-    const filter: Record<string, unknown> = {};
+    const filter: Record<string, unknown> = { deletedAt: null };
     if (input.status) filter.status = input.status;
     if (input.search?.trim()) {
       const escaped = input.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

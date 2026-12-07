@@ -37,6 +37,7 @@ export function buildDevConfig(inputs: EnvironmentInputs): EnvironmentConfig {
       razorpay: "razorpay-dev",
       cognito: "cognito-dev",
       webPush: "web-push-dev",
+      twilioCredentialEncryption: "twilio-credential-encryption-dev",
     },
     logRetentionDays: RetentionDays.ONE_WEEK,
     lambdaTimeout: Duration.seconds(25),

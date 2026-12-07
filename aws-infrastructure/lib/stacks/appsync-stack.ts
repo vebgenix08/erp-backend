@@ -144,10 +144,17 @@ export class AppSyncStack extends Stack {
       typeName: "Query",
       fieldName: "pushNotificationStatus",
     });
+    commsDataSource.createResolver("CommsQueryTwilioMessagingIntegration", {
+      typeName: "Query",
+      fieldName: "twilioMessagingIntegration",
+    });
     for (const fieldName of [
       "registerPushSubscription",
       "removePushSubscription",
       "sendTestPushNotification",
+      "saveTwilioMessagingIntegration",
+      "testTwilioMessagingConnection",
+      "sendTwilioIntegrationTestMessage",
     ]) {
       commsDataSource.createResolver(`CommsMutation${fieldName}`, {
         typeName: "Mutation",
@@ -164,7 +171,6 @@ export class AppSyncStack extends Stack {
       "firstAdminBootstrap",
       "tenantCapabilityCatalog",
       "tenantEntitlements",
-      "platformIntegrations",
     ]) {
       platformDataSource.createResolver(`PlatformQuery${fieldName}`, {
         typeName: "Query",
@@ -185,7 +191,6 @@ export class AppSyncStack extends Stack {
       "resendFirstAdminBootstrapInvite",
       "completeFirstAdminBootstrap",
       "setTenantEntitlement",
-      "setPlatformIntegration",
     ]) {
       platformDataSource.createResolver(`PlatformMutation${fieldName}`, {
         typeName: "Mutation",

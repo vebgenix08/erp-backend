@@ -26,8 +26,4 @@ export const platformPermissions = {
     read: "platform.entitlements.read",
     manage: "platform.entitlements.manage",
   },
-  integrations: {
-    read: "platform.integrations.read",
-    manage: "platform.integrations.manage",
-  },
 } as const;

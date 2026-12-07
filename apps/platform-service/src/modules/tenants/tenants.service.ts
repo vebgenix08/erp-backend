@@ -19,7 +19,7 @@ export async function listTenants(context: RequestContext, deps?: TenantServiceD
   requirePlatformPermission(context, platformPermissions.tenants.read);
   const repository = await resolveRepository(deps);
   const tenants = await repository.list();
-  return tenants.map((tenant) => toTenantView(tenant));
+  return tenants.filter((tenant) => !tenant.deletedAt).map((tenant) => toTenantView(tenant));
 }
 
 export async function getTenant(id: string, context: RequestContext, deps?: TenantServiceDeps) {
@@ -92,7 +92,15 @@ export async function activateTenant(
   const existing = await repository.getById(id);
   if (!existing || existing.deletedAt) return null;
   if (existing.status === "ACTIVE") return toTenantView(existing);
-  return toTenantView(await repository.update(id, { status: "ACTIVE", deactivatedAt: undefined }));
+  return toTenantView(
+    await repository.update(id, {
+      status: "ACTIVE",
+      deactivatedAt: undefined,
+      deletionRequestedAt: undefined,
+      deletionRequestedBy: undefined,
+      deletionReason: undefined,
+    }),
+  );
 }
 
 export async function suspendTenant(id: string, context: RequestContext, deps?: TenantServiceDeps) {
