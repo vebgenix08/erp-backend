@@ -223,6 +223,7 @@ type Query {
   tenants(first: Int = 25, after: String): TenantConnection!
   tenant(tenantId: ID!): Tenant
   platformTenantCampusCounts(tenantIds: [ID!]!): [TenantCampusCount!]!
+  platformTenantCampuses(tenantId: ID!, status: CampusStatus): [Campus!]!
   platformDashboardSummary: PlatformDashboardSummary!
   platformFeatureFlags: [PlatformFeatureFlag!]!
   platformAuditLogs(
@@ -391,6 +392,10 @@ type Query {
 type Mutation {
   provisionTenant(input: ProvisionTenantInput!): ProvisionTenantPayload!
   updateTenant(input: UpdateTenantInput!): Tenant!
+  platformCreateTenantCampus(tenantId: ID!, input: CreateCampusInput!): Campus!
+  platformUpdateTenantCampus(tenantId: ID!, id: ID!, input: UpdateCampusInput!): Campus!
+  platformDeactivateTenantCampus(tenantId: ID!, id: ID!): Campus!
+  platformReactivateTenantCampus(tenantId: ID!, id: ID!): Campus!
   deactivateTenant(tenantId: ID!, clientRequestId: ID!): Tenant!
   activateTenant(tenantId: ID!, clientRequestId: ID!): Tenant!
   suspendTenant(tenantId: ID!, clientRequestId: ID!): Tenant!

@@ -257,6 +257,7 @@ export class AppSyncStack extends Stack {
       "numberingPolicies",
       "notificationPolicy",
       "platformTenantCampusCounts",
+      "platformTenantCampuses",
     ]) {
       settingsDataSource.createResolver(`SettingsQuery${fieldName}`, {
         typeName: "Query",
@@ -265,6 +266,10 @@ export class AppSyncStack extends Stack {
     }
     for (const fieldName of [
       "updateInstitutionProfile",
+      "platformCreateTenantCampus",
+      "platformUpdateTenantCampus",
+      "platformDeactivateTenantCampus",
+      "platformReactivateTenantCampus",
       "createCampus",
       "createCampusSetup",
       "createCampusAcademicUnit",

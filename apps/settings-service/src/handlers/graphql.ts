@@ -53,6 +53,7 @@ import { academicYearRepository } from "../modules/academic-years/academic-years
 import {
   campusRepository,
   getActiveCampusCountsByTenantIds,
+  type CampusRepository,
   type TenantCampusCount,
 } from "../modules/campuses/campuses.repository";
 import { campusAcademicUnitRepository } from "../modules/campus-academic-units/campus-academic-units.repository";
@@ -75,6 +76,7 @@ export interface SettingsGraphqlEvent {
 
 export interface SettingsGraphqlDependencies {
   getActiveCampusCounts?: (tenantIds: string[]) => Promise<TenantCampusCount[]>;
+  campusRepository?: CampusRepository;
 }
 
 const TENANT_ADMIN_SETUP_PERMISSIONS = [
@@ -184,11 +186,88 @@ function cognitoGroups(event: SettingsGraphqlEvent): string[] {
     .filter(Boolean);
 }
 
+function createPlatformCampusContext(
+  event: SettingsGraphqlEvent,
+  tenantId: string,
+): RequestContext {
+  if (!cognitoGroups(event).includes("SUPER_ADMIN"))
+    throw new ForbiddenError("platform administrator access is required");
+  const claims = event.identity?.claims ?? {};
+  const userId = event.identity?.sub ?? claim(claims, "sub");
+  if (!userId) throw new ForbiddenError("authenticated platform administrator is required");
+  return {
+    requestId: event.request?.headers?.["x-amzn-trace-id"] ?? `gql_${crypto.randomUUID()}`,
+    path: `graphql:${event.info.fieldName}`,
+    method: "POST",
+    headers: event.request?.headers ?? {},
+    query: {},
+    body: event.arguments ?? {},
+    params: {},
+    tenantContext: {
+      tenantId,
+      source: "request",
+      requestId: event.request?.headers?.["x-amzn-trace-id"],
+      userId,
+      resolvedAt: new Date(),
+    },
+    authContext: {
+      source: "request",
+      authenticatedAt: new Date(),
+      user: {
+        id: userId,
+        email: claim(claims, "email"),
+        role: "SUPER_ADMIN",
+        permissions: normalizePermissions(Object.values(campusPermissions)),
+        source: "request",
+      },
+    },
+  };
+}
+
 export async function handleSettingsGraphql(
   event: SettingsGraphqlEvent,
   deps: SettingsGraphqlDependencies = {},
 ): Promise<unknown> {
   const args = event.arguments ?? {};
+  const platformCampusFields = new Set([
+    "platformTenantCampuses",
+    "platformCreateTenantCampus",
+    "platformUpdateTenantCampus",
+    "platformDeactivateTenantCampus",
+    "platformReactivateTenantCampus",
+  ]);
+  if (platformCampusFields.has(event.info.fieldName)) {
+    const tenantId = requiredId(args, "tenantId");
+    const context = createPlatformCampusContext(event, tenantId);
+    const campusDeps = deps.campusRepository ? { repository: deps.campusRepository } : undefined;
+    switch (event.info.fieldName) {
+      case "platformTenantCampuses":
+        return listCampuses(
+          context,
+          campusDeps,
+          typeof args.status === "string"
+            ? { status: args.status as "ACTIVE" | "INACTIVE" }
+            : undefined,
+        );
+      case "platformCreateTenantCampus":
+        return createCampus(context, input(args), campusDeps);
+      case "platformUpdateTenantCampus": {
+        const result = await updateCampus(context, requiredId(args), input(args), campusDeps);
+        if (!result) throw new NotFoundError("campus not found");
+        return result;
+      }
+      case "platformDeactivateTenantCampus": {
+        const result = await deactivateCampus(context, requiredId(args), campusDeps);
+        if (!result) throw new NotFoundError("campus not found");
+        return result;
+      }
+      case "platformReactivateTenantCampus": {
+        const result = await reactivateCampus(context, requiredId(args), campusDeps);
+        if (!result) throw new NotFoundError("campus not found");
+        return result;
+      }
+    }
+  }
   if (event.info.fieldName === "platformTenantCampusCounts") {
     if (!cognitoGroups(event).includes("SUPER_ADMIN"))
       throw new ForbiddenError("platform administrator access is required");
