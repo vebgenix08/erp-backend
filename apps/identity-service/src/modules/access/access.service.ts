@@ -1,9 +1,9 @@
 import type { RequestContext } from "@school-erp/api";
 import { requireAuth, requirePermission } from "@school-erp/auth";
-import { ConflictError } from "@school-erp/errors";
+import { ConflictError, NotFoundError } from "@school-erp/errors";
 import { requireTenantId } from "@school-erp/tenancy";
 import { listRoles } from "../roles/roles.service";
-import type { RoleRepository } from "../roles/roles.repository";
+import { roleRepository, type RoleRepository } from "../roles/roles.repository";
 import {
   createUser,
   getUserByAuthUserId,
@@ -189,6 +189,7 @@ export async function saveRolePermissions(
   context: RequestContext,
   deps: {
     repository?: AccessRepository;
+    roleRepository?: RoleRepository | Promise<RoleRepository>;
     auditRepository?: IdentityAuditRepository | Promise<IdentityAuditRepository>;
   } = {},
 ) {
@@ -196,9 +197,18 @@ export async function saveRolePermissions(
   const value = input as Record<string, unknown>;
   const roleId = String(value?.roleId ?? "").trim();
   if (!roleId) throw new Error("roleId is required");
+  const tenantId = tenant(context);
+  const roles = await (deps.roleRepository ?? roleRepository());
+  const role = await roles.getById(tenantId, roleId);
+  if (!role) throw new NotFoundError("role not found");
+  if (role.code === "TENANT_ADMIN") {
+    throw new ConflictError(
+      "Tenant Admin permissions are managed automatically and cannot be changed",
+    );
+  }
   const permissions = validatePermissions(value.permissions),
     result = await (deps.repository ?? accessRepository).setRolePermissions(
-      tenant(context),
+      tenantId,
       roleId,
       permissions,
     );

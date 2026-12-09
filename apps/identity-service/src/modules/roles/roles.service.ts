@@ -120,5 +120,11 @@ export async function deleteRole(
   deps?: RoleServiceDeps,
 ) {
   const repository = await resolveRepository(deps);
-  return repository.delete(resolveTenantId(context), id);
+  const tenantId = resolveTenantId(context);
+  const existing = await repository.getById(tenantId, id);
+  if (!existing) return false;
+  if (existing.isSystemRole) {
+    throw new ConflictError("system roles cannot be deleted");
+  }
+  return repository.delete(tenantId, id);
 }
