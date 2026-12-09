@@ -49,7 +49,7 @@ export function validateClassUpdateInput(input: unknown): ClassUpdateInput {
     update.name = name;
   }
   if (value.description !== undefined) {
-    update.description = asString(value.description) || undefined;
+    update.description = asString(value.description);
   }
   if (value.status !== undefined) {
     const status = asString(value.status).toUpperCase();

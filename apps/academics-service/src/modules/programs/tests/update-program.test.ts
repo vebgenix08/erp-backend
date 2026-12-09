@@ -12,6 +12,7 @@ test("update program changes fields and preserves tenant isolation", async () =>
       academicUnitId: "unit_degree",
       code: "BCA",
       name: "Bachelor of Computer Applications",
+      description: "Old program description",
     },
     createProgramContext(),
     { repository },
@@ -19,12 +20,13 @@ test("update program changes fields and preserves tenant isolation", async () =>
 
   const updated = await updateProgramUseCase(
     created.id,
-    { name: "Bachelor of Computer Application", status: "INACTIVE" },
+    { name: "Bachelor of Computer Application", description: "", status: "INACTIVE" },
     createProgramContext({ method: "PUT", path: `/programs/${created.id}` }),
     { repository },
   );
 
   assert.equal(updated?.name, "Bachelor of Computer Application");
   assert.equal(updated?.status, "INACTIVE");
+  assert.equal(updated?.description, undefined);
   assert.ok(updated?.deactivatedAt);
 });

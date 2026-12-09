@@ -14,6 +14,7 @@ test("update section changes fields and preserves tenant isolation", async () =>
       classId: "class_1",
       code: "A",
       name: "Section A",
+      description: "Old section description",
     },
     createSectionContext(),
     { repository, ...academicHierarchyFixture() },
@@ -21,12 +22,13 @@ test("update section changes fields and preserves tenant isolation", async () =>
 
   const updated = await updateSectionUseCase(
     created.id,
-    { name: "Section Alpha", status: "INACTIVE" },
+    { name: "Section Alpha", description: "", status: "INACTIVE" },
     createSectionContext({ method: "PUT", path: `/sections/${created.id}` }),
     { repository, ...academicHierarchyFixture() },
   );
 
   assert.equal(updated?.name, "Section Alpha");
   assert.equal(updated?.status, "INACTIVE");
+  assert.equal(updated?.description, undefined);
   assert.ok(updated?.deactivatedAt);
 });

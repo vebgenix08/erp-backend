@@ -44,7 +44,7 @@ export function validateProgramUpdateInput(input: unknown): ProgramUpdateInput {
     update.name = name;
   }
   if (value.description !== undefined) {
-    update.description = asString(value.description) || undefined;
+    update.description = asString(value.description);
   }
   if (value.status !== undefined) {
     const status = asString(value.status).toUpperCase();
