@@ -83,13 +83,10 @@ export type TenantMongoCollection<TDocument extends TenantOwnedDocument> = Omit<
     filter: TenantFilter<TDocument>,
     options?: DistinctOptions,
   ): Promise<unknown[]>;
-  find(
-    filter: TenantFilter<TDocument>,
-    options?: FindOptions<TDocument>,
-  ): FindCursor<WithId<TDocument>>;
+  find(filter: TenantFilter<TDocument>, options?: FindOptions): FindCursor<WithId<TDocument>>;
   findOne(
     filter: TenantFilter<TDocument>,
-    options?: FindOptions<TDocument>,
+    options?: FindOptions,
   ): Promise<WithId<TDocument> | null>;
   findOneAndUpdate(
     filter: TenantFilter<TDocument>,
