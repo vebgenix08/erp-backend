@@ -6,6 +6,8 @@ enum AcademicUnitType {
   SCHOOL
   PU
   DEGREE
+  DIPLOMA
+  OTHER
 }
 enum AcademicYearStatus {
   DRAFT

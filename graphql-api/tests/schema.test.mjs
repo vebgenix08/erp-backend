@@ -111,6 +111,11 @@ test("tenant settings operations are exposed through the canonical root contract
   }
 });
 
+test("academic unit schema supports every unit type offered by campus setup", async () => {
+  const schema = await readFile(settings, "utf8");
+  assert.match(schema, /enum AcademicUnitType\s*\{[^}]*SCHOOL[^}]*PU[^}]*DEGREE[^}]*DIPLOMA[^}]*OTHER/s);
+});
+
 test("academic-year lifecycle fields belong only to AcademicYear", async () => {
   const schema = await readFile(settings, "utf8");
   const campus = schema.match(/type Campus \{([\s\S]*?)\n\}/)?.[1] ?? "";

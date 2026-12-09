@@ -135,13 +135,23 @@ test("campus setup atomically creates a campus and all selected academic units",
           type: "DEGREE",
           curriculumOrAffiliationId: "BENGALURU_UNIVERSITY",
         },
+        {
+          name: "Diploma College",
+          type: "DIPLOMA",
+          curriculumOrAffiliationId: "STATE_TECHNICAL_BOARD",
+        },
+        { name: "Continuing Education", type: "OTHER", curriculumOrAffiliationId: "INDEPENDENT" },
       ],
     },
     { repository },
   );
-  assert.equal(result.academicUnits.length, 3);
+  assert.equal(
+    result.academicUnits.map((unit) => unit.type).join(","),
+    "SCHOOL,PU,DEGREE,DIPLOMA,OTHER",
+  );
+  assert.equal(result.academicUnits.length, 5);
   assert.equal(repository.campuses.size, 1);
-  assert.equal(repository.academicUnits.size, 3);
+  assert.equal(repository.academicUnits.size, 5);
 });
 test("campus setup rejects duplicate unit combinations before writing", async () => {
   const repository = new InMemoryCampusSetupRepository();
