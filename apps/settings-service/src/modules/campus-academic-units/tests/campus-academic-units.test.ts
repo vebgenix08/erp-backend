@@ -47,6 +47,36 @@ test("one campus can have two school units with different curricula", async () =
   );
 });
 
+test("academic-unit updates reject duplicate affiliations and preserve the original record", async () => {
+  const repository = new InMemoryCampusAcademicUnitRepository();
+  const cbse = await repository.create("tenant_one", "campus_main", {
+    name: "CBSE School",
+    type: "SCHOOL",
+    curriculumOrAffiliationId: "CBSE",
+  });
+  const stateBoard = await repository.create("tenant_one", "campus_main", {
+    name: "State School",
+    type: "SCHOOL",
+    curriculumOrAffiliationId: "STATE_BOARD",
+  });
+
+  await assert.rejects(
+    () =>
+      repository.update("tenant_one", stateBoard.id, {
+        curriculumOrAffiliationId: "CBSE",
+      }),
+    /already exists/,
+  );
+  assert.equal(
+    (await repository.getById("tenant_one", stateBoard.id))?.curriculumOrAffiliationId,
+    "STATE_BOARD",
+  );
+  assert.equal(
+    (await repository.getById("tenant_one", cbse.id))?.curriculumOrAffiliationId,
+    "CBSE",
+  );
+});
+
 test("diploma and other academic unit types are accepted", () => {
   assert.equal(
     validateAcademicUnitCreateInput({

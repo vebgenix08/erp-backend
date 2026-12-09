@@ -98,6 +98,17 @@ export class InMemoryCampusAcademicUnitRepository implements CampusAcademicUnitR
   async update(tenantId: string, id: string, input: CampusAcademicUnitUpdateInput) {
     const current = await this.getById(tenantId, id);
     if (!current) return null;
+    const nextAffiliation = input.curriculumOrAffiliationId ?? current.curriculumOrAffiliationId;
+    if (
+      [...this.records.values()].some(
+        (item) =>
+          item.id !== id &&
+          item.tenantId === tenantId &&
+          unitKey(item.campusId, item.type, item.curriculumOrAffiliationId) ===
+            unitKey(current.campusId, current.type, nextAffiliation),
+      )
+    )
+      throw new ConflictError("academic unit already exists for this campus and affiliation");
     const status = input.status ?? current.status;
     const next = clone({
       ...current,
@@ -147,6 +158,13 @@ class MongoCampusAcademicUnitRepository implements CampusAcademicUnitRepository 
   async update(tenantId: string, id: string, input: CampusAcademicUnitUpdateInput) {
     const current = await this.getById(tenantId, id);
     if (!current) return null;
+    const nextAffiliation = input.curriculumOrAffiliationId ?? current.curriculumOrAffiliationId;
+    const duplicate = await this.collection.findOne({
+      tenantId,
+      unitKey: unitKey(current.campusId, current.type, nextAffiliation),
+    });
+    if (duplicate && duplicate._id !== id)
+      throw new ConflictError("academic unit already exists for this campus and affiliation");
     const status = input.status ?? current.status;
     const next = clone({
       ...current,
