@@ -4,6 +4,8 @@ import {
   subjectComponentRepository,
   type SubjectComponentRepository,
 } from "../subject-components/subject-components.repository";
+import type { SubjectComponentRecord } from "../subject-components/subject-components.model";
+import type { AcademicYearSubjectPlanRecord } from "./academic-year-subject-plans.model";
 import {
   academicYearSubjectPlanRepository,
   type AcademicYearSubjectPlanRepository,
@@ -97,6 +99,27 @@ export async function activateSubjectPlan(
         classId: record.academicLevelId,
         status: "ACTIVE",
       });
+    await ensurePlanOfferingsForSections(record, sections, tenantId, actorId, store, {
+      get: async (id) =>
+        (injected?.componentRepository ?? (await subjectComponentRepository())).get(tenantId, id),
+    });
+  }
+  return view(record);
+}
+
+/** Materialize the section-specific offerings for one active class-wide plan. */
+async function ensurePlanOfferingsForSections(
+  record: AcademicYearSubjectPlanRecord,
+  sections: Array<{ id: string }>,
+  tenantId: string,
+  actorId: string,
+  store: PlanningStore,
+  componentRepository: {
+    get(id: string): Promise<SubjectComponentRecord | null>;
+  },
+) {
+  const insertedOfferingIds: string[] = [];
+  try {
     for (const section of sections) {
       for (const component of record.componentPlans) {
         const duplicate = await store.list("subject_offerings", tenantId, {
@@ -107,13 +130,17 @@ export async function activateSubjectPlan(
           status: "ACTIVE",
         });
         if (duplicate.length) continue;
-        const source = await (
-          injected?.componentRepository ?? (await subjectComponentRepository())
-        ).get(tenantId, component.subjectComponentId);
-        if (!source)
-          throw new NotFoundError("subject component was not found during plan activation");
+        const source = await componentRepository.get(component.subjectComponentId);
+        if (
+          !source ||
+          source.curriculumSubjectId !== record.curriculumSubjectId ||
+          source.status !== "ACTIVE"
+        )
+          throw new NotFoundError("active subject component was not found during plan setup");
         const now = new Date(),
           offeringId = `subject_offering_${crypto.randomUUID()}`;
+        // Track the id before insertion so an ambiguous network failure can still be compensated.
+        insertedOfferingIds.push(offeringId);
         await store.insert("subject_offerings", tenantId, {
           _id: offeringId,
           id: offeringId,
@@ -148,6 +175,39 @@ export async function activateSubjectPlan(
         });
       }
     }
+  } catch (error) {
+    const cleanup = await Promise.allSettled(
+      insertedOfferingIds.map((id) => store.delete("subject_offerings", tenantId, id, 1)),
+    );
+    const cleanupError = cleanup.find((item) => item.status === "rejected");
+    if (cleanupError?.status === "rejected")
+      throw new AggregateError(
+        [error, cleanupError.reason],
+        "subject offering setup failed and created records could not be fully rolled back",
+      );
+    throw error;
   }
-  return view(record);
+}
+
+/** Keep a newly created section in sync with active class-wide subject plans. */
+export async function ensureSectionSubjectOfferings(
+  section: { id: string; campusId: string; classId: string },
+  ctx: RequestContext,
+  injected?: SubjectPlanDeps,
+) {
+  const tenantId = tenant(ctx),
+    actorId = actor(ctx),
+    { repository, componentRepository } = await deps(injected),
+    store = injected?.planningStore ?? planningStore();
+  const plans = await repository.list(tenantId, {
+    campusId: section.campusId,
+    academicLevelId: section.classId,
+    status: "ACTIVE",
+  });
+  for (const plan of plans) {
+    if (!plan.appliesToAllSections) continue;
+    await ensurePlanOfferingsForSections(plan, [section], tenantId, actorId, store, {
+      get: (id) => componentRepository.get(tenantId, id),
+    });
+  }
 }

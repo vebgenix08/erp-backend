@@ -5,9 +5,11 @@ import { academicsPermissions } from "../../permissions";
 import type { SectionRepository } from "./sections.repository";
 import { sectionRepository as defaultRepository } from "./sections.repository";
 import type { AcademicHierarchyRepositories } from "../academic-hierarchy.policy";
+import type { SubjectPlanDeps } from "../academic-year-subject-plans/academic-year-subject-plans.service";
 
 export interface SectionServiceDeps extends AcademicHierarchyRepositories {
   repository?: SectionRepository | Promise<SectionRepository>;
+  subjectPlanDeps?: SubjectPlanDeps;
 }
 
 export async function resolveSectionRepository(
