@@ -25,7 +25,7 @@ const SYSTEM_ROLE_CODES = [
   "PARENT",
 ] as const;
 
-test("every system role has a non-empty recommended permission profile", () => {
+test("every system role has an explicit profile and portal roles stay outside the role matrix", () => {
   const catalog = PERMISSION_CATALOG.map((permission) => permission.code);
   const profiles = recommendedSystemRolePermissions(catalog);
 
@@ -33,7 +33,13 @@ test("every system role has a non-empty recommended permission profile", () => {
     profiles.map((profile) => profile.roleCode).sort(),
     [...SYSTEM_ROLE_CODES].sort(),
   );
-  profiles.forEach((profile) => assert.ok(profile.permissions.length > 0, profile.roleCode));
+  profiles.forEach((profile) => {
+    if (profile.roleCode === "STUDENT" || profile.roleCode === "PARENT") {
+      assert.deepEqual(profile.permissions, [], `${profile.roleCode} uses linked portal access`);
+    } else {
+      assert.ok(profile.permissions.length > 0, profile.roleCode);
+    }
+  });
 });
 
 test("recommended permission profiles only contain unique catalog permissions", () => {

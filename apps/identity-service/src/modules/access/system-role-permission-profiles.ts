@@ -464,8 +464,8 @@ export const SYSTEM_ROLE_PERMISSION_PROFILES: Readonly<Record<string, readonly s
     "storage.files.read",
     "storage.files.update",
   ],
-  STUDENT: ["settings.institution.read"],
-  PARENT: ["settings.institution.read"],
+  STUDENT: [],
+  PARENT: [],
 };
 
 export function recommendedSystemRolePermissions(

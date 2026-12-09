@@ -206,6 +206,11 @@ export async function saveRolePermissions(
       "Tenant Admin permissions are managed automatically and cannot be changed",
     );
   }
+  if (role.code === "STUDENT" || role.code === "PARENT") {
+    throw new ConflictError(
+      "Student and Parent portal access is managed through linked portal accounts, not role permissions",
+    );
+  }
   const permissions = validatePermissions(value.permissions),
     result = await (deps.repository ?? accessRepository).setRolePermissions(
       tenantId,

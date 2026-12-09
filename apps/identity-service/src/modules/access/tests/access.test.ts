@@ -67,6 +67,16 @@ test("permission changes reject missing roles and keep Tenant Admin access immut
     name: "Accountant",
     isSystemRole: true,
   });
+  const student = await roles.create(tenantId, {
+    code: "STUDENT",
+    name: "Student",
+    isSystemRole: true,
+  });
+  const parent = await roles.create(tenantId, {
+    code: "PARENT",
+    name: "Parent",
+    isSystemRole: true,
+  });
   await access.assignRole(tenantId, "accountant-user", accountant.id, { scopeType: "TENANT" });
   const context = {
     requestId: "request_1",
@@ -108,6 +118,22 @@ test("permission changes reject missing roles and keep Tenant Admin access immut
       dependencies,
     ),
     /Tenant Admin permissions are managed automatically/,
+  );
+  await assert.rejects(
+    saveRolePermissions(
+      { roleId: student.id, permissions: ["academics.student.read"] },
+      context,
+      dependencies,
+    ),
+    /Student and Parent portal access is managed through linked portal accounts/,
+  );
+  await assert.rejects(
+    saveRolePermissions(
+      { roleId: parent.id, permissions: ["academics.student.read"] },
+      context,
+      dependencies,
+    ),
+    /Student and Parent portal access is managed through linked portal accounts/,
   );
   assert.equal((await access.listRolePermissions(tenantId)).length, 0);
 
