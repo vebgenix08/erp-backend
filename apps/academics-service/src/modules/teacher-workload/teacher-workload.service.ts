@@ -841,6 +841,8 @@ export async function getTeacherWorkloadWorkspace(
   const campusesPromise = references
     ? references.listCampuses(tenantId)
     : repository.list("settings_campuses", tenantId);
+  const timetableAvailable =
+    ctx.authContext?.user?.permissions?.includes("academics.timetable.read" as Permission) ?? false;
   const [
     versions,
     assignments,
@@ -862,7 +864,9 @@ export async function getTeacherWorkloadWorkspace(
     slots,
     travelRules,
   ] = await Promise.all([
-    repository.list("timetable_versions", tenantId, { academicYearId }),
+    timetableAvailable
+      ? repository.list("timetable_versions", tenantId, { academicYearId })
+      : Promise.resolve([] as PlanningDocument[]),
     repository.list("teaching_assignments_v2", tenantId, {
       employeeId: teacherId,
       status: "ACTIVE",
@@ -871,12 +875,16 @@ export async function getTeacherWorkloadWorkspace(
     repository.list("subject_components", tenantId, { status: "ACTIVE" }),
     repository.list("curriculum_subjects", tenantId, { status: "ACTIVE" }),
     repository.list("subject_catalogue", tenantId, { status: "ACTIVE" }),
-    repository.list("teacher_workload_policies", tenantId, { status: "ACTIVE" }),
-    repository.list("teacher_availability", tenantId, {
-      employeeId: teacherId,
-      academicYearId,
-      status: "ACTIVE",
-    }),
+    timetableAvailable
+      ? repository.list("teacher_workload_policies", tenantId, { status: "ACTIVE" })
+      : Promise.resolve([] as PlanningDocument[]),
+    timetableAvailable
+      ? repository.list("teacher_availability", tenantId, {
+          employeeId: teacherId,
+          academicYearId,
+          status: "ACTIVE",
+        })
+      : Promise.resolve([] as PlanningDocument[]),
     repository.list("employee_campus_assignments", tenantId, {
       employeeId: teacherId,
       status: "ACTIVE",
@@ -891,10 +899,18 @@ export async function getTeacherWorkloadWorkspace(
     repository.list("academics_classes", tenantId),
     repository.list("academics_sections", tenantId),
     repository.list("subject_batches", tenantId, { academicYearId, status: "ACTIVE" }),
-    repository.list("timetable_entries", tenantId, { status: "ACTIVE" }),
-    repository.list("timetable_temporary_overrides", tenantId, { status: "ACTIVE" }),
-    repository.list("timetable_period_slots", tenantId, { status: "ACTIVE" }),
-    repository.list("campus_travel_rules", tenantId, { status: "ACTIVE" }),
+    timetableAvailable
+      ? repository.list("timetable_entries", tenantId, { status: "ACTIVE" })
+      : Promise.resolve([] as PlanningDocument[]),
+    timetableAvailable
+      ? repository.list("timetable_temporary_overrides", tenantId, { status: "ACTIVE" })
+      : Promise.resolve([] as PlanningDocument[]),
+    timetableAvailable
+      ? repository.list("timetable_period_slots", tenantId, { status: "ACTIVE" })
+      : Promise.resolve([] as PlanningDocument[]),
+    timetableAvailable
+      ? repository.list("campus_travel_rules", tenantId, { status: "ACTIVE" })
+      : Promise.resolve([] as PlanningDocument[]),
   ]);
   const selectedVersions = selectVersions(
     versions,
@@ -926,7 +942,7 @@ export async function getTeacherWorkloadWorkspace(
     slots,
     travelRules,
   });
-  return {
+  const workspace: TeacherWorkloadWorkspace = {
     teacher: {
       id: text(teacher.id),
       employeeCode: text(teacher.employeeCode),
@@ -960,5 +976,58 @@ export async function getTeacherWorkloadWorkspace(
       campusId: text(version.campusId),
     })),
     ...calculated,
+    timetableAvailable,
+  };
+
+  if (timetableAvailable) return workspace;
+
+  // This aggregate query is the teacher workspace bootstrap used by classes,
+  // attendance and coursework as well as timetable pages. Keep the independent
+  // assignment context available, but do not leak timetable data or fabricate
+  // scheduling gaps when the role has no timetable read access.
+  return {
+    ...workspace,
+    selectedVersions: [],
+    summary: {
+      ...workspace.summary,
+      scheduledPeriods: 0,
+      unscheduledPeriods: 0,
+      permanentPeriods: 0,
+      actualWeeklyPeriods: 0,
+      teachingSessions: 0,
+      substitutionPeriods: 0,
+      cancelledPeriods: 0,
+      maximumWeeklyPeriods: 0,
+      remainingCapacity: 0,
+      overloadPeriods: 0,
+      maximumConsecutivePeriods: 0,
+    },
+    policy: {
+      scopeType: "DEFAULT",
+      inheritedFrom: "Unavailable",
+      isOverride: false,
+      maximumWeeklyPeriods: 0,
+      maximumDailyPeriods: 0,
+      maximumConsecutivePeriods: 0,
+    },
+    campusBreakdown: workspace.campusBreakdown.map((item) => ({
+      ...item,
+      scheduledPeriods: 0,
+      actualPeriods: 0,
+    })),
+    componentBreakdown: workspace.componentBreakdown.map((item) => ({
+      ...item,
+      scheduledPeriods: 0,
+    })),
+    dailyBreakdown: [],
+    assignments: workspace.assignments.map((item) => ({
+      ...item,
+      scheduledPeriods: 0,
+      unscheduledPeriods: 0,
+      status: "UNAVAILABLE",
+    })),
+    timetableEntries: [],
+    availabilityExceptions: [],
+    issues: [],
   };
 }

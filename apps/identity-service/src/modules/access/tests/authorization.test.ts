@@ -5,6 +5,53 @@ import { resolvePrincipalAuthorization } from "../authorization.service";
 import type { RoleRepository } from "../../roles/roles.repository";
 import type { UserRepository } from "../../users/users.repository";
 import { InMemoryTenantCapabilityAccessRepository } from "../tenant-capability-access.repository";
+import type { TenantCapabilityCode } from "@school-erp/types";
+
+async function resolvePermissionsWithDisabledCapabilities(
+  permissionCodes: string[],
+  disabledCapabilities: TenantCapabilityCode[],
+  roleCode = "TENANT_USER",
+) {
+  const access = new InMemoryAccessRepository();
+  await access.assignRole("tenant-1", "user-1", "role-1", { scopeType: "TENANT" });
+  await access.setRolePermissions("tenant-1", "role-1", permissionCodes);
+  const now = new Date();
+  const users = {
+    getByAuthUserId: async () => ({
+      id: "user-1",
+      tenantId: "tenant-1",
+      authUserId: "principal-1",
+      email: "tenant-user@example.com",
+      name: "Tenant user",
+      status: "ACTIVE" as const,
+      createdAt: now,
+      updatedAt: now,
+    }),
+  } as unknown as UserRepository;
+  const roles = {
+    list: async () => [
+      {
+        id: "role-1",
+        tenantId: "tenant-1",
+        code: roleCode,
+        name: roleCode,
+        isSystemRole: false,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+  } as unknown as RoleRepository;
+  const snapshot = await resolvePrincipalAuthorization("tenant-1", "principal-1", {
+    accessRepository: access,
+    userRepository: users,
+    roleRepository: roles,
+    capabilityRepository: new InMemoryTenantCapabilityAccessRepository(
+      new Map([["tenant-1", disabledCapabilities]]),
+    ),
+  });
+  return snapshot?.permissions ?? [];
+}
 
 test("authorization is resolved from active tenant role assignments", async () => {
   const access = new InMemoryAccessRepository();
@@ -124,4 +171,143 @@ test("explicitly disabled tenant capabilities remove their service permissions",
   ]);
   assert.equal(snapshot?.capabilities.FINANCE, false);
   assert.equal(snapshot?.capabilities.ADMISSIONS, true);
+});
+
+test("each disabled tenant capability removes its permission families and leaves unrelated access", async () => {
+  const cases: Array<{
+    capability: TenantCapabilityCode;
+    blocked: string[];
+    retained: string[];
+  }> = [
+    {
+      capability: "STAFF_MANAGEMENT",
+      blocked: [
+        "identity.employee.read",
+        "identity.user.read",
+        "identity.users.read",
+        "identity.cognito-sync.read",
+        "comms.invites.send",
+        "academics.timetable.read",
+        "academics.teaching-assignment.manage",
+      ],
+      retained: ["academics.curriculum.read"],
+    },
+    {
+      capability: "ACADEMICS",
+      blocked: [
+        "academics.classes.read",
+        "settings.academic-units.read",
+        "admissions.application.read",
+        "finance.payment.read",
+      ],
+      retained: ["identity.role.read"],
+    },
+    {
+      capability: "STUDENT_MANAGEMENT",
+      blocked: [
+        "academics.student.read",
+        "academics.attendance.read",
+        "academics.mentoring.assign",
+        "academics.student-subject-choice.manage",
+        "admissions.application.read",
+        "finance.payment.read",
+        "identity.student-access.read",
+      ],
+      retained: ["academics.classes.read"],
+    },
+    {
+      capability: "ADMISSIONS",
+      blocked: ["admissions.application.read"],
+      retained: ["finance.payment.read", "academics.classes.read"],
+    },
+    {
+      capability: "FINANCE",
+      blocked: ["finance.payment.read", "finance.dashboard.read"],
+      retained: ["admissions.application.read", "academics.classes.read"],
+    },
+    {
+      capability: "ATTENDANCE",
+      blocked: ["academics.attendance.read", "academics.attendance.mark"],
+      retained: ["academics.classes.read"],
+    },
+    {
+      capability: "TIMETABLE",
+      blocked: ["academics.timetable.read", "academics.faculty-planning.read"],
+      retained: ["academics.classes.read", "academics.teacher-workload.read"],
+    },
+    {
+      capability: "EXAMS_RESULTS",
+      blocked: [
+        "academics.assessment.read",
+        "academics.examination.read",
+        "academics.marks.record",
+      ],
+      retained: ["academics.attendance.read"],
+    },
+    {
+      capability: "COMMUNICATIONS",
+      blocked: ["academics.daily-update.publish", "settings.notifications.update"],
+      retained: ["academics.classes.read", "comms.invites.send"],
+    },
+    {
+      capability: "LEAVE",
+      blocked: ["leave.request.read"],
+      retained: ["academics.classes.read"],
+    },
+    {
+      capability: "REPORTING",
+      blocked: ["reporting.reports.read"],
+      retained: ["academics.classes.read"],
+    },
+    {
+      capability: "PARENT_STUDENT_PORTAL",
+      blocked: ["identity.student-access.read"],
+      retained: ["academics.student.read", "identity.role.read"],
+    },
+  ];
+
+  for (const scenario of cases) {
+    const permissions = await resolvePermissionsWithDisabledCapabilities(
+      [...scenario.blocked, ...scenario.retained],
+      [scenario.capability],
+    );
+    for (const permission of scenario.blocked) {
+      assert.equal(
+        permissions.includes(permission),
+        false,
+        `${scenario.capability} should remove ${permission}`,
+      );
+    }
+    for (const permission of scenario.retained) {
+      assert.equal(
+        permissions.includes(permission),
+        true,
+        `${scenario.capability} should preserve ${permission}`,
+      );
+    }
+  }
+});
+
+test("disabling the parent/student portal removes portal-role API permissions only", async () => {
+  const portalPermissions = [
+    "identity.student-access.read",
+    "academics.student.read",
+    "finance.fee-order.read",
+  ];
+
+  for (const roleCode of ["PARENT", "STUDENT"]) {
+    const permissions = await resolvePermissionsWithDisabledCapabilities(
+      portalPermissions,
+      ["PARENT_STUDENT_PORTAL"],
+      roleCode,
+    );
+    assert.deepEqual(permissions, [], `${roleCode} API access must be disabled with its portal`);
+  }
+
+  const staffPermissions = await resolvePermissionsWithDisabledCapabilities(
+    portalPermissions,
+    ["PARENT_STUDENT_PORTAL"],
+    "TEACHER",
+  );
+  assert.deepEqual(staffPermissions, ["academics.student.read", "finance.fee-order.read"]);
 });

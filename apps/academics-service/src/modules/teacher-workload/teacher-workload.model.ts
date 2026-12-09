@@ -43,7 +43,7 @@ export interface WorkloadAssignmentView {
   requiredPeriods: number;
   scheduledPeriods: number;
   unscheduledPeriods: number;
-  status: "COMPLETE" | "INCOMPLETE";
+  status: "COMPLETE" | "INCOMPLETE" | "UNAVAILABLE";
   classSetupPath?: string;
 }
 
@@ -108,6 +108,7 @@ export interface TeacherWorkloadWorkspace {
   academicYear: { id: string; name: string; startDate?: string; endDate?: string };
   viewMode: TeacherWorkloadViewMode;
   weekStartDate: string;
+  timetableAvailable?: boolean;
   selectedVersions: Array<{
     id: string;
     name: string;

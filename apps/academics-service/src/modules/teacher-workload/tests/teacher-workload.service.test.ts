@@ -19,7 +19,11 @@ const adminContext = (tenantId = "tenant-one"): RequestContext => ({
   authContext: {
     source: "jwt-claims",
     authenticatedAt: new Date(),
-    user: { id: "admin", source: "jwt-claims", permissions: ["academics.faculty-planning.read"] },
+    user: {
+      id: "admin",
+      source: "jwt-claims",
+      permissions: ["academics.faculty-planning.read", "academics.timetable.read"],
+    },
   },
 });
 
@@ -302,6 +306,46 @@ test("workspace consolidates multiple classes, sections and campuses and keeps r
   );
 });
 
+test("workspace keeps teaching assignments without reading or returning timetable data when access is absent", async () => {
+  const { store } = await seedWorkspace();
+  const queriedCollections: PlanningCollection[] = [];
+  const list = store.list.bind(store);
+  store.list = async (collection, tenantId, filter) => {
+    queriedCollections.push(collection);
+    return list(collection, tenantId, filter);
+  };
+  const context = adminContext();
+  context.authContext!.user!.permissions = ["academics.teacher-workload.read"];
+
+  const result = await getTeacherWorkloadWorkspace(
+    { teacherId: "teacher-one", academicYearId: "year-2026", weekStartDate: "2026-08-03" },
+    context,
+    { store },
+  );
+
+  assert.equal(result.timetableAvailable, false);
+  assert.equal(result.assignments.length, 2);
+  assert.ok(result.assignments.every((item) => item.status === "UNAVAILABLE"));
+  assert.deepEqual(result.selectedVersions, []);
+  assert.deepEqual(result.timetableEntries, []);
+  assert.deepEqual(result.availabilityExceptions, []);
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.summary.scheduledPeriods, 0);
+  assert.equal(result.summary.maximumWeeklyPeriods, 0);
+  assert.equal(result.policy.inheritedFrom, "Unavailable");
+  for (const collection of [
+    "timetable_versions",
+    "teacher_workload_policies",
+    "teacher_availability",
+    "timetable_entries",
+    "timetable_temporary_overrides",
+    "timetable_period_slots",
+    "campus_travel_rules",
+  ] as const) {
+    assert.equal(queriedCollections.includes(collection), false, `${collection} must not be read`);
+  }
+});
+
 test("workspace excludes teaching assignments outside the selected week", async () => {
   const { store, seed } = await seedWorkspace();
   await seed("teaching_assignments_v2", "expired-assignment", {
@@ -473,7 +517,7 @@ test("workspace enforces permission and tenant isolation", async () => {
 test("academic leadership can inspect another teacher workload", async () => {
   const { store } = await seedWorkspace();
   const hod = adminContext();
-  hod.authContext!.user!.permissions = [];
+  hod.authContext!.user!.permissions = ["academics.timetable.read"];
   hod.authContext!.user!.role = "HOD";
 
   const result = await getTeacherWorkloadWorkspace(

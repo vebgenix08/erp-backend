@@ -20,9 +20,55 @@ export interface AuthorizationResolverDependencies {
   capabilityRepository?: TenantCapabilityAccessRepository;
 }
 
+// Prefixes intentionally overlap when a module depends on more than one
+// entitlement. A permission stays available only while every matching
+// capability is enabled (for example, attendance needs Academics,
+// Student Management, and Attendance).
 const capabilityPermissionPrefixes: Partial<Record<TenantCapabilityCode, readonly string[]>> = {
+  STAFF_MANAGEMENT: [
+    "identity.employee.",
+    "identity.user.",
+    "identity.users.",
+    "identity.invites.",
+    "identity.cognito-sync.",
+    "comms.invites.",
+    "academics.teaching-assignment.",
+    "academics.faculty-planning.",
+    "academics.timetable.",
+  ],
+  ACADEMICS: [
+    "academics.",
+    "settings.academic-units.",
+    "settings.academicyears.",
+    "admissions.",
+    "finance.",
+  ],
+  STUDENT_MANAGEMENT: [
+    "academics.student.",
+    "academics.enrollment.",
+    "academics.campus-transfer.",
+    "academics.student-document.",
+    "academics.student-note.",
+    "academics.mentoring.",
+    "academics.student-subject-choice.",
+    "academics.teacher-content.",
+    "academics.attendance.",
+    "academics.assessment.",
+    "academics.examination.",
+    "academics.marks.",
+    "admissions.",
+    "finance.",
+    "identity.student-access.",
+  ],
   ADMISSIONS: ["admissions."],
   FINANCE: ["finance."],
+  ATTENDANCE: ["academics.attendance."],
+  TIMETABLE: ["academics.timetable.", "academics.faculty-planning."],
+  EXAMS_RESULTS: ["academics.assessment.", "academics.examination.", "academics.marks."],
+  COMMUNICATIONS: ["academics.daily-update.", "settings.notifications."],
+  LEAVE: ["leave."],
+  REPORTING: ["reporting."],
+  PARENT_STUDENT_PORTAL: ["identity.student-access."],
 };
 
 function resolveCapabilityAccess(
@@ -69,6 +115,16 @@ export async function resolvePrincipalAuthorization(
   const roleIds = new Set(resolvedRoles.map((role) => role.id));
 
   const capabilities = resolveCapabilityAccess(disabledCapabilities);
+  const portalRoleIds = new Set(
+    capabilities.PARENT_STUDENT_PORTAL
+      ? []
+      : assignments
+          .filter((assignment) => {
+            const roleCode = roleMap.get(assignment.roleId)?.code.trim().toUpperCase();
+            return roleCode === "PARENT" || roleCode === "STUDENT";
+          })
+          .map((assignment) => assignment.roleId),
+  );
   return {
     userId: user.id,
     principalId,
@@ -76,7 +132,7 @@ export async function resolvePrincipalAuthorization(
     roles: resolvedRoles.map((role) => ({ id: role.id, code: role.code, name: role.name })),
     permissions: normalizePermissions(
       bindings
-        .filter((binding) => roleIds.has(binding.roleId))
+        .filter((binding) => roleIds.has(binding.roleId) && !portalRoleIds.has(binding.roleId))
         .map((binding) => binding.permission),
     ).filter((permission) => permissionIsEnabled(permission, capabilities)),
     scopes: assignments.map((assignment) => ({
