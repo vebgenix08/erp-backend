@@ -147,21 +147,35 @@ export async function generateFeeOrderFromEnrollment(
   if (!structure || !schedule)
     throw new ConflictError("fee mapping references inactive configuration");
   let transferCreditMinor = 0;
-  if (annualOrder && annualOrder.status !== "CANCELLED" && annualOrder.status !== "CLOSED") {
-    transferCreditMinor = annualOrder.paidMinor;
-    const closedAt = deps?.now?.() ?? new Date();
-    const closed = await orderRepository.replace(tenantId, {
-      ...annualOrder,
-      status: "CLOSED",
-      ...(payload.transferId ? { transferId: payload.transferId } : {}),
-      closureReason: "CAMPUS_TRANSFER",
-      closedBalanceMinor: annualOrder.balanceMinor,
-      balanceMinor: 0,
-      closedAt,
-      updatedAt: closedAt,
-    });
-    if (!closed)
-      throw new ConflictError("existing annual fee order could not be closed for campus transfer");
+  if (annualOrder) {
+    const isRetryOfSameTransfer =
+      annualOrder.status === "CLOSED" &&
+      annualOrder.closureReason === "CAMPUS_TRANSFER" &&
+      Boolean(payload.transferId) &&
+      annualOrder.transferId === payload.transferId;
+
+    if (isRetryOfSameTransfer) {
+      // A prior attempt can close the source before the destination write fails.
+      // Reuse its paid amount so retrying the same transfer preserves the credit.
+      transferCreditMinor = annualOrder.paidMinor;
+    } else if (annualOrder.status !== "CANCELLED" && annualOrder.status !== "CLOSED") {
+      transferCreditMinor = annualOrder.paidMinor;
+      const closedAt = deps?.now?.() ?? new Date();
+      const closed = await orderRepository.replace(tenantId, {
+        ...annualOrder,
+        status: "CLOSED",
+        ...(payload.transferId ? { transferId: payload.transferId } : {}),
+        closureReason: "CAMPUS_TRANSFER",
+        closedBalanceMinor: annualOrder.balanceMinor,
+        balanceMinor: 0,
+        closedAt,
+        updatedAt: closedAt,
+      });
+      if (!closed)
+        throw new ConflictError(
+          "existing annual fee order could not be closed for campus transfer",
+        );
+    }
   }
   const heads = new Map(
     snapshot.feeHeads

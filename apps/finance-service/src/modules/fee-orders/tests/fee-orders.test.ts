@@ -348,6 +348,51 @@ test("campus transfer preserves source payment and applies transfer credit to th
   assert.equal((await deps.orders.list(tenantId)).length, 2);
 });
 
+test("retrying a campus transfer after destination write failure preserves the paid credit", async () => {
+  const deps = await configuredRepositories();
+  const created = await generateFeeOrderFromEnrollment(student, tenantId, deps);
+  const stored = await deps.orders.getById(tenantId, created.id);
+  if (!stored) throw new Error("fee order was not persisted");
+  await deps.orders.replace(tenantId, {
+    ...stored,
+    paidMinor: 500_000,
+    balanceMinor: stored.totalMinor - 500_000,
+    status: "PARTIALLY_PAID",
+    updatedAt: new Date(),
+  });
+  await configureTargetCampus(deps);
+
+  const create = deps.orders.create.bind(deps.orders);
+  let failDestinationWrite = true;
+  deps.orders.create = async (createTenantId, input) => {
+    if (failDestinationWrite && input.enrollmentId === "enrollment_transfer") {
+      failDestinationWrite = false;
+      throw new Error("simulated transient destination order write failure");
+    }
+    return create(createTenantId, input);
+  };
+  const transfer = {
+    ...student,
+    transferId: "transfer_retry",
+    enrollmentId: "enrollment_transfer",
+    campusId: "campus_north",
+  };
+
+  await assert.rejects(
+    () => generateFeeOrderFromEnrollment(transfer, tenantId, deps),
+    /simulated transient destination order write failure/,
+  );
+  const closedSource = await deps.orders.getById(tenantId, created.id);
+  assert.equal(closedSource?.status, "CLOSED");
+  assert.equal(closedSource?.paidMinor, 500_000);
+  assert.equal(closedSource?.transferId, "transfer_retry");
+
+  const destination = await generateFeeOrderFromEnrollment(transfer, tenantId, deps);
+  assert.equal(destination.transferCreditMinor, 500_000);
+  assert.equal(destination.balanceMinor, 2_500_000);
+  assert.equal((await deps.orders.list(tenantId)).length, 2);
+});
+
 test("campus transfer with an additional fee liability is held for finance review", async () => {
   const deps = await configuredRepositories();
   const created = await generateFeeOrderFromEnrollment(student, tenantId, deps);
