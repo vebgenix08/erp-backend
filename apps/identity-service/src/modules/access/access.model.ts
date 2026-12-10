@@ -214,6 +214,7 @@ const SERVICE_PERMISSION_CODES = [
   "academics.student-subject-choice.read",
   "academics.teaching-group.manage",
   "academics.teaching-group.read",
+  "academics.subject-batch.read",
   "academics.subject-offering.manage",
   "academics.subject-offering.read",
   "academics.timetable.manage",

@@ -66,6 +66,7 @@ export const academicsPermissions = {
     studentSubjectChoiceRead: "academics.student-subject-choice.read",
     teachingGroupManage: "academics.teaching-group.manage",
     teachingGroupRead: "academics.teaching-group.read",
+    subjectBatchRead: "academics.subject-batch.read",
     subjectOfferingManage: "academics.subject-offering.manage",
     subjectOfferingRead: "academics.subject-offering.read",
     timetableManage: "academics.timetable.manage",
