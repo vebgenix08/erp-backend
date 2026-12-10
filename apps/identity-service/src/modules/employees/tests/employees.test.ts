@@ -107,6 +107,38 @@ test("staff invite stops before persistence or Cognito when the role has no perm
   assert.equal((await repository.list("employee-test-tenant")).length, 0);
 });
 
+test("staff invite cannot create a login for a role without a workspace", async () => {
+  const repository = new InMemoryEmployeeRepository();
+  const accessRepository = new InMemoryAccessRepository();
+  const roleRepository = new InMemoryRoleRepository();
+  const role = (await listRoles(context().tenantContext, { repository: roleRepository })).find(
+    (item) => item?.code === "LIBRARIAN",
+  )!;
+  await configureRole(accessRepository, role.id);
+  let inviteCalls = 0;
+  const gateway: StaffIdentityGateway = {
+    invite: async () => {
+      inviteCalls += 1;
+      return { username: "librarian@example.com" };
+    },
+    resend: async () => {},
+    get: async () => ({ username: "librarian@example.com" }),
+    disable: async () => {},
+  };
+
+  await assert.rejects(
+    createEmployee({ ...base, loginEnabled: true, roleIds: [role.id] }, context(), {
+      repository,
+      identityGateway: gateway,
+      accessRepository,
+      roleRepository,
+    }),
+    /workspace is not available/i,
+  );
+  assert.equal(inviteCalls, 0);
+  assert.equal((await repository.list("employee-test-tenant")).length, 0);
+});
+
 test("employee batch lookup selects only requested records from the tenant", async () => {
   const repository = new InMemoryEmployeeRepository();
   const employee = await createEmployee(base, context(), { repository });
