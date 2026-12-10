@@ -137,8 +137,10 @@ export async function createApplication(
     tenant = tenantId(context),
     actor = actorId(context),
     payload = validateApplicationCreateInput(input);
-  if (payload.enquiryId && (await repository.getByEnquiryId(tenant, payload.enquiryId)))
-    throw new ConflictError("an active application already exists for this enquiry");
+  if (payload.enquiryId) {
+    const existing = await repository.getByEnquiryId(tenant, payload.enquiryId);
+    if (existing) return view(existing);
+  }
   const at = now(deps),
     record = await repository.create(tenant, {
       ...payload,

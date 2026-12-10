@@ -304,18 +304,19 @@ test("rejection requires a reason and records immutable review history", async (
   assert.equal(rejected.reviews.length, 1);
 });
 
-test("one enquiry cannot produce multiple active applications", async () => {
+test("retrying an enquiry conversion returns the existing application", async () => {
   const repository = new InMemoryApplicationRepository();
-  await createApplication(input({ enquiryId: "enquiry_1" }), context(), {
+  const first = await createApplication(input({ enquiryId: "enquiry_1" }), context(), {
     repository,
   });
-  await assert.rejects(
-    () =>
-      createApplication(input({ enquiryId: "enquiry_1", studentName: "Another Name" }), context(), {
-        repository,
-      }),
-    ConflictError,
+  const retry = await createApplication(
+    input({ enquiryId: "enquiry_1", studentName: "Another Name" }),
+    context(),
+    { repository },
   );
+  assert.equal(retry.id, first.id);
+  assert.equal(retry.studentName, first.studentName);
+  assert.equal((await repository.list("tenant_alpha")).length, 1);
 });
 
 test("listing never crosses tenant boundaries and cancellation records its reason", async () => {
