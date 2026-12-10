@@ -757,17 +757,19 @@ export async function calculateExaminationResults(
       );
   }
   if (event.papers.length === 0) throw new ConflictError("the event has no papers to calculate");
-  if (
-    scheme.components.some(
-      (component) =>
-        !event.papers.some(
-          (paper) => paper.schemeComponentId === component.id && paper.maximumMarks > 0,
-        ),
-    )
-  )
+  const missingRequiredComponents = scheme.components.filter(
+    (component) =>
+      component.mandatory !== false &&
+      !event.papers.some(
+        (paper) => paper.schemeComponentId === component.id && paper.maximumMarks > 0,
+      ),
+  );
+  if (missingRequiredComponents.length) {
+    const names = missingRequiredComponents.map((component) => component.name || component.code);
     throw new ConflictError(
-      "every required result component must have at least one scheduled paper",
+      `Schedule at least one paper for each missing required result component: ${names.join(", ")}.`,
     );
+  }
   const sourceVersions: ExaminationResultRunRecord["sourceMarkVersions"] = [];
   const markByKey = new Map<string, ExaminationMarkRecord>();
   const canonicalSources: string[] = [

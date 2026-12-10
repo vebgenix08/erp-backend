@@ -5,6 +5,8 @@ import { ForbiddenError, ConflictError } from "@school-erp/errors";
 import { InMemoryPlanningStore } from "../../planning-store/planning-store.repository";
 import { PlanningExaminationRepository } from "../examinations.repository";
 import type { ExaminationEventRecord } from "../examinations.model";
+import type { ExaminationResultRecord } from "../examination-results.model";
+import type { ExaminationSchemeRecord } from "../examination-schemes.model";
 import {
   approveExaminationResults,
   applyExaminationCorrection,
@@ -504,6 +506,99 @@ test("calculates credit results, enforces the approval chain, then publishes a v
   assert.equal(published.status, "PUBLISHED");
   const eventDocument = await dependencies.store.get("examination_events", tenantId, eventId);
   assert.equal(eventDocument?.status, "RESULTS_PUBLISHED");
+});
+
+test("optional components may be omitted while required components produce actionable errors", async () => {
+  const optionalDependencies = await fixture();
+  const optionalScheme = (await optionalDependencies.store.get(
+    "examination_schemes",
+    tenantId,
+    "scheme-result-test",
+  )) as unknown as ExaminationSchemeRecord | null;
+  if (!optionalScheme) throw new Error("expected an examination scheme fixture");
+  const replacedOptionalScheme = await optionalDependencies.store.replace(
+    "examination_schemes",
+    tenantId,
+    optionalScheme.id,
+    optionalScheme.version,
+    {
+      ...optionalScheme,
+      _id: optionalScheme.id,
+      components: [
+        ...optionalScheme.components,
+        {
+          id: "internal-assessment",
+          code: "IA",
+          name: "Internal assessment",
+          maximumMarks: 20,
+          passingMarks: 8,
+          weightagePercentage: 20,
+          mandatory: false,
+        },
+      ],
+      version: optionalScheme.version + 1,
+    },
+  );
+  assert.ok(replacedOptionalScheme);
+  const optionalRun = await calculateExaminationResults(
+    { eventId },
+    context("ACADEMIC_COORDINATOR", "optional-component-calculator", manage),
+    optionalDependencies,
+  );
+  const optionalResult = (
+    await optionalDependencies.store.listPage(
+      "examination_results",
+      tenantId,
+      { eventId, runId: optionalRun.id, candidateId },
+      { skip: 0, limit: 1 },
+    )
+  ).items[0] as unknown as ExaminationResultRecord | undefined;
+  assert.equal(optionalResult?.percentage, 85);
+  assert.deepEqual(
+    optionalResult?.subjects[0]?.components.map((component) => component.componentId),
+    ["final"],
+  );
+
+  const requiredDependencies = await fixture();
+  const requiredScheme = (await requiredDependencies.store.get(
+    "examination_schemes",
+    tenantId,
+    "scheme-result-test",
+  )) as unknown as ExaminationSchemeRecord | null;
+  if (!requiredScheme) throw new Error("expected an examination scheme fixture");
+  const replacedRequiredScheme = await requiredDependencies.store.replace(
+    "examination_schemes",
+    tenantId,
+    requiredScheme.id,
+    requiredScheme.version,
+    {
+      ...requiredScheme,
+      _id: requiredScheme.id,
+      components: [
+        ...requiredScheme.components,
+        {
+          id: "practical",
+          code: "PR",
+          name: "Practical examination",
+          maximumMarks: 50,
+          passingMarks: 20,
+          weightagePercentage: 0,
+          mandatory: true,
+        },
+      ],
+      version: requiredScheme.version + 1,
+    },
+  );
+  assert.ok(replacedRequiredScheme);
+  await assert.rejects(
+    calculateExaminationResults(
+      { eventId },
+      context("ACADEMIC_COORDINATOR", "required-component-calculator", manage),
+      requiredDependencies,
+    ),
+    (error: unknown) =>
+      error instanceof ConflictError && /Practical examination/.test(error.message),
+  );
 });
 
 test("applies absent policy explicitly instead of converting missing marks to zero", async () => {

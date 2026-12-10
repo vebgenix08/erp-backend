@@ -198,6 +198,23 @@ function scheduleIssues(
           paperId: paper.id,
         });
     }
+    const missingRequiredComponents = components.filter(
+      (component) =>
+        component.mandatory !== false &&
+        !event.papers.some(
+          (paper) => paper.schemeComponentId === String(component.id) && paper.maximumMarks > 0,
+        ),
+    );
+    for (const component of missingRequiredComponents) {
+      const name =
+        typeof component.name === "string" && component.name.trim()
+          ? component.name.trim()
+          : String(component.code ?? component.id);
+      issues.push({
+        code: "REQUIRED_RESULT_COMPONENT_UNSCHEDULED",
+        message: `Schedule at least one paper for required result component: ${name}.`,
+      });
+    }
   }
   if (event.papers.length === 0)
     issues.push({

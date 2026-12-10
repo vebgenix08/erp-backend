@@ -229,6 +229,127 @@ test("requires each paper to map a component when the result scheme has several 
   );
 });
 
+test("blocks planning until every required result component has a scheduled paper", async () => {
+  const dependencies = await fixture();
+  const scheme = await dependencies.store.get("examination_schemes", tenantId, "scheme-active");
+  if (!scheme) throw new Error("expected the active scheme to exist");
+  await dependencies.store.replace("examination_schemes", tenantId, scheme.id, 1, {
+    ...scheme,
+    _id: scheme.id,
+    version: 2,
+    components: [
+      {
+        id: "component-internal",
+        code: "IA",
+        name: "Periodic Assessment",
+        maximumMarks: 100,
+        mandatory: true,
+      },
+      {
+        id: "component-final",
+        code: "SA",
+        name: "Term Examination",
+        maximumMarks: 100,
+        mandatory: true,
+      },
+      {
+        id: "component-project",
+        code: "PR",
+        name: "Project",
+        maximumMarks: 50,
+        mandatory: false,
+      },
+    ],
+  });
+  await dependencies.store.insert("subject_offerings", tenantId, {
+    _id: "offering-science-a",
+    id: "offering-science-a",
+    tenantId,
+    campusId,
+    academicYearId,
+    programId,
+    classId,
+    sectionId: "section-a",
+    targetType: "SECTION",
+    curriculumSubjectId: "curriculum-science",
+    status: "ACTIVE",
+  });
+
+  const created = await saveExaminationEvent(
+    eventInput({
+      papers: [{ ...eventInput().papers[0], schemeComponentId: "component-final" }],
+    }),
+    context(),
+    dependencies,
+  );
+  const initialWorkspace = await getExaminationEventWorkspace(
+    { id: created.id },
+    context(),
+    dependencies,
+  );
+  assert.ok(
+    initialWorkspace.issues.some(
+      (issue) =>
+        issue.code === "REQUIRED_RESULT_COMPONENT_UNSCHEDULED" &&
+        issue.message.includes("Periodic Assessment"),
+    ),
+  );
+  assert.ok(
+    !initialWorkspace.issues.some((issue) => issue.message.includes("Project")),
+    "an omitted optional component should not prevent planning",
+  );
+  await assert.rejects(
+    transitionExaminationEvent(
+      { id: created.id, action: "PLAN", expectedVersion: created.version },
+      context(),
+      dependencies,
+    ),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some((field) => field.message.includes("Periodic Assessment")),
+  );
+
+  const completedSchedule = await saveExaminationEvent(
+    eventInput({
+      id: created.id,
+      expectedVersion: created.version,
+      papers: [
+        { ...eventInput().papers[0], schemeComponentId: "component-final" },
+        {
+          id: "paper-science",
+          subjectOfferingId: "offering-science-a",
+          schemeComponentId: "component-internal",
+          examDate: "2026-11-24",
+          startTime: "12:30",
+          durationMinutes: 60,
+          maximumMarks: 100,
+          passingMarks: 40,
+        },
+      ],
+    }),
+    context(),
+    dependencies,
+  );
+  const completedWorkspace = await getExaminationEventWorkspace(
+    { id: completedSchedule.id },
+    context(),
+    dependencies,
+  );
+  assert.deepEqual(completedWorkspace.issues, []);
+  const planned = await transitionExaminationEvent(
+    { id: completedSchedule.id, action: "PLAN", expectedVersion: completedSchedule.version },
+    context(),
+    dependencies,
+  );
+  assert.equal(planned.status, "PLANNED");
+  const validated = await transitionExaminationEvent(
+    { id: completedSchedule.id, action: "VALIDATE", expectedVersion: planned.version },
+    context(),
+    dependencies,
+  );
+  assert.equal(validated.status, "VALIDATED");
+});
+
 test("requires current campus/year references and rejects offerings outside the event scope", async () => {
   const dependencies = await fixture();
   await assert.rejects(
