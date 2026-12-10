@@ -411,8 +411,37 @@ export async function addAcademicResponsibility(
   const repository = store(deps),
     tenantId = tenant(ctx),
     academicYearId = text(input, "academicYearId"),
+    campusId = text(input, "campusId"),
+    academicUnitId = optionalText(input, "academicUnitId"),
+    programId = optionalText(input, "programId"),
     effectiveFrom = date(input, "effectiveFrom");
   const effectiveUntil = optionalDate(input, "effectiveUntil");
+  if (effectiveUntil && effectiveUntil < effectiveFrom)
+    throw new ValidationError([
+      { field: "effectiveUntil", message: "effectiveUntil must be on or after effectiveFrom" },
+    ]);
+  if (["HOD", "PROGRAM_COORDINATOR"].includes(type) && !programId && !academicUnitId)
+    throw new ValidationError([
+      {
+        field: "programId",
+        message: "A program or academic unit is required for this responsibility",
+      },
+    ]);
+  if (programId) {
+    const program = await repository.get("academics_programs", tenantId, programId);
+    if (!program)
+      throw new ValidationError([
+        { field: "programId", message: "Select an existing program in this tenant" },
+      ]);
+    if (String(program.campusId ?? "") !== campusId)
+      throw new ValidationError([
+        { field: "campusId", message: "The selected program does not belong to this campus" },
+      ]);
+    if (academicUnitId && String(program.academicUnitId ?? "") !== academicUnitId)
+      throw new ValidationError([
+        { field: "academicUnitId", message: "The selected program does not belong to this unit" },
+      ]);
+  }
   if (type === "CLASS_TEACHER") {
     const openEnded = new Date("9999-12-31T23:59:59.999Z");
     const overlaps = (from: Date, until: Date | undefined) =>
@@ -473,12 +502,10 @@ export async function addAcademicResponsibility(
     {
       employeeId: text(input, "employeeId"),
       academicYearId,
-      campusId: text(input, "campusId"),
+      campusId,
       responsibilityType: type,
-      ...(optionalText(input, "academicUnitId")
-        ? { academicUnitId: optionalText(input, "academicUnitId") }
-        : {}),
-      ...(optionalText(input, "programId") ? { programId: optionalText(input, "programId") } : {}),
+      ...(academicUnitId ? { academicUnitId } : {}),
+      ...(programId ? { programId } : {}),
       ...(optionalText(input, "academicLevelId")
         ? { academicLevelId: optionalText(input, "academicLevelId") }
         : {}),

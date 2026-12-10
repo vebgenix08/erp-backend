@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { RequestContext } from "@school-erp/api";
+import { ValidationError } from "@school-erp/errors";
 import { InMemoryPlanningStore } from "../../planning-store/planning-store.repository";
 import {
   addAcademicResponsibility,
@@ -317,6 +318,76 @@ test("replacing a class teacher preserves responsibility history", async () => {
   );
   assert.equal(second.status, "ACTIVE");
   assert.equal(second.employeeId, "teacher-two");
+});
+test("program responsibilities require an existing program in the selected campus", async () => {
+  const store = new InMemoryPlanningStore();
+  await store.insert("academics_programs", "tenant", {
+    _id: "program-primary",
+    id: "program-primary",
+    tenantId: "tenant",
+    campusId: "campus-north",
+    academicUnitId: "unit-primary",
+    name: "Primary School",
+    status: "ACTIVE",
+    version: 1,
+  });
+
+  const assignment = await addAcademicResponsibility(
+    {
+      employeeId: "hod",
+      academicYearId: "year-2026",
+      campusId: "campus-north",
+      academicUnitId: "unit-primary",
+      programId: "program-primary",
+      responsibilityType: "HOD",
+      effectiveFrom: "2026-06-01",
+      effectiveUntil: "2026-12-10T18:29:59.999Z",
+    },
+    ctx,
+    { store },
+  );
+
+  assert.equal(assignment.campusId, "campus-north");
+  assert.equal(assignment.programId, "program-primary");
+  assert.equal(assignment.responsibilityType, "HOD");
+  await assert.rejects(
+    addAcademicResponsibility(
+      {
+        employeeId: "hod",
+        academicYearId: "year-2026",
+        campusId: "campus-main",
+        programId: "program-primary",
+        responsibilityType: "HOD",
+        effectiveFrom: "2026-06-01",
+      },
+      ctx,
+      { store },
+    ),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some(
+        (field) =>
+          field.field === "campusId" && field.message.includes("does not belong to this campus"),
+      ),
+  );
+  await assert.rejects(
+    addAcademicResponsibility(
+      {
+        employeeId: "hod",
+        academicYearId: "year-2026",
+        campusId: "campus-north",
+        responsibilityType: "HOD",
+        effectiveFrom: "2026-06-01",
+      },
+      ctx,
+      { store },
+    ),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some(
+        (field) => field.field === "programId" && field.message.includes("required"),
+      ),
+  );
 });
 test("prevents a teacher from holding overlapping class teacher assignments in different sections", async () => {
   const store = new InMemoryPlanningStore();
