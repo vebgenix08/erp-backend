@@ -56,6 +56,32 @@ test("year plan owns a bounded component plan and activates once", async () => {
   assert.equal((await repository.activate("tenant", "admin", plan.id))?.status, "ACTIVE");
   await assert.rejects(() => repository.activate("tenant", "admin", plan.id), /only a draft/);
 });
+test("only one open plan can exist for a subject in a campus and academic year", async () => {
+  const repository = new InMemoryAcademicYearSubjectPlanRepository();
+  const input = {
+    campusId: "campus",
+    academicYearId: "year",
+    academicUnitId: "unit",
+    curriculumId: "cbse",
+    programId: "school",
+    academicLevelId: "grade10",
+    curriculumSubjectId: "physics",
+    appliesToAllSections: true,
+    componentPlans: [
+      {
+        subjectComponentId: "theory",
+        plannedPeriodsPerWeek: 5,
+        preferredSessionLength: 1,
+        isOverride: false,
+      },
+    ],
+  };
+  await repository.create("tenant", "admin", input);
+  await assert.rejects(
+    () => repository.create("tenant", "admin", input),
+    /open academic-year subject plan already exists/,
+  );
+});
 test("subject plan validator reads a nested component identifier", () => {
   const plan = validateAcademicYearSubjectPlan({
     campusId: "campus",

@@ -109,6 +109,14 @@ export class InMemoryAcademicYearSubjectPlanRepository
 interface Document extends AcademicYearSubjectPlanRecord {
   _id: string;
 }
+function isDuplicateKeyError(error: unknown): boolean {
+  return Boolean(
+    error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: unknown }).code === 11000,
+  );
+}
 class MongoAcademicYearSubjectPlanRepository implements AcademicYearSubjectPlanRepository {
   constructor(private readonly collection: CollectionAdapter<Document>) {}
   private from(d: Document | null) {
@@ -154,7 +162,13 @@ class MongoAcademicYearSubjectPlanRepository implements AcademicYearSubjectPlanR
       updatedBy: actorId,
       version: 1,
     };
-    await this.collection.insertOne({ ...record, _id: id });
+    try {
+      await this.collection.insertOne({ ...record, _id: id });
+    } catch (error) {
+      if (isDuplicateKeyError(error))
+        throw new ConflictError("open academic-year subject plan already exists");
+      throw error;
+    }
     return clone(record);
   }
   async activate(tenantId: string, actorId: string, id: string) {
@@ -193,13 +207,13 @@ export function academicYearSubjectPlanRepository(runtime: MongoEnvLike = env())
     )
       return new InMemoryAcademicYearSubjectPlanRepository();
     const collection = await getCollection<Document>("academic_year_subject_plans", runtime);
-    await collection.createIndex({
-      tenantId: 1,
-      campusId: 1,
-      academicYearId: 1,
-      curriculumSubjectId: 1,
-      status: 1,
-    });
+    await collection.createIndex(
+      { tenantId: 1, campusId: 1, academicYearId: 1, curriculumSubjectId: 1 },
+      {
+        unique: true,
+        partialFilterExpression: { status: { $in: ["DRAFT", "ACTIVE"] } },
+      },
+    );
     return new MongoAcademicYearSubjectPlanRepository(createMongoCollectionAdapter(collection));
   })());
 }

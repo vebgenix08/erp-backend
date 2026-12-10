@@ -97,6 +97,14 @@ export class InMemorySubjectComponentRepository implements SubjectComponentRepos
 interface Document extends SubjectComponentRecord {
   _id: string;
 }
+function isDuplicateKeyError(error: unknown): boolean {
+  return Boolean(
+    error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: unknown }).code === 11000,
+  );
+}
 class MongoSubjectComponentRepository implements SubjectComponentRepository {
   constructor(private readonly collection: CollectionAdapter<Document>) {}
   private from(d: Document | null) {
@@ -136,7 +144,13 @@ class MongoSubjectComponentRepository implements SubjectComponentRepository {
       updatedBy: actorId,
       version: 1,
     };
-    await this.collection.insertOne({ ...record, _id: id });
+    try {
+      await this.collection.insertOne({ ...record, _id: id });
+    } catch (error) {
+      if (isDuplicateKeyError(error))
+        throw new ConflictError("active subject component already exists");
+      throw error;
+    }
     return clone(record);
   }
   async deactivate(tenantId: string, actorId: string, id: string, reason: string) {
@@ -174,12 +188,10 @@ export function subjectComponentRepository(runtime: MongoEnvLike = env()) {
     )
       return new InMemorySubjectComponentRepository();
     const collection = await getCollection<Document>("subject_components", runtime);
-    await collection.createIndex({
-      tenantId: 1,
-      curriculumSubjectId: 1,
-      componentType: 1,
-      status: 1,
-    });
+    await collection.createIndex(
+      { tenantId: 1, curriculumSubjectId: 1, componentType: 1 },
+      { unique: true, partialFilterExpression: { status: "ACTIVE" } },
+    );
     return new MongoSubjectComponentRepository(createMongoCollectionAdapter(collection));
   })());
 }

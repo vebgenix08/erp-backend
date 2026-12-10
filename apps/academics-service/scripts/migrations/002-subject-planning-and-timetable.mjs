@@ -78,6 +78,10 @@ try {
         required(component.plannedPeriodsPerWeek, "components.plannedPeriodsPerWeek", subject._id);
       }
       if (
+        new Set(components.map((component) => component.componentType)).size !== components.length
+      )
+        throw new Error(`${subject._id}: component types must be unique`);
+      if (
         subject.credits !== undefined &&
         configured.creditsMeaning !== "CREDITS" &&
         configured.creditsMeaning !== "WEEKLY_PERIODS" &&
@@ -169,23 +173,168 @@ try {
           );
           report.curriculumSubjects += curriculumResult.upsertedCount;
         }
-        const componentPlans = [];
+        const componentPlans = [],
+          componentIdByType = new Map();
         for (const component of components) {
-          const componentId = id("subject_component", `${subject._id}:${component.componentType}`);
-          const componentResult = await collections.subject_components.updateOne(
-            { _id: componentId },
-            {
-              $setOnInsert: {
-                _id: componentId,
-                id: componentId,
+          const matchingComponents = await collections.subject_components
+            .find(
+              {
                 tenantId: subject.tenantId,
                 curriculumSubjectId,
                 componentType: component.componentType,
-                baselinePeriodsPerWeek: component.plannedPeriodsPerWeek,
-                workloadMultiplier: component.workloadMultiplier || 1,
-                preferredSessionLength: component.preferredSessionLength || 1,
-                requiresConsecutivePeriods: component.requiresConsecutivePeriods === true,
                 status: "ACTIVE",
+              },
+              { session },
+            )
+            .limit(2)
+            .toArray();
+          if (matchingComponents.length > 1)
+            throw new Error(
+              `${subject._id}: multiple active ${component.componentType} components already exist; deduplicate before migration`,
+            );
+          let componentId = String(matchingComponents[0]?.id || matchingComponents[0]?._id || "");
+          if (matchingComponents.length) {
+            const existingComponent = matchingComponents[0];
+            const expectedComponent = {
+              baselinePeriodsPerWeek: component.plannedPeriodsPerWeek,
+              workloadMultiplier: component.workloadMultiplier ?? 1,
+              preferredSessionLength: component.preferredSessionLength ?? 1,
+              requiresConsecutivePeriods: component.requiresConsecutivePeriods === true,
+            };
+            const changedFields = Object.entries(expectedComponent)
+              .filter(([field, expected]) => existingComponent[field] !== expected)
+              .map(([field]) => field);
+            if (changedFields.length)
+              throw new Error(
+                `${subject._id}: existing ${component.componentType} component differs from migration config in ${changedFields.join(", ")}; review before migration`,
+              );
+          } else {
+            componentId = id("subject_component", `${subject._id}:${component.componentType}`);
+            const retiredComponent = await collections.subject_components.findOne(
+              { _id: componentId },
+              { session },
+            );
+            if (retiredComponent)
+              throw new Error(
+                `${subject._id}: deterministic ${component.componentType} component ID already exists with status ${retiredComponent.status}; review before migration rather than reusing a retired record`,
+              );
+            const componentResult = await collections.subject_components.updateOne(
+              { _id: componentId },
+              {
+                $setOnInsert: {
+                  _id: componentId,
+                  id: componentId,
+                  tenantId: subject.tenantId,
+                  curriculumSubjectId,
+                  componentType: component.componentType,
+                  baselinePeriodsPerWeek: component.plannedPeriodsPerWeek,
+                  workloadMultiplier: component.workloadMultiplier || 1,
+                  preferredSessionLength: component.preferredSessionLength || 1,
+                  requiresConsecutivePeriods: component.requiresConsecutivePeriods === true,
+                  status: "ACTIVE",
+                  createdAt: now,
+                  createdBy: actor,
+                  updatedAt: now,
+                  updatedBy: actor,
+                  version: 1,
+                  migrationKey: `legacy-subject:${subject._id}`,
+                },
+              },
+              { upsert: true, session },
+            );
+            report.components += componentResult.upsertedCount;
+          }
+          componentIdByType.set(component.componentType, componentId);
+          componentPlans.push({
+            subjectComponentId: componentId,
+            plannedPeriodsPerWeek: component.plannedPeriodsPerWeek,
+            preferredSessionLength: component.preferredSessionLength || 1,
+            isOverride: false,
+          });
+        }
+        const matchingPlans = await collections.academic_year_subject_plans
+          .find(
+            {
+              tenantId: subject.tenantId,
+              campusId: subject.campusId,
+              academicYearId: configured.academicYearId,
+              curriculumSubjectId,
+              status: { $in: ["DRAFT", "ACTIVE"] },
+            },
+            { session },
+          )
+          .limit(2)
+          .toArray();
+        if (matchingPlans.length > 1)
+          throw new Error(
+            `${subject._id}: multiple open subject plans already exist; deduplicate before migration`,
+          );
+        let planId = String(matchingPlans[0]?.id || matchingPlans[0]?._id || "");
+        if (matchingPlans.length) {
+          const existingPlan = matchingPlans[0];
+          if (existingPlan.status !== "ACTIVE")
+            throw new Error(
+              `${subject._id}: an open draft subject plan already exists; review before migration`,
+            );
+          const expectedPlanScope = {
+            academicUnitId: configured.academicUnitId,
+            curriculumId: configured.curriculumId,
+            programId: configured.programId,
+            academicLevelId: configured.academicLevelId,
+            appliesToAllSections: true,
+          };
+          const scopeChanges = Object.entries(expectedPlanScope)
+            .filter(([field, expected]) => existingPlan[field] !== expected)
+            .map(([field]) => field);
+          if (scopeChanges.length)
+            throw new Error(
+              `${subject._id}: active subject plan differs from migration scope in ${scopeChanges.join(", ")}; review before migration`,
+            );
+          const normalizeComponentPlans = (items = []) =>
+            items
+              .map((item) => ({
+                subjectComponentId: String(item.subjectComponentId),
+                plannedPeriodsPerWeek: item.plannedPeriodsPerWeek,
+                preferredSessionLength: item.preferredSessionLength || 1,
+                isOverride: item.isOverride === true,
+              }))
+              .sort((a, b) => a.subjectComponentId.localeCompare(b.subjectComponentId));
+          if (
+            JSON.stringify(normalizeComponentPlans(existingPlan.componentPlans)) !==
+            JSON.stringify(normalizeComponentPlans(componentPlans))
+          )
+            throw new Error(
+              `${subject._id}: an active subject plan already exists with different component settings; review before migration`,
+            );
+        } else {
+          planId = id("subject_plan", `${subject._id}:${configured.academicYearId}`);
+          const existingDeterministicPlan = await collections.academic_year_subject_plans.findOne(
+            { _id: planId },
+            { session },
+          );
+          if (existingDeterministicPlan)
+            throw new Error(
+              `${subject._id}: deterministic subject plan ID already exists with status ${existingDeterministicPlan.status}; review before migration rather than reusing a retired or mismatched record`,
+            );
+          const planResult = await collections.academic_year_subject_plans.updateOne(
+            { _id: planId },
+            {
+              $setOnInsert: {
+                _id: planId,
+                id: planId,
+                tenantId: subject.tenantId,
+                campusId: subject.campusId,
+                academicYearId: configured.academicYearId,
+                academicUnitId: configured.academicUnitId,
+                curriculumId: configured.curriculumId,
+                programId: configured.programId,
+                academicLevelId: configured.academicLevelId,
+                curriculumSubjectId,
+                appliesToAllSections: true,
+                componentPlans,
+                status: "ACTIVE",
+                activatedAt: now,
+                activatedBy: actor,
                 createdAt: now,
                 createdBy: actor,
                 updatedAt: now,
@@ -196,45 +345,8 @@ try {
             },
             { upsert: true, session },
           );
-          report.components += componentResult.upsertedCount;
-          componentPlans.push({
-            subjectComponentId: componentId,
-            plannedPeriodsPerWeek: component.plannedPeriodsPerWeek,
-            preferredSessionLength: component.preferredSessionLength || 1,
-            isOverride: false,
-          });
+          report.plans += planResult.upsertedCount;
         }
-        const planId = id("subject_plan", `${subject._id}:${configured.academicYearId}`);
-        const planResult = await collections.academic_year_subject_plans.updateOne(
-          { _id: planId },
-          {
-            $setOnInsert: {
-              _id: planId,
-              id: planId,
-              tenantId: subject.tenantId,
-              campusId: subject.campusId,
-              academicYearId: configured.academicYearId,
-              academicUnitId: configured.academicUnitId,
-              curriculumId: configured.curriculumId,
-              programId: configured.programId,
-              academicLevelId: configured.academicLevelId,
-              curriculumSubjectId,
-              appliesToAllSections: true,
-              componentPlans,
-              status: "ACTIVE",
-              activatedAt: now,
-              activatedBy: actor,
-              createdAt: now,
-              createdBy: actor,
-              updatedAt: now,
-              updatedBy: actor,
-              version: 1,
-              migrationKey: `legacy-subject:${subject._id}`,
-            },
-          },
-          { upsert: true, session },
-        );
-        report.plans += planResult.upsertedCount;
         const legacyAssignments = await collections.teaching_assignments
           .find(
             { tenantId: subject.tenantId, subjectId: subject._id, status: "ACTIVE" },
@@ -307,14 +419,15 @@ try {
           );
           report.groups += groupResult.upsertedCount;
           for (const component of components) {
-            const componentId = id(
-                "subject_component",
-                `${subject._id}:${component.componentType}`,
-              ),
-              offeringId = id(
-                "subject_offering",
-                `${subject._id}:${assignment.sectionId}:${component.componentType}`,
+            const componentId = componentIdByType.get(component.componentType);
+            if (!componentId)
+              throw new Error(
+                `${subject._id}: unable to resolve ${component.componentType} component`,
               );
+            const offeringId = id(
+              "subject_offering",
+              `${subject._id}:${assignment.sectionId}:${component.componentType}`,
+            );
             const offeringResult = await collections.subject_offerings.updateOne(
               { _id: offeringId },
               {
