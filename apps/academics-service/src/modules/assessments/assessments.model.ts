@@ -115,6 +115,8 @@ export interface TeacherMarksOffering {
   id: string;
   campusId: string;
   campusName: string;
+  programId?: string;
+  programName?: string;
   subjectName: string;
   classId?: string;
   className?: string;

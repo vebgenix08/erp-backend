@@ -177,6 +177,8 @@ const assignmentOffering = (assignment: WorkloadAssignmentView): TeacherMarksOff
   id: assignment.subjectOfferingId,
   campusId: assignment.campusId,
   campusName: assignment.campusName,
+  ...(assignment.programId ? { programId: assignment.programId } : {}),
+  ...(assignment.programName ? { programName: assignment.programName } : {}),
   subjectName: assignment.subjectName,
   ...(assignment.classId ? { classId: assignment.classId } : {}),
   ...(assignment.className ? { className: assignment.className } : {}),

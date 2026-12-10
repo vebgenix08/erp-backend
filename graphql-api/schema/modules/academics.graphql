@@ -3078,6 +3078,8 @@ type TeacherMarksOffering {
   id: ID!
   campusId: ID!
   campusName: String!
+  programId: ID
+  programName: String
   subjectName: String!
   classId: ID
   className: String

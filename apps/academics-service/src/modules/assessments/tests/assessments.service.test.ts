@@ -94,6 +94,8 @@ const workload: TeacherWorkloadWorkspace = {
       id: "assignment-one",
       campusId: "campus-main",
       campusName: "Main Campus",
+      programId: "program-school",
+      programName: "Primary School",
       classId: "class-eight",
       className: "Class 8",
       sectionId: "section-a",
@@ -194,6 +196,7 @@ test("teacher marks workspace uses assigned offering, active roster and submitte
   const deps = await dependencies();
   const result = await getTeacherMarksWorkspace({ academicYearId }, context("TEACHER"), deps);
   assert.equal(result.selectedOffering?.id, "offering-mathematics");
+  assert.equal(result.selectedOffering?.programName, "Primary School");
   assert.equal(result.selectedAssessment?.maximumMarks, 25);
   assert.equal(result.students.length, 2);
   assert.deepEqual(
