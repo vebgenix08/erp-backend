@@ -320,6 +320,62 @@ test("HOD workspace includes only the assigned program", async () => {
   assert.deepEqual(result.assessments, []);
 });
 
+test("HOD workspace follows the selected campus and does not fall back to another campus", async () => {
+  const deps = await dependencies();
+  const northResponsibility = {
+    id: "responsibility-hod-north",
+    responsibilityType: "HOD" as const,
+    campusId: "campus-north",
+    campusName: "Aarohan North Learning Campus",
+    academicUnitId: "unit-primary",
+    programId: "program-primary",
+    programName: "Primary School",
+    effectiveFrom: "2026-06-01T00:00:00.000Z",
+  };
+  const multiCampusWorkspace: TeacherWorkloadWorkspace = {
+    ...workspace,
+    teacher: {
+      ...workspace.teacher,
+      campusIds: ["campus-main", "campus-north"],
+    },
+    responsibilities: [...workspace.responsibilities, northResponsibility],
+    campusBreakdown: [
+      {
+        campusId: "campus-main",
+        campusName: "Greenfield Campus",
+        requiredPeriods: 0,
+        scheduledPeriods: 0,
+        actualPeriods: 0,
+      },
+      {
+        campusId: "campus-north",
+        campusName: "Aarohan North Learning Campus",
+        requiredPeriods: 0,
+        scheduledPeriods: 0,
+        actualPeriods: 0,
+      },
+    ],
+  };
+
+  const result = await getTeacherDepartmentWorkspace({ campusId: "campus-north" }, context(), {
+    ...deps,
+    workspaceReader: async () => multiCampusWorkspace,
+  });
+
+  assert.equal(result.scope.campusId, "campus-north");
+  assert.equal(result.scope.campusName, "Aarohan North Learning Campus");
+  assert.equal(result.scope.programName, "Primary School");
+  assert.equal(result.summary.classes, 0);
+});
+
+test("HOD workspace rejects a selected campus outside its active academic responsibilities", async () => {
+  const deps = await dependencies();
+  await assert.rejects(
+    () => getTeacherDepartmentWorkspace({ campusId: "campus-north" }, context(), deps),
+    /HOD responsibility with program or academic-unit scope/,
+  );
+});
+
 test("department reports return date-range attendance and assessment-level results", async () => {
   const deps = await dependencies();
   await deps.planning.insert("attendance_sessions", tenantId, {

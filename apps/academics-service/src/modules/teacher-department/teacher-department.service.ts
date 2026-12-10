@@ -322,7 +322,9 @@ async function buildTeacherAcademicScopeWorkspace(
         : scopes[0]
       : input.responsibilityId
         ? scopes.find((item) => item.id === input.responsibilityId)
-        : scopes[0];
+        : input.campusId
+          ? scopes.find((item) => item.campusId === input.campusId)
+          : scopes[0];
   if (!selected) {
     throw new NotFoundError(
       responsibilityType === "LEADERSHIP"
