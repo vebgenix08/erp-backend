@@ -172,6 +172,17 @@ test("promotion before class mapping automatically creates the missing annual or
 test("promotion creates one annual fee order for the new academic year", async () => {
   const deps = await configuredRepositories();
   const previousYearOrder = await generateFeeOrderFromEnrollment(student, tenantId, deps);
+  const previousYearOrderRecord = await deps.orders.getById(tenantId, previousYearOrder.id);
+  if (!previousYearOrderRecord) throw new Error("previous-year order was not persisted");
+  const { closedAt: _closedAt, ...previousYearOrderInput } = previousYearOrderRecord;
+  const previousYearPartiallyPaid = {
+    ...previousYearOrderInput,
+    paidMinor: 500_000,
+    balanceMinor: previousYearOrder.totalMinor - 500_000,
+    status: "PARTIALLY_PAID" as const,
+    updatedAt: new Date("2026-07-01T00:00:00.000Z"),
+  };
+  await deps.orders.replace(tenantId, previousYearPartiallyPaid);
   const nextAcademicYearId = "2027-2028";
   const nextSchedule = await deps.configuration.createSchedule(tenantId, "admin_1", {
     campusId: student.campusId,
@@ -208,11 +219,15 @@ test("promotion creates one annual fee order for the new academic year", async (
   };
   const created = await generateFeeOrderFromEnrollment(promotedEnrollment, tenantId, deps);
   const retry = await generateFeeOrderFromEnrollment(promotedEnrollment, tenantId, deps);
+  const preservedPreviousYearOrder = await deps.orders.getById(tenantId, previousYearOrder.id);
 
   assert.ok(created.id !== previousYearOrder.id);
   assert.equal(created.academicYearId, nextAcademicYearId);
   assert.equal(created.totalMinor, 2_750_000);
   assert.equal(retry.id, created.id);
+  assert.equal(preservedPreviousYearOrder?.paidMinor, 500_000);
+  assert.equal(preservedPreviousYearOrder?.balanceMinor, previousYearOrder.totalMinor - 500_000);
+  assert.equal(preservedPreviousYearOrder?.status, "PARTIALLY_PAID");
   assert.equal((await deps.orders.list(tenantId)).length, 2);
 });
 
