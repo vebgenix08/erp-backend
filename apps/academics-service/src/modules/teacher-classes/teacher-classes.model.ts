@@ -18,10 +18,19 @@ export interface TeacherClassStudentView {
   status: string;
 }
 
+export interface TeacherClassAttendanceSummary {
+  sessionCount: number;
+  presentCount: number;
+  absentCount: number;
+  recordedCount: number;
+  attendanceRate: number | null;
+}
+
 export interface TeacherClassWorkspace {
   teacher: TeacherWorkloadWorkspace["teacher"];
   academicYear: TeacherWorkloadWorkspace["academicYear"];
   assignment: WorkloadAssignmentView;
   students: TeacherClassStudentView[];
   timetableEntries: WorkloadLessonView[];
+  attendanceSummary: TeacherClassAttendanceSummary;
 }

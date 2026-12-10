@@ -3,6 +3,8 @@ import test from "node:test";
 import type { RequestContext } from "@school-erp/api";
 import { InMemoryPlanningStore } from "../../planning-store/planning-store.repository";
 import { InMemoryStudentRepository } from "../../students/students.repository";
+import type { AttendanceRepository } from "../../attendance/attendance.repository";
+import type { AttendanceSessionRecord } from "../../attendance/attendance.model";
 import type { TeacherWorkloadWorkspace } from "../../teacher-workload/teacher-workload.model";
 import { getTeacherClassWorkspace } from "../teacher-classes.service";
 
@@ -172,6 +174,64 @@ test("teacher class workspace returns only the roster and timetable for an assig
   assert.equal(result.students.length, 1);
   assert.equal(result.students[0]?.studentName, "Aarav Sharma");
   assert.equal(result.timetableEntries.length, 1);
+  assert.deepEqual(result.attendanceSummary, {
+    sessionCount: 0,
+    presentCount: 0,
+    absentCount: 0,
+    recordedCount: 0,
+    attendanceRate: null,
+  });
+});
+
+test("teacher class workspace summarizes submitted attendance for its assigned subject only", async () => {
+  const makeRecord = (
+    id: string,
+    subjectOfferingId: string,
+    status: "DRAFT" | "SUBMITTED",
+    studentStatuses: Array<"PRESENT" | "ABSENT">,
+  ) =>
+    ({
+      id,
+      subjectOfferingId,
+      status,
+      students: studentStatuses.map((studentStatus, index) => ({
+        studentId: `student-${id}-${index}`,
+        enrollmentId: `enrollment-${id}-${index}`,
+        studentName: `Student ${index + 1}`,
+        status: studentStatus,
+      })),
+    }) as AttendanceSessionRecord;
+  const records = [
+    makeRecord("submitted-math", "offering-mathematics", "SUBMITTED", [
+      "PRESENT",
+      "PRESENT",
+      "ABSENT",
+    ]),
+    makeRecord("draft-math", "offering-mathematics", "DRAFT", ["PRESENT"]),
+    makeRecord("submitted-science", "offering-science", "SUBMITTED", ["ABSENT", "ABSENT"]),
+  ];
+  const attendance = {
+    listByTeacher: async (tenantId: string, employeeId: string, academicYearId: string) => {
+      assert.equal(tenantId, "tenant-teacher-class");
+      assert.equal(employeeId, "employee-teacher");
+      assert.equal(academicYearId, "year-2026");
+      return records;
+    },
+  } as AttendanceRepository;
+
+  const result = await getTeacherClassWorkspace(
+    { academicYearId: "year-2026", subjectOfferingId: "offering-mathematics" },
+    context(),
+    { ...(await dependencies()), attendance },
+  );
+
+  assert.deepEqual(result.attendanceSummary, {
+    sessionCount: 1,
+    presentCount: 2,
+    absentCount: 1,
+    recordedCount: 3,
+    attendanceRate: 66.7,
+  });
 });
 
 test("teacher class workspace rejects an offering outside the authenticated assignment scope", async () => {

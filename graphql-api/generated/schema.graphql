@@ -2360,6 +2360,14 @@ type TeacherClassWorkspace {
   assignment: TeacherWorkloadAssignment!
   students: [TeacherClassStudent!]!
   timetableEntries: [TeacherWorkloadLesson!]!
+  attendanceSummary: TeacherClassAttendanceSummary!
+}
+type TeacherClassAttendanceSummary {
+  sessionCount: Int!
+  presentCount: Int!
+  absentCount: Int!
+  recordedCount: Int!
+  attendanceRate: Float
 }
 input TeacherHistoryPageInput {
   academicYearId: ID
