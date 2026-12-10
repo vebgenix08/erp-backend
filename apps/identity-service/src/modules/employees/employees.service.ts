@@ -5,8 +5,10 @@ import type { NumberingContext } from "@school-erp/numbering";
 import { issueConfiguredNumber } from "@school-erp/service-client";
 import { requireTenantId } from "@school-erp/tenancy";
 import { accessRepository, type AccessRepository } from "../access/access.repository";
+import { assertRoleReadyForWorkspace } from "../access/role-readiness";
 import type { AccessScope } from "../access/access.model";
 import { listRoles } from "../roles/roles.service";
+import type { RoleRepository } from "../roles/roles.repository";
 import { userRepository, type UserRepository } from "../users/users.repository";
 import {
   employeeInviteAttemptRepository,
@@ -29,6 +31,7 @@ import {
 export interface EmployeeServiceDeps {
   repository?: EmployeeRepository;
   accessRepository?: AccessRepository;
+  roleRepository?: RoleRepository | Promise<RoleRepository>;
   userRepository?: UserRepository | Promise<UserRepository>;
   inviteAttemptRepository?: EmployeeInviteAttemptRepository;
   identityGateway?: StaffIdentityGateway;
@@ -63,14 +66,36 @@ function makeEmployeeId() {
   return `employee_${crypto.randomUUID()}`;
 }
 
-async function resolveRoles(context: RequestContext, roleIds: string[]): Promise<RoleView[]> {
-  const roles = await listRoles(context.tenantContext);
+async function resolveRoles(
+  context: RequestContext,
+  roleIds: string[],
+  deps: EmployeeServiceDeps,
+): Promise<RoleView[]> {
+  const roles = await listRoles(
+    context.tenantContext,
+    deps.roleRepository ? { repository: deps.roleRepository } : undefined,
+  );
   const selected = roleIds
     .map((roleId) => roles.find((role) => role?.id === roleId))
     .filter((role): role is RoleView => Boolean(role));
   if (selected.length !== roleIds.length) {
     throw new ValidationError([{ field: "roleIds", message: "one or more roles are invalid" }]);
   }
+  if (selected.some((role) => !role.isActive)) {
+    throw new ValidationError([{ field: "roleIds", message: "inactive roles cannot be assigned" }]);
+  }
+  if (selected.some((role) => role.code === "STUDENT" || role.code === "PARENT")) {
+    throw new ValidationError([
+      {
+        field: "roleIds",
+        message: "Student and Parent logins must be created from linked portal accounts",
+      },
+    ]);
+  }
+  const bindings = await (deps.accessRepository ?? accessRepository).listRolePermissions(
+    requireTenantId(context.tenantContext),
+  );
+  for (const role of selected) assertRoleReadyForWorkspace(role, bindings);
   return selected;
 }
 
@@ -110,6 +135,10 @@ async function reconcileErpIdentity(
   deps: EmployeeServiceDeps,
 ) {
   if (!employee.email) throw new ConflictError("employee login email is missing");
+  const roleBindings = await (deps.accessRepository ?? accessRepository).listRolePermissions(
+    employee.tenantId,
+  );
+  for (const role of roles) assertRoleReadyForWorkspace(role, roleBindings);
   const users = await (deps.userRepository ?? userRepository());
   const assignments = deps.accessRepository ?? accessRepository;
   let user = await users.getByEmail(employee.tenantId, employee.email);
@@ -304,7 +333,7 @@ export async function createEmployee(
   if (payload.loginEnabled) {
     requirePermission(context.authContext, employeePermissions.invite);
     if (!deps.identityGateway) throw new Error("staff identity gateway is required");
-    selectedRoles = await resolveRoles(context, payload.roleIds);
+    selectedRoles = await resolveRoles(context, payload.roleIds, deps);
   }
 
   const id = makeEmployeeId();
@@ -387,7 +416,7 @@ export async function resendEmployeeInvite(
     throw new ConflictError("employee invite cannot be resent");
   }
   if (!deps.identityGateway) throw new Error("staff identity gateway is required");
-  const roles = await resolveRoles(context, employee.pendingRoleIds ?? []);
+  const roles = await resolveRoles(context, employee.pendingRoleIds ?? [], deps);
   if (!roles.length) throw new ConflictError("employee invite has no pending role assignment");
   let knownIdentity: IdentityResult | undefined;
   try {

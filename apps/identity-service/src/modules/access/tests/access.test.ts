@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createTenantContext } from "@school-erp/tenancy";
 import { InMemoryIdentityAuditRepository } from "../identity-audit.repository";
 import { InMemoryAccessRepository } from "../access.repository";
-import { saveRolePermissions } from "../access.service";
+import { assignUserRole, saveRolePermissions } from "../access.service";
 import { InMemoryRoleRepository } from "../../roles/roles.repository";
 import { resolvePrincipalAuthorization } from "../authorization.service";
 import type { UserRepository } from "../../users/users.repository";
@@ -77,6 +77,10 @@ test("permission changes reject missing roles and keep Tenant Admin access immut
     name: "Parent",
     isSystemRole: true,
   });
+  const unconfiguredRole = await roles.create(tenantId, {
+    code: "UNCONFIGURED",
+    name: "Unconfigured Role",
+  });
   await access.assignRole(tenantId, "accountant-user", accountant.id, { scopeType: "TENANT" });
   const context = {
     requestId: "request_1",
@@ -91,7 +95,7 @@ test("permission changes reject missing roles and keep Tenant Admin access immut
       authenticatedAt: new Date(),
       user: {
         id: "admin-user",
-        permissions: ["identity.permissions.assign" as const],
+        permissions: ["identity.permissions.assign" as const, "identity.role.assign" as const],
         source: "headers" as const,
       },
     },
@@ -147,6 +151,39 @@ test("permission changes reject missing roles and keep Tenant Admin access immut
     ["finance.payment.read"],
   );
   assert.equal(audit.records.length, 1);
+
+  await assert.rejects(
+    assignUserRole(
+      { userId: "new-user", roleId: unconfiguredRole.id, scope: { scopeType: "TENANT" } },
+      context,
+      dependencies,
+    ),
+    /no permissions configured/i,
+  );
+  const assignment = await assignUserRole(
+    { userId: "new-user", roleId: accountant.id, scope: { scopeType: "TENANT" } },
+    context,
+    dependencies,
+  );
+  assert.equal(assignment.userId, "new-user");
+  await assignUserRole(
+    { userId: "tenant-admin-user", roleId: tenantAdmin.id, scope: { scopeType: "TENANT" } },
+    context,
+    dependencies,
+  );
+  assert.ok(
+    (await access.listRolePermissions(tenantId)).some(
+      (binding) => binding.roleId === tenantAdmin.id,
+    ),
+  );
+  await assert.rejects(
+    assignUserRole(
+      { userId: "new-student", roleId: student.id, scope: { scopeType: "TENANT" } },
+      context,
+      dependencies,
+    ),
+    /linked student or parent account/i,
+  );
 
   const now = new Date();
   const users = {

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { RequestContext } from "@school-erp/api";
 import { InMemoryAccessRepository } from "../../access/access.repository";
+import { InMemoryRoleRepository } from "../../roles/roles.repository";
 import { createRole, listRoles } from "../../roles/roles.service";
 import { InMemoryUserRepository, type UserRepository } from "../../users/users.repository";
 import { InMemoryEmployeeInviteAttemptRepository } from "../employee-invite-attempts.repository";
@@ -61,12 +62,49 @@ const base = {
   scopeType: "CAMPUS",
 };
 
+async function configureRole(access: InMemoryAccessRepository, roleId: string) {
+  await access.setRolePermissions("employee-test-tenant", roleId, ["academics.student.read"]);
+}
+
 test("employee can be created without ERP login", async () => {
   const repository = new InMemoryEmployeeRepository();
   const result = await createEmployee(base, context(), { repository });
   assert.equal(result.employeeCode, "EMP-000001");
   assert.equal(result.loginStatus, "NONE");
   assert.equal((await listEmployees(context(), { repository })).length, 1);
+});
+
+test("staff invite stops before persistence or Cognito when the role has no permissions", async () => {
+  const repository = new InMemoryEmployeeRepository();
+  const accessRepository = new InMemoryAccessRepository();
+  const roleRepository = new InMemoryRoleRepository();
+  const role = await createRole(
+    context().tenantContext,
+    { code: "UNCONFIGURED_STAFF", name: "Unconfigured Staff" },
+    { repository: roleRepository },
+  );
+  let inviteCalls = 0;
+  const gateway: StaffIdentityGateway = {
+    invite: async () => {
+      inviteCalls += 1;
+      return { username: "unconfigured@example.com" };
+    },
+    resend: async () => {},
+    get: async () => ({ username: "unconfigured@example.com" }),
+    disable: async () => {},
+  };
+
+  await assert.rejects(
+    createEmployee({ ...base, loginEnabled: true, roleIds: [role!.id] }, context(), {
+      repository,
+      accessRepository,
+      roleRepository,
+      identityGateway: gateway,
+    }),
+    /no permissions configured/i,
+  );
+  assert.equal(inviteCalls, 0);
+  assert.equal((await repository.list("employee-test-tenant")).length, 0);
 });
 
 test("employee batch lookup selects only requested records from the tenant", async () => {
@@ -296,7 +334,9 @@ test("employee campus changes synchronize active campus-scoped role assignments"
 
 test("invite failure preserves employee for recovery", async () => {
   const repository = new InMemoryEmployeeRepository();
+  const accessRepository = new InMemoryAccessRepository();
   const role = await createRole(context().tenantContext, { code: "TEACHER", name: "Teacher" });
+  await configureRole(accessRepository, role!.id);
   const gateway: StaffIdentityGateway = {
     invite: async () => {
       throw new Error("provider unavailable");
@@ -308,7 +348,7 @@ test("invite failure preserves employee for recovery", async () => {
   const result = await createEmployee(
     { ...base, loginEnabled: true, roleIds: [role!.id] },
     context(),
-    { repository, identityGateway: gateway, accessRepository: new InMemoryAccessRepository() },
+    { repository, identityGateway: gateway, accessRepository },
   );
   assert.equal(result.loginStatus, "FAILED");
   assert.equal((await listEmployees(context(), { repository })).length, 1);
@@ -316,9 +356,11 @@ test("invite failure preserves employee for recovery", async () => {
 
 test("failed staff invite can be resent", async () => {
   const repository = new InMemoryEmployeeRepository();
+  const accessRepository = new InMemoryAccessRepository();
   const role = (await listRoles(context().tenantContext)).find(
     (item) => item?.code === "ACCOUNTANT",
   );
+  await configureRole(accessRepository, role!.id);
   let fail = true;
   const gateway: StaffIdentityGateway = {
     invite: async () => {
@@ -341,11 +383,12 @@ test("failed staff invite can be resent", async () => {
       roleIds: [role!.id],
     },
     context(),
-    { repository, identityGateway: gateway, accessRepository: new InMemoryAccessRepository() },
+    { repository, identityGateway: gateway, accessRepository },
   );
   const resent = await resendEmployeeInvite(failed.id, context(), {
     repository,
     identityGateway: gateway,
+    accessRepository,
     inviteRetryCooldownMs: 0,
   });
   assert.equal(resent.loginStatus, "INVITED");
@@ -354,7 +397,9 @@ test("failed staff invite can be resent", async () => {
 
 test("resend refuses a Cognito identity owned by another tenant", async () => {
   const repository = new InMemoryEmployeeRepository();
+  const accessRepository = new InMemoryAccessRepository();
   const role = (await listRoles(context().tenantContext)).find((item) => item?.code === "TEACHER")!;
+  await configureRole(accessRepository, role.id);
   const gateway: StaffIdentityGateway = {
     invite: async () => {
       throw new Error("User account already exists");
@@ -372,13 +417,13 @@ test("resend refuses a Cognito identity owned by another tenant", async () => {
   const failed = await createEmployee(
     { ...base, email: "shared@example.com", loginEnabled: true, roleIds: [role.id] },
     context(),
-    { repository, identityGateway: gateway, accessRepository: new InMemoryAccessRepository() },
+    { repository, identityGateway: gateway, accessRepository },
   );
 
   const retried = await resendEmployeeInvite(failed.id, context(), {
     repository,
     identityGateway: gateway,
-    accessRepository: new InMemoryAccessRepository(),
+    accessRepository,
     inviteRetryCooldownMs: 0,
   });
 
@@ -410,6 +455,7 @@ test("retry reconciles Cognito success after ERP identity write failure", async 
     delete: (...args) => realUsers.delete(...args),
   };
   const role = (await listRoles(context().tenantContext)).find((item) => item?.code === "TEACHER")!;
+  await configureRole(accessRepository, role.id);
   const gateway: StaffIdentityGateway = {
     invite: async () => ({ username: "cognito-teacher", subject: "cognito-subject" }),
     get: async () => ({ username: "cognito-teacher", subject: "cognito-subject" }),
@@ -449,6 +495,7 @@ test("retry reconciles an already confirmed Cognito user without resending an in
   const accessRepository = new InMemoryAccessRepository();
   const users = new InMemoryUserRepository();
   const role = (await listRoles(context().tenantContext)).find((item) => item?.code === "TEACHER")!;
+  await configureRole(accessRepository, role.id);
   let resendCalls = 0;
   const gateway: StaffIdentityGateway = {
     invite: async () => {

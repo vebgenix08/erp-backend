@@ -17,6 +17,7 @@ import { accessRepository, type AccessRepository } from "./access.repository";
 import { validatePermissions, validateScope } from "./access.validator";
 import { identityAuditRepository, type IdentityAuditRepository } from "./identity-audit.repository";
 import { recommendedSystemRolePermissions } from "./system-role-permission-profiles";
+import { assertRoleReadyForWorkspace } from "./role-readiness";
 
 function tenant(context: RequestContext) {
   requireAuth(context.authContext);
@@ -141,6 +142,7 @@ export async function assignUserRole(
   context: RequestContext,
   deps: {
     repository?: AccessRepository;
+    roleRepository?: RoleRepository | Promise<RoleRepository>;
     auditRepository?: IdentityAuditRepository | Promise<IdentityAuditRepository>;
   } = {},
 ) {
@@ -149,13 +151,30 @@ export async function assignUserRole(
   const userId = String(value?.userId ?? "").trim(),
     roleId = String(value?.roleId ?? "").trim();
   if (!userId || !roleId) throw new Error("userId and roleId are required");
+  const roles = await listRoles(
+    context.tenantContext,
+    deps.roleRepository ? { repository: deps.roleRepository } : undefined,
+  );
+  const role = roles.find((item) => item?.id === roleId);
+  if (!role || !role.isActive) throw new NotFoundError("active role not found");
+  const repository = deps.repository ?? accessRepository;
+  const tenantId = tenant(context);
+  if (role.code === "TENANT_ADMIN") {
+    const expectedPermissions = PERMISSION_CATALOG.map((permission) => permission.code).sort();
+    const savedPermissions = (await repository.listRolePermissions(tenantId))
+      .filter((binding) => binding.roleId === role.id)
+      .map((binding) => binding.permission)
+      .sort();
+    if (
+      expectedPermissions.length !== savedPermissions.length ||
+      expectedPermissions.some((permission, index) => permission !== savedPermissions[index])
+    ) {
+      await repository.setRolePermissions(tenantId, role.id, expectedPermissions);
+    }
+  }
+  assertRoleReadyForWorkspace(role, await repository.listRolePermissions(tenantId));
   const scope = validateScope(value.scope),
-    result = await (deps.repository ?? accessRepository).assignRole(
-      tenant(context),
-      userId,
-      roleId,
-      scope,
-    );
+    result = await repository.assignRole(tenantId, userId, roleId, scope);
   await audit(context, deps.auditRepository, "ROLE_ASSIGNED", "USER_ROLE_ASSIGNMENT", result.id, {
     userId,
     roleId,
