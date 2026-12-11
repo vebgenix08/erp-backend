@@ -61,6 +61,21 @@ test("requirePermission enforces permission checks", () => {
   assert.throws(() => requirePermission(context, "platform.tenant.delete"), /missing permission/i);
 });
 
+test("supports permission codes with multi-part resource names", () => {
+  const permission = "academics.student.directory.read";
+  const context = resolveAuthFromRequest({
+    headers: {
+      "x-user-id": "user-local",
+      "x-user-permissions": permission,
+      "x-tenant-id": "tenant-local",
+    },
+  });
+
+  assert.equal(hasPermission(context, permission), true);
+  assert.doesNotThrow(() => requirePermission(context, permission));
+  assert.throws(() => requirePermission(context, "academics.student"), /permission must use/i);
+});
+
 test("auth context can be combined with tenant context", () => {
   const context = resolveAuthFromRequest({
     headers: {

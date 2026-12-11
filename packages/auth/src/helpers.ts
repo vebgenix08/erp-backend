@@ -43,7 +43,7 @@ export function normalizePermission(value: unknown): Permission | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim().toLowerCase();
   if (!normalized) return null;
-  if (!/^[a-z0-9-]+(\.[a-z0-9-]+){2}$/.test(normalized)) return null;
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+){2,}$/.test(normalized)) return null;
   return normalized as Permission;
 }
 
