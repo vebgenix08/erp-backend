@@ -1,4 +1,4 @@
-import { normalizePermissions } from "@school-erp/auth";
+import { normalizePermissions, type Permission } from "@school-erp/auth";
 import type { AccessRepository } from "./access.repository";
 import { accessRepository } from "./access.repository";
 import type { ResolvedAuthorizationSnapshot } from "./access.model";
@@ -125,21 +125,29 @@ export async function resolvePrincipalAuthorization(
           })
           .map((assignment) => assignment.roleId),
   );
+  const permissionsByRoleId = new Map<string, Permission[]>();
+  for (const roleId of roleIds) {
+    permissionsByRoleId.set(
+      roleId,
+      normalizePermissions(
+        bindings
+          .filter((binding) => binding.roleId === roleId && !portalRoleIds.has(roleId))
+          .map((binding) => binding.permission),
+      ).filter((permission) => permissionIsEnabled(permission, capabilities)),
+    );
+  }
   return {
     userId: user.id,
     principalId,
     ...(resolvedRoles[0]?.code ? { role: resolvedRoles[0].code } : {}),
     roles: resolvedRoles.map((role) => ({ id: role.id, code: role.code, name: role.name })),
-    permissions: normalizePermissions(
-      bindings
-        .filter((binding) => roleIds.has(binding.roleId) && !portalRoleIds.has(binding.roleId))
-        .map((binding) => binding.permission),
-    ).filter((permission) => permissionIsEnabled(permission, capabilities)),
+    permissions: normalizePermissions([...permissionsByRoleId.values()].flat()),
     scopes: assignments.map((assignment) => ({
       assignmentId: assignment.id,
       roleId: assignment.roleId,
       roleCode: roleMap.get(assignment.roleId)!.code,
       scope: assignment.scope,
+      permissions: permissionsByRoleId.get(assignment.roleId) ?? [],
     })),
     capabilities,
   };

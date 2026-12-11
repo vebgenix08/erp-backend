@@ -11,6 +11,7 @@ import { InMemoryEmployeeRepository } from "../employees.repository";
 import {
   createEmployee,
   deactivateEmployee,
+  getEmployee,
   listEmployeePage,
   listEmployees,
   reactivateEmployee,
@@ -45,6 +46,21 @@ function context(): RequestContext {
           "identity.employee.invite",
           "identity.role.assign",
         ],
+        scopes: [
+          {
+            assignmentId: "tenant-admin-assignment",
+            roleId: "tenant-admin-role",
+            roleCode: "TENANT_ADMIN",
+            scope: { scopeType: "TENANT" },
+            permissions: [
+              "identity.employee.read",
+              "identity.employee.create",
+              "identity.employee.update",
+              "identity.employee.invite",
+              "identity.role.assign",
+            ],
+          },
+        ],
       },
     },
   } as RequestContext;
@@ -73,6 +89,55 @@ test("employee can be created without ERP login", async () => {
   assert.equal(result.employeeCode, "EMP-000001");
   assert.equal(result.loginStatus, "NONE");
   assert.equal((await listEmployees(context(), { repository })).length, 1);
+});
+
+test("HR staff operations stay within campuses granted to the HR role", async () => {
+  const repository = new InMemoryEmployeeRepository();
+  const scopedContext = context();
+  const user = scopedContext.authContext!.user!;
+  user.role = "HR_MANAGER";
+  user.permissions = [
+    "identity.employee.read",
+    "identity.employee.create",
+    "identity.employee.update",
+  ];
+  user.scopes = [
+    {
+      assignmentId: "hr-campus-assignment",
+      roleId: "hr-role",
+      roleCode: "HR_MANAGER",
+      scope: { scopeType: "CAMPUS", campusIds: ["campus-main"] },
+      permissions: user.permissions,
+    },
+  ];
+
+  const created = await createEmployee(base, scopedContext, { repository });
+  const page = await listEmployeePage(scopedContext, { repository }, { campusId: "campus-main" });
+  assert.equal(page.items[0]?.id, created.id);
+  assert.equal((await getEmployee(created.id, scopedContext, { repository })).id, created.id);
+  await assert.rejects(
+    listEmployeePage(scopedContext, { repository }),
+    /outside the user's campus scope/,
+  );
+  await assert.rejects(
+    createEmployee(
+      { ...base, primaryCampusId: "campus-east", campusIds: ["campus-east"] },
+      scopedContext,
+      { repository },
+    ),
+    /outside the user's campus scope/,
+  );
+  await assert.rejects(
+    updateEmployee(
+      created.id,
+      { campusIds: ["campus-east"], primaryCampusId: "campus-east" },
+      scopedContext,
+      {
+        repository,
+      },
+    ),
+    /outside the user's campus scope/,
+  );
 });
 
 test("staff invite stops before persistence or Cognito when the role has no permissions", async () => {

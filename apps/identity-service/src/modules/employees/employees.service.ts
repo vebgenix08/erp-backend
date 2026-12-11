@@ -1,6 +1,11 @@
 import type { RequestContext } from "@school-erp/api";
-import { requireAuth, requirePermission } from "@school-erp/auth";
-import { ConflictError, NotFoundError, ValidationError } from "@school-erp/errors";
+import {
+  getPermissionScopes,
+  requireAuth,
+  requirePermission,
+  type Permission,
+} from "@school-erp/auth";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@school-erp/errors";
 import type { NumberingContext } from "@school-erp/numbering";
 import { issueConfiguredNumber } from "@school-erp/service-client";
 import { requireTenantId } from "@school-erp/tenancy";
@@ -61,6 +66,27 @@ function tenant(context: RequestContext) {
 
 function actor(context: RequestContext) {
   return requireAuth(context.authContext).user!.id;
+}
+
+function assertEmployeeCampusScope(
+  context: RequestContext,
+  permissionCode: Permission,
+  campusIds: string[],
+  requestedScopeType?: "TENANT" | "CAMPUS",
+) {
+  const assignments = getPermissionScopes(context.authContext?.user, permissionCode);
+  if (!assignments.length)
+    throw new ForbiddenError(`permission ${permissionCode} is not granted by an assigned role`);
+  if (assignments.some((assignment) => assignment.scope.scopeType === "TENANT")) return;
+  if (requestedScopeType === "TENANT")
+    throw new ForbiddenError("tenant-wide employee access requires tenant scope");
+  const accessibleCampusIds = new Set(
+    assignments
+      .filter((assignment) => assignment.scope.scopeType === "CAMPUS")
+      .flatMap((assignment) => assignment.scope.campusIds ?? []),
+  );
+  if (!campusIds.length || campusIds.some((campusId) => !accessibleCampusIds.has(campusId)))
+    throw new ForbiddenError("employee record is outside the user's campus scope");
 }
 
 function makeEmployeeId() {
@@ -206,11 +232,14 @@ export async function listEmployees(
   filter?: EmployeeListFilter,
 ) {
   requirePermission(context.authContext, employeePermissions.read);
+  const normalizedFilter = validateEmployeeFilter(filter);
+  assertEmployeeCampusScope(
+    context,
+    employeePermissions.read as Permission,
+    normalizedFilter.campusId ? [normalizedFilter.campusId] : [],
+  );
   return (
-    await (deps.repository ?? employeeRepository).list(
-      tenant(context),
-      validateEmployeeFilter(filter),
-    )
+    await (deps.repository ?? employeeRepository).list(tenant(context), normalizedFilter)
   ).map(toEmployeeView);
 }
 export async function listEmployeePage(
@@ -219,9 +248,15 @@ export async function listEmployeePage(
   filter?: EmployeeListFilter,
 ) {
   requirePermission(context.authContext, employeePermissions.read);
+  const normalizedFilter = validateEmployeeFilter(filter);
+  assertEmployeeCampusScope(
+    context,
+    employeePermissions.read as Permission,
+    normalizedFilter.campusId ? [normalizedFilter.campusId] : [],
+  );
   const page = await (deps.repository ?? employeeRepository).listPage(
     tenant(context),
-    validateEmployeeFilter(filter),
+    normalizedFilter,
   );
   return { ...page, items: page.items.map(toEmployeeView) };
 }
@@ -234,6 +269,7 @@ export async function getEmployee(
   requirePermission(context.authContext, employeePermissions.read);
   const value = await (deps.repository ?? employeeRepository).get(tenant(context), employeeId);
   if (!value) throw new NotFoundError("employee not found");
+  assertEmployeeCampusScope(context, employeePermissions.read as Permission, value.campusIds);
   return toEmployeeView(value);
 }
 
@@ -286,6 +322,7 @@ export async function listEmployeeInviteAttempts(
   const tenantId = tenant(context);
   const employee = await (deps.repository ?? employeeRepository).get(tenantId, employeeId);
   if (!employee) throw new NotFoundError("employee not found");
+  assertEmployeeCampusScope(context, employeePermissions.read as Permission, employee.campusIds);
   return (
     await (deps.inviteAttemptRepository ?? employeeInviteAttemptRepository).list(
       tenantId,
@@ -305,6 +342,7 @@ export async function listEmployeeInviteDeliveryEvents(
   const tenantId = tenant(context),
     employee = await (deps.repository ?? employeeRepository).get(tenantId, employeeId);
   if (!employee) throw new NotFoundError("employee not found");
+  assertEmployeeCampusScope(context, employeePermissions.read as Permission, employee.campusIds);
   if (!employee.email) return [];
   const repository = await (deps.deliveryEventRepository ?? employeeDeliveryEventRepository());
   return (await repository.listByRecipient(tenantId, employee.email, 50)).map((item) => ({
@@ -325,6 +363,12 @@ export async function createEmployee(
   const payload = validateEmployeeCreate(input);
   const repository = deps.repository ?? employeeRepository;
   const tenantId = tenant(context);
+  assertEmployeeCampusScope(
+    context,
+    employeePermissions.create as Permission,
+    payload.campusIds,
+    payload.scopeType,
+  );
   const now = (deps.now ?? (() => new Date()))();
   if (payload.email && (await repository.findByEmail(tenantId, payload.email))) {
     throw new ConflictError("employee email already exists");
@@ -415,6 +459,7 @@ export async function resendEmployeeInvite(
   const tenantId = tenant(context);
   const employee = await repository.get(tenantId, employeeId);
   if (!employee) throw new NotFoundError("employee not found");
+  assertEmployeeCampusScope(context, employeePermissions.invite as Permission, employee.campusIds);
   if (!employee.email || !["INVITED", "FAILED"].includes(employee.loginStatus)) {
     throw new ConflictError("employee invite cannot be resent");
   }
@@ -518,6 +563,8 @@ export async function updateEmployee(
     if (!isOwnProfilePhotoUpdate) {
       requirePermission(context.authContext, employeePermissions.update);
     }
+  } else {
+    assertEmployeeCampusScope(context, employeePermissions.update as Permission, current.campusIds);
   }
   const nextCategory = update.staffCategory ?? current.staffCategory;
   const nextType = update.staffType ?? current.staffType;
@@ -543,6 +590,8 @@ export async function updateEmployee(
   }
   const campusIds = update.campusIds ?? current.campusIds;
   const primaryCampusId = update.primaryCampusId ?? current.primaryCampusId;
+  if (permissionSet.has(employeePermissions.update))
+    assertEmployeeCampusScope(context, employeePermissions.update as Permission, campusIds);
   if (!campusIds.includes(primaryCampusId)) {
     throw new ValidationError([
       { field: "primaryCampusId", message: "primary campus must be included in campus access" },
@@ -584,6 +633,7 @@ export async function deactivateEmployee(
   const tenantId = tenant(context);
   const employee = await repository.get(tenantId, employeeId);
   if (!employee) throw new NotFoundError("employee not found");
+  assertEmployeeCampusScope(context, employeePermissions.update as Permission, employee.campusIds);
   if (employee.status === "ENDED")
     throw new ConflictError("ended employment cannot be deactivated");
   if (employee.status === "INACTIVE") return toEmployeeView(employee);
@@ -615,6 +665,7 @@ export async function reactivateEmployee(
   const tenantId = tenant(context);
   const employee = await repository.get(tenantId, employeeId);
   if (!employee) throw new NotFoundError("employee not found");
+  assertEmployeeCampusScope(context, employeePermissions.update as Permission, employee.campusIds);
   if (employee.status === "ENDED")
     throw new ConflictError("ended employment cannot be reactivated");
   if (employee.status === "ACTIVE") return toEmployeeView(employee);

@@ -109,6 +109,10 @@ test("authorization is resolved from active tenant role assignments", async () =
     scopeType: "CAMPUS",
     campusIds: ["campus-1"],
   });
+  assert.deepEqual(snapshot?.scopes[0]?.permissions, [
+    "academics.student.read",
+    "settings.academicyears.read",
+  ]);
   assert.equal(
     await resolvePrincipalAuthorization("tenant-2", "principal-1", {
       accessRepository: access,
@@ -117,6 +121,71 @@ test("authorization is resolved from active tenant role assignments", async () =
     }),
     null,
   );
+});
+
+test("resolved permission scope remains attached to the role that granted it", async () => {
+  const access = new InMemoryAccessRepository();
+  await access.assignRole("tenant-1", "user-1", "librarian-role", {
+    scopeType: "CAMPUS",
+    campusIds: ["campus-library"],
+  });
+  await access.assignRole("tenant-1", "user-1", "accountant-role", {
+    scopeType: "CAMPUS",
+    campusIds: ["campus-finance"],
+  });
+  await access.setRolePermissions("tenant-1", "librarian-role", ["academics.student.read"]);
+  await access.setRolePermissions("tenant-1", "accountant-role", ["finance.payment.read"]);
+  const now = new Date();
+  const users = {
+    getByAuthUserId: async () => ({
+      id: "user-1",
+      tenantId: "tenant-1",
+      authUserId: "principal-1",
+      email: "multi-role@example.com",
+      name: "Multi Role User",
+      status: "ACTIVE" as const,
+      createdAt: now,
+      updatedAt: now,
+    }),
+  } as unknown as UserRepository;
+  const roles = {
+    list: async () => [
+      {
+        id: "librarian-role",
+        tenantId: "tenant-1",
+        code: "LIBRARIAN",
+        name: "Librarian",
+        isSystemRole: true,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: "accountant-role",
+        tenantId: "tenant-1",
+        code: "ACCOUNTANT",
+        name: "Accountant",
+        isSystemRole: true,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+  } as unknown as RoleRepository;
+
+  const snapshot = await resolvePrincipalAuthorization("tenant-1", "principal-1", {
+    accessRepository: access,
+    userRepository: users,
+    roleRepository: roles,
+  });
+  const librarianScope = snapshot?.scopes.find((assignment) => assignment.roleCode === "LIBRARIAN");
+  const accountantScope = snapshot?.scopes.find(
+    (assignment) => assignment.roleCode === "ACCOUNTANT",
+  );
+
+  assert.deepEqual(librarianScope?.permissions, ["academics.student.read"]);
+  assert.deepEqual(accountantScope?.permissions, ["finance.payment.read"]);
+  assert.deepEqual(snapshot?.permissions, ["academics.student.read", "finance.payment.read"]);
 });
 
 test("explicitly disabled tenant capabilities remove their service permissions", async () => {

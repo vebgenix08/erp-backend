@@ -15,6 +15,8 @@ export interface AuthRoleAssignment {
   roleId: string;
   roleCode: string;
   scope: AuthAccessScope;
+  /** Permissions granted by this specific role assignment, used for scope-aware checks. */
+  permissions?: Permission[];
 }
 
 export interface AuthUser {

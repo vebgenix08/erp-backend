@@ -10,7 +10,10 @@ import {
   createStudentFromAdmission,
   generateClassRegistrationNumbers,
   generateSectionRollNumbers,
+  getStudent,
   getStudentByAdmissionApplicationId,
+  listStudentPage,
+  listStudents,
   setClassRepresentative,
   updateStudent,
 } from "../students.service";
@@ -80,6 +83,19 @@ const context = (tenantId = "tenant_one"): RequestContext => ({
         "academics.student.update",
       ],
       source: "jwt-claims",
+      scopes: [
+        {
+          assignmentId: "assignment_admin",
+          roleId: "role_admin",
+          roleCode: "TENANT_ADMIN",
+          scope: { scopeType: "TENANT" },
+          permissions: [
+            "academics.enrollment.create",
+            "academics.student.read",
+            "academics.student.update",
+          ],
+        },
+      ],
     },
   },
 });
@@ -93,6 +109,71 @@ test("creates one authoritative student and enrollment from admission", async ()
   assert.equal(result.name, "Aarav Sharma");
   assert.equal(result.enrollment.programId, "program_1");
   assert.equal(result.enrollment.classId, deps.academicClass!.id);
+});
+
+test("student list and detail reads honor the campus scope attached to the read permission", async () => {
+  const deps = await dependencies();
+  const student = await createStudentFromAdmission(
+    { ...input, classId: deps.academicClass!.id },
+    "tenant_one",
+    deps,
+  );
+  const scopedContext = context();
+  scopedContext.authContext!.user!.role = "LIBRARIAN";
+  scopedContext.authContext!.user!.scopes = [
+    {
+      assignmentId: "assignment_library",
+      roleId: "role_library",
+      roleCode: "LIBRARIAN",
+      scope: { scopeType: "CAMPUS", campusIds: ["campus_1"] },
+      permissions: ["academics.student.read"],
+    },
+  ];
+
+  const page = await listStudentPage(
+    scopedContext,
+    { campusId: "campus_1", academicYearId: "year_2026" },
+    deps,
+  );
+  assert.equal(page.items[0]?.id, student.id);
+  assert.equal((await listStudents(scopedContext, { campusId: "campus_1" }, deps)).length, 1);
+  await assert.rejects(
+    listStudentPage(scopedContext, { campusId: "campus_2", academicYearId: "year_2026" }, deps),
+    /outside the user's campus or class scope/,
+  );
+
+  const otherCampusContext = context();
+  otherCampusContext.authContext!.user!.scopes = [
+    {
+      assignmentId: "assignment_other_campus",
+      roleId: "role_library",
+      roleCode: "LIBRARIAN",
+      scope: { scopeType: "CAMPUS", campusIds: ["campus_2"] },
+      permissions: ["academics.student.read"],
+    },
+  ];
+  await assert.rejects(
+    getStudent(student.id, otherCampusContext, deps),
+    /outside the user's campus/,
+  );
+});
+
+test("a permission granted by a different role cannot borrow another role's campus scope", async () => {
+  const deps = await dependencies();
+  const scopedContext = context();
+  scopedContext.authContext!.user!.scopes = [
+    {
+      assignmentId: "assignment_structure_only",
+      roleId: "role_library",
+      roleCode: "LIBRARIAN",
+      scope: { scopeType: "CAMPUS", campusIds: ["campus_1"] },
+      permissions: ["academics.structure.read"],
+    },
+  ];
+  await assert.rejects(
+    listStudents(scopedContext, { campusId: "campus_1" }, deps),
+    /not granted by an assigned role/,
+  );
 });
 
 test("creates a student when parent and guardian contact details are unavailable", async () => {

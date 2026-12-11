@@ -57,6 +57,7 @@ export interface ResolvedAuthorizationScope {
   roleId: string;
   roleCode: string;
   scope: AccessScope;
+  permissions: import("@school-erp/auth").Permission[];
 }
 
 export interface ResolvedAuthorizationSnapshot {

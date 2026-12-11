@@ -28,5 +28,6 @@ export {
   resolveAuthFromRequest,
   resolveAuthFromRequestAsync,
 } from "./auth";
+export { getPermissionScopes } from "./access-scopes";
 export { verifyCognitoJwt } from "./cognito";
 export { verifyCognitoJwtPlaceholder } from "./jwt-placeholder";

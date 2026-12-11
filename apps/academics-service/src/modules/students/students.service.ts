@@ -1,5 +1,5 @@
 import type { RequestContext } from "@school-erp/api";
-import type { Permission } from "@school-erp/auth";
+import { getPermissionScopes, type AuthAccessScope, type Permission } from "@school-erp/auth";
 import {
   createRuntimeEventPublisher,
   type EventPublisher,
@@ -58,6 +58,84 @@ const actorId = (context: RequestContext) => {
 };
 
 type StudentWithEnrollment = NonNullable<Awaited<ReturnType<StudentRepository["getById"]>>>;
+
+function studentRecordWithinScope(
+  scope: AuthAccessScope,
+  enrollment: StudentWithEnrollment["enrollment"],
+): boolean {
+  if (scope.scopeType === "TENANT") return true;
+  if (scope.campusIds?.length && !scope.campusIds.includes(enrollment.campusId)) return false;
+  if (scope.scopeType === "CAMPUS") return scope.campusIds?.includes(enrollment.campusId) === true;
+  if (scope.scopeType === "PROGRAM")
+    return scope.programIds?.includes(enrollment.programId) === true;
+  if (scope.scopeType === "CLASS") return scope.classIds?.includes(enrollment.classId) === true;
+  if (scope.scopeType === "SECTION")
+    return Boolean(enrollment.sectionId && scope.sectionIds?.includes(enrollment.sectionId));
+  return Boolean(
+    scope.classIds?.includes(enrollment.classId) ||
+      (enrollment.sectionId && scope.sectionIds?.includes(enrollment.sectionId)),
+  );
+}
+
+async function studentFilterWithinScope(
+  scope: AuthAccessScope,
+  filter: import("./students.model").StudentListFilter,
+  currentTenantId: string,
+  deps?: StudentServiceDependencies,
+): Promise<boolean> {
+  if (scope.scopeType === "TENANT") return true;
+  if (!filter.campusId) return false;
+  if (scope.campusIds?.length && !scope.campusIds.includes(filter.campusId)) return false;
+  if (scope.scopeType === "CAMPUS") return scope.campusIds?.includes(filter.campusId) === true;
+  if (scope.scopeType === "PROGRAM") {
+    if (!filter.classId || !scope.programIds?.length) return false;
+    const academicClass = await (await classes(deps)).getById(currentTenantId, filter.classId);
+    return Boolean(
+      academicClass &&
+        academicClass.campusId === filter.campusId &&
+        scope.programIds.includes(academicClass.programId),
+    );
+  }
+  if (scope.scopeType === "CLASS")
+    return Boolean(filter.classId && scope.classIds?.includes(filter.classId));
+  if (scope.scopeType === "SECTION")
+    return Boolean(filter.sectionId && scope.sectionIds?.includes(filter.sectionId));
+  return Boolean(
+    (filter.classId && scope.classIds?.includes(filter.classId)) ||
+      (filter.sectionId && scope.sectionIds?.includes(filter.sectionId)),
+  );
+}
+
+async function assertStudentFilterScope(
+  context: RequestContext,
+  permissionCode: Permission,
+  filter: import("./students.model").StudentListFilter,
+  deps?: StudentServiceDependencies,
+) {
+  const scopes = getPermissionScopes(context.authContext?.user, permissionCode);
+  if (!scopes.length)
+    throw new ForbiddenError(`permission ${permissionCode} is not granted by an assigned role`);
+  const currentTenantId = tenantId(context);
+  const allowed = await Promise.all(
+    scopes.map((assignment) =>
+      studentFilterWithinScope(assignment.scope, filter, currentTenantId, deps),
+    ),
+  );
+  if (!allowed.some(Boolean))
+    throw new ForbiddenError("student records are outside the user's campus or class scope");
+}
+
+function assertStudentRecordScope(
+  context: RequestContext,
+  permissionCode: Permission,
+  student: StudentWithEnrollment,
+) {
+  const scopes = getPermissionScopes(context.authContext?.user, permissionCode);
+  if (!scopes.length)
+    throw new ForbiddenError(`permission ${permissionCode} is not granted by an assigned role`);
+  if (!scopes.some((assignment) => studentRecordWithinScope(assignment.scope, student.enrollment)))
+    throw new ForbiddenError("student record is outside the user's campus or class scope");
+}
 
 async function publishStudentProfileUpdates(
   tenantId: string,
@@ -239,9 +317,14 @@ export async function listStudents(
   deps?: StudentServiceDependencies,
 ) {
   permission(context, studentPermissions.read as Permission);
-  return (await (await repo(deps)).list(tenantId(context), validateStudentFilter(filter))).map(
-    toStudentView,
+  const normalizedFilter = validateStudentFilter(filter);
+  await assertStudentFilterScope(
+    context,
+    studentPermissions.read as Permission,
+    normalizedFilter,
+    deps,
   );
+  return (await (await repo(deps)).list(tenantId(context), normalizedFilter)).map(toStudentView);
 }
 export async function listStudentPage(
   context: RequestContext,
@@ -249,9 +332,14 @@ export async function listStudentPage(
   deps?: StudentServiceDependencies,
 ) {
   permission(context, studentPermissions.read as Permission);
-  const result = await (
-    await repo(deps)
-  ).listPage(tenantId(context), validateStudentFilter(filter));
+  const normalizedFilter = validateStudentFilter(filter);
+  await assertStudentFilterScope(
+    context,
+    studentPermissions.read as Permission,
+    normalizedFilter,
+    deps,
+  );
+  const result = await (await repo(deps)).listPage(tenantId(context), normalizedFilter);
   return { ...result, items: result.items.map(toStudentView) };
 }
 export async function getStudent(
@@ -262,6 +350,7 @@ export async function getStudent(
   permission(context, studentPermissions.read as Permission);
   const value = await (await repo(deps)).getById(tenantId(context), id.trim());
   if (!value) throw new NotFoundError("student was not found");
+  assertStudentRecordScope(context, studentPermissions.read as Permission, value);
   return toStudentView(value);
 }
 export async function getStudentByAdmissionApplicationId(
@@ -274,6 +363,7 @@ export async function getStudentByAdmissionApplicationId(
     await repo(deps)
   ).getByAdmissionApplicationId(tenantId(context), applicationId.trim());
   if (!value) throw new NotFoundError("student was not created for this admission");
+  assertStudentRecordScope(context, studentPermissions.read as Permission, value);
   return toStudentView(value);
 }
 export async function updateStudent(
@@ -285,9 +375,11 @@ export async function updateStudent(
   permission(context, studentPermissions.update as Permission);
   const payload = validateUpdateStudent(input);
   const tid = tenantId(context);
-  const updated = await (
-    await repo(deps)
-  ).updateProfile(tid, id.trim(), {
+  const repository = await repo(deps);
+  const current = await repository.getById(tid, id.trim());
+  if (!current) throw new NotFoundError("student was not found");
+  assertStudentRecordScope(context, studentPermissions.update as Permission, current);
+  const updated = await repository.updateProfile(tid, id.trim(), {
     name: payload.name,
     dateOfBirth: payload.dateOfBirth ? new Date(payload.dateOfBirth) : null,
     gender: payload.gender,
