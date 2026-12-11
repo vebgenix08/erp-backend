@@ -104,6 +104,19 @@ abstract class BaseRepository implements FeeOrderRecoveryRepository {
       .filter(
         (item) =>
           (!filter.campusId || item.campusId === filter.campusId) &&
+          (!filter.scopeClauses ||
+            filter.scopeClauses.some((clause) => {
+              if (clause.campusIds && !clause.campusIds.includes(item.campusId)) return false;
+              if (clause.programIds && !clause.programIds.includes(item.payload.programId))
+                return false;
+              if (clause.classIds && !clause.classIds.includes(item.payload.classId)) return false;
+              if (
+                clause.sectionIds &&
+                (!item.payload.sectionId || !clause.sectionIds.includes(item.payload.sectionId))
+              )
+                return false;
+              return true;
+            })) &&
           (!filter.academicYearId || item.academicYearId === filter.academicYearId) &&
           (!filter.status || item.status === filter.status) &&
           (!filter.search ||

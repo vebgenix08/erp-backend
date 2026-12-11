@@ -31,6 +31,9 @@ export interface CreatePaymentAdjustmentInput {
 export interface PaymentAdjustmentFilter {
   paymentId?: string;
   campusId?: string;
+  /** Internal visibility constraints applied after authorization. */
+  campusIds?: string[];
+  paymentIds?: string[];
   academicYearId?: string;
   type?: PaymentAdjustmentType;
 }

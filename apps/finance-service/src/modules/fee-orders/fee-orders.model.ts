@@ -1,3 +1,5 @@
+import type { FinanceScopeClause } from "../../finance-scope";
+
 export type FeeOrderStatus = "OPEN" | "PARTIALLY_PAID" | "PAID" | "CLOSED" | "CANCELLED";
 export type FeeOrderSourceType = "ANNUAL" | "GENERAL" | "TRANSFER_ADJUSTMENT";
 
@@ -69,6 +71,8 @@ export interface FeeOrderFilter {
   sourceId?: string;
   payableOnly?: boolean;
   search?: string;
+  /** Set internally after the caller's permission scopes are resolved. */
+  scopeClauses?: FinanceScopeClause[];
   limit?: number;
   offset?: number;
 }

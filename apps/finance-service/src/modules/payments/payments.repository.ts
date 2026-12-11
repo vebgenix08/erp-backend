@@ -305,8 +305,14 @@ export class InMemoryPaymentRepository implements PaymentRepository {
         (item) =>
           item.tenantId === normalizedTenant &&
           (!filter.campusId || item.campusId === filter.campusId) &&
+          (!filter.campusIds || filter.campusIds.includes(item.campusId)) &&
           (!filter.academicYearId || item.academicYearId === filter.academicYearId) &&
           (!filter.studentId || item.studentId === filter.studentId) &&
+          (!filter.feeOrderIds ||
+            (filter.feeOrderIds.length > 0 &&
+              item.allocations.every((allocation) =>
+                filter.feeOrderIds!.includes(allocation.feeOrderId),
+              ))) &&
           (!matchingFeeOrderIds ||
             item.allocations.some((allocation) =>
               matchingFeeOrderIds.has(allocation.feeOrderId),
@@ -541,8 +547,37 @@ class MongoPaymentRepository implements PaymentRepository {
     const normalizedTenant = tenant(tenantId);
     const query: TenantFilter<PaymentDocument> = { tenantId: normalizedTenant };
     if (filter.campusId) query.campusId = filter.campusId;
+    if (filter.campusIds) {
+      if (!filter.campusIds.length) {
+        const offset = filter.offset ?? 0;
+        const limit = filter.limit ?? 25;
+        return { items: [], total: 0, limit, offset };
+      }
+      if (filter.campusId && !filter.campusIds.includes(filter.campusId)) {
+        query._id = { $in: [] };
+      } else if (!filter.campusId) {
+        query.campusId = { $in: filter.campusIds };
+      }
+    }
     if (filter.academicYearId) query.academicYearId = filter.academicYearId;
     if (filter.studentId) query.studentId = filter.studentId;
+    const clauses: Array<Record<string, unknown>> = [];
+    if (filter.feeOrderIds) {
+      if (!filter.feeOrderIds.length) {
+        const offset = filter.offset ?? 0;
+        const limit = filter.limit ?? 25;
+        return { items: [], total: 0, limit, offset };
+      }
+      clauses.push({
+        $nor: [
+          {
+            allocations: {
+              $elemMatch: { feeOrderId: { $nin: filter.feeOrderIds } },
+            },
+          },
+        ],
+      });
+    }
     const selectedPaymentStatuses = [
       ...new Set([...(filter.statuses ?? []), ...(filter.status ? [filter.status] : [])]),
     ];
@@ -559,7 +594,6 @@ class MongoPaymentRepository implements PaymentRepository {
         selectedPaymentMethods.length === 1
           ? selectedPaymentMethods[0]!
           : { $in: selectedPaymentMethods };
-    const clauses: Array<Record<string, unknown>> = [];
     const selectedClassIds = [
       ...new Set([...(filter.classIds ?? []), ...(filter.classId ? [filter.classId] : [])]),
     ];

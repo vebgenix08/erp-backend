@@ -7,6 +7,8 @@ import {
   financeDashboardRepository,
   type FinanceDashboardRepository,
 } from "./finance-dashboard.repository";
+import { assertFinanceResourceAccess, resolveFinanceAccessScope } from "../../finance-scope";
+import { feeOrderRepository } from "../fee-orders/fee-orders.repository";
 
 export interface FinanceDashboardDependencies {
   reporting?: FinanceDashboardRepository | Promise<FinanceDashboardRepository>;
@@ -37,11 +39,32 @@ export async function getFinanceDashboard(
     throw new BadRequestError("campusId and academicYearId are required");
   const campusId = value.campusId.trim(),
     academicYearId = value.academicYearId.trim();
+  const access = resolveFinanceAccessScope(context, financeDashboardPermissions.read as Permission);
+  assertFinanceResourceAccess(access, { campusId });
+  const financeScope: Parameters<FinanceDashboardRepository["summarize"]>[1] = {
+    campusId,
+    academicYearId,
+    today: indiaCalendarDate(deps.now?.() ?? new Date()),
+  };
+  const campusOnly = access.clauses.every(
+    (clause) => clause.campusIds && !clause.programIds && !clause.classIds && !clause.sectionIds,
+  );
+  if (!access.tenantWide && !campusOnly) {
+    const scopedOrders = await (
+      await feeOrderRepository()
+    ).list(tenantId, {
+      campusId,
+      academicYearId,
+      scopeClauses: access.clauses,
+    });
+    financeScope.feeOrderIds = scopedOrders.map((order) => order.id);
+  }
+  if (!access.tenantWide) financeScope.scopeClauses = access.clauses;
   const now = deps.now?.() ?? new Date(),
     today = indiaCalendarDate(now);
   const summary = await (
     await (deps.reporting ?? financeDashboardRepository())
-  ).summarize(tenantId, { campusId, academicYearId, today });
+  ).summarize(tenantId, { ...financeScope, today });
   return {
     campusId,
     academicYearId,

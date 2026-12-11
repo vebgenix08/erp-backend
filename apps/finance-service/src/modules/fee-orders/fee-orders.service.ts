@@ -15,6 +15,7 @@ import type { FeeOrderCharge, GenerateFeeOrderInput } from "./fee-orders.model";
 import { feeOrderPermissions } from "./fee-orders.permissions";
 import { feeOrderRepository, type FeeOrderRepository } from "./fee-orders.repository";
 import { validateFeeOrderFilter } from "./fee-orders.validator";
+import { assertFinanceResourceAccess, resolveFinanceAccessScope } from "../../finance-scope";
 
 export interface FeeOrderDependencies {
   orders?: FeeOrderRepository | Promise<FeeOrderRepository>;
@@ -220,8 +221,15 @@ export async function listFeeOrders(
   deps?: FeeOrderDependencies,
 ) {
   requirePermission(context, feeOrderPermissions.read as Permission);
+  const access = resolveFinanceAccessScope(context, feeOrderPermissions.read as Permission);
+  const validated = validateFeeOrderFilter(filter);
   return (
-    await (await orders(deps)).list(tenantFromContext(context), validateFeeOrderFilter(filter))
+    await (
+      await orders(deps)
+    ).list(
+      tenantFromContext(context),
+      access.tenantWide ? validated : { ...validated, scopeClauses: access.clauses },
+    )
   ).map(toFeeOrderView);
 }
 
@@ -231,9 +239,14 @@ export async function listFeeOrderPage(
   deps?: FeeOrderDependencies,
 ) {
   requirePermission(context, feeOrderPermissions.read as Permission);
+  const access = resolveFinanceAccessScope(context, feeOrderPermissions.read as Permission);
+  const validated = validateFeeOrderFilter(filter);
   const page = await (
     await orders(deps)
-  ).listPage(tenantFromContext(context), validateFeeOrderFilter(filter));
+  ).listPage(
+    tenantFromContext(context),
+    access.tenantWide ? validated : { ...validated, scopeClauses: access.clauses },
+  );
   return { ...page, items: page.items.map(toFeeOrderView) };
 }
 
@@ -243,7 +256,9 @@ export async function getFeeOrder(
   deps?: FeeOrderDependencies,
 ) {
   requirePermission(context, feeOrderPermissions.read as Permission);
+  const access = resolveFinanceAccessScope(context, feeOrderPermissions.read as Permission);
   const record = await (await orders(deps)).getById(tenantFromContext(context), id.trim());
   if (!record) throw new NotFoundError("fee order was not found");
+  assertFinanceResourceAccess(access, record);
   return toFeeOrderView(record);
 }

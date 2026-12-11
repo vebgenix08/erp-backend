@@ -34,6 +34,20 @@ function context(tenantId = "tenant_one"): RequestContext {
           "finance.payment.collect",
           "finance.receipt.read",
         ],
+        scopes: [
+          {
+            assignmentId: "test_scope",
+            roleId: "tenant_admin",
+            roleCode: "TENANT_ADMIN",
+            scope: { scopeType: "TENANT" },
+            permissions: [
+              "finance.general-charge.assign",
+              "finance.general-charge.read",
+              "finance.payment.collect",
+              "finance.receipt.read",
+            ],
+          },
+        ],
       },
     },
   };

@@ -7,11 +7,14 @@ import {
 } from "@school-erp/mongodb";
 import type { Document as MongoDocument } from "mongodb";
 import { indiaDayBounds } from "../../lib/india-date";
+import type { FinanceScopeClause } from "../../finance-scope";
 
 export interface FinanceDashboardScope {
   campusId: string;
   academicYearId: string;
   today: string;
+  scopeClauses?: FinanceScopeClause[];
+  feeOrderIds?: string[];
 }
 
 export interface FinanceDashboardSummary {
@@ -72,11 +75,30 @@ export class MongoFinanceDashboardRepository implements FinanceDashboardReposito
       "record.campusId": scope.campusId,
       "record.academicYearId": scope.academicYearId,
       "record.status": { $ne: "CANCELLED" },
+      ...(scope.scopeClauses
+        ? {
+            $and: [
+              {
+                $or: scope.scopeClauses.map((clause) => ({
+                  ...(clause.campusIds ? { "record.campusId": { $in: clause.campusIds } } : {}),
+                  ...(clause.programIds ? { "record.programId": { $in: clause.programIds } } : {}),
+                  ...(clause.classIds ? { "record.classId": { $in: clause.classIds } } : {}),
+                  ...(clause.sectionIds ? { "record.sectionId": { $in: clause.sectionIds } } : {}),
+                })),
+              },
+            ],
+          }
+        : {}),
     };
     const transactionMatch = {
       tenantId: owner,
       campusId: scope.campusId,
       academicYearId: scope.academicYearId,
+      ...(scope.feeOrderIds
+        ? {
+            $nor: [{ allocations: { $elemMatch: { feeOrderId: { $nin: scope.feeOrderIds } } } }],
+          }
+        : {}),
     };
     const { start, end } = indiaDayBounds(scope.today);
 
@@ -133,7 +155,24 @@ export class MongoFinanceDashboardRepository implements FinanceDashboardReposito
         },
       ]),
       firstAggregate(this.adjustments, [
-        { $match: transactionMatch },
+        {
+          $match: {
+            tenantId: owner,
+            campusId: scope.campusId,
+            academicYearId: scope.academicYearId,
+            ...(scope.feeOrderIds
+              ? {
+                  $nor: [
+                    {
+                      allocations: {
+                        $elemMatch: { feeOrderId: { $nin: scope.feeOrderIds } },
+                      },
+                    },
+                  ],
+                }
+              : {}),
+          },
+        },
         {
           $group: {
             _id: null,

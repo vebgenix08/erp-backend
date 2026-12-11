@@ -44,6 +44,15 @@ function context(): RequestContext {
       user: {
         id: "admin_1",
         permissions: ["finance.payment-gateway.manage", "finance.payment.collect"],
+        scopes: [
+          {
+            assignmentId: "test_scope",
+            roleId: "tenant_admin",
+            roleCode: "TENANT_ADMIN",
+            scope: { scopeType: "TENANT" },
+            permissions: ["finance.payment-gateway.manage", "finance.payment.collect"],
+          },
+        ],
         source: "jwt-claims",
       },
     },

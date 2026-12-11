@@ -17,6 +17,11 @@ import {
   validateCreateGeneralCharge,
   validateGeneralChargeFilter,
 } from "./general-charges.validator";
+import {
+  assertFinanceCampusScope,
+  assertFinanceResourceAccess,
+  resolveFinanceAccessScope,
+} from "../../finance-scope";
 
 export interface GeneralChargeDependencies {
   charges?: GeneralChargeRepository | Promise<GeneralChargeRepository>;
@@ -76,8 +81,11 @@ export async function createGeneralCharge(
   deps: GeneralChargeDependencies = {},
 ) {
   permission(context, generalChargePermissions.assign as Permission);
+  const access = resolveFinanceAccessScope(context, generalChargePermissions.assign as Permission);
+  assertFinanceCampusScope(access, "general charge assignment");
   const tenant = tenantId(context);
   const value = validateCreateGeneralCharge(input);
+  assertFinanceResourceAccess(access, { campusId: value.campusId });
   const snapshot = await (
     await configuration(deps)
   ).snapshot(tenant, { campusId: value.campusId, academicYearId: value.academicYearId });
@@ -87,6 +95,7 @@ export async function createGeneralCharge(
   if (!feeHead) throw new NotFoundError("active fee head was not found in this finance scope");
   const repository = await charges(deps);
   const assignment = await repository.reserve(tenant, actorId(context), feeHead.code, value);
+  assertFinanceResourceAccess(access, { campusId: assignment.campusId });
   if (assignment.status === "ASSIGNED") return toGeneralChargeView(assignment);
   return assignGeneralCharge(assignment, feeHead, context, deps);
 }
@@ -187,6 +196,9 @@ export async function retryGeneralCharge(
   const repository = await charges(deps);
   const assignment = await repository.getById(tenant, id.trim());
   if (!assignment) throw new NotFoundError("general charge assignment was not found");
+  const access = resolveFinanceAccessScope(context, generalChargePermissions.assign as Permission);
+  assertFinanceCampusScope(access, "general charge retry");
+  assertFinanceResourceAccess(access, { campusId: assignment.campusId });
   if (assignment.status === "ASSIGNED") return toGeneralChargeView(assignment);
   const snapshot = await (
     await configuration(deps)
@@ -207,7 +219,20 @@ export async function listGeneralCharges(
   deps: GeneralChargeDependencies = {},
 ) {
   permission(context, generalChargePermissions.read as Permission);
+  const access = resolveFinanceAccessScope(context, generalChargePermissions.read as Permission);
+  assertFinanceCampusScope(access, "general charge history");
+  const validated = validateGeneralChargeFilter(filter);
   return (
-    await (await charges(deps)).list(tenantId(context), validateGeneralChargeFilter(filter))
+    await (
+      await charges(deps)
+    ).list(
+      tenantId(context),
+      access.tenantWide
+        ? validated
+        : {
+            ...validated,
+            campusIds: [...new Set(access.clauses.flatMap((clause) => clause.campusIds ?? []))],
+          },
+    )
   ).map(toGeneralChargeView);
 }

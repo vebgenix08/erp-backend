@@ -18,6 +18,7 @@ import {
   validatePaymentAdjustment,
   validatePaymentAdjustmentFilter,
 } from "./payment-adjustments.validator";
+import { assertFinanceResourceAccess, resolveFinanceAccessScope } from "../../finance-scope";
 
 export interface PaymentAdjustmentDependencies {
   payments?: PaymentRepository | Promise<PaymentRepository>;
@@ -59,11 +60,25 @@ export async function createPaymentAdjustment(
       : paymentAdjustmentPermissions.refund) as Permission,
   );
   const tenant = tenantId(context);
+  const permission = (
+    value.type === "VOID" ? paymentAdjustmentPermissions.void : paymentAdjustmentPermissions.refund
+  ) as Permission;
+  const access = resolveFinanceAccessScope(context, permission);
   const adjustmentStore = await adjustments(deps);
   const idempotent = await adjustmentStore.getByIdempotencyKey(tenant, value.idempotencyKey);
-  if (idempotent) return toPaymentAdjustmentView(idempotent);
+  if (idempotent) {
+    assertFinanceResourceAccess(access, { campusId: idempotent.campusId });
+    const orderRepository = await orders(deps);
+    for (const allocation of idempotent.allocations) {
+      const order = await orderRepository.getById(tenant, allocation.feeOrderId);
+      if (!order) throw new NotFoundError("payment adjustment was not found");
+      assertFinanceResourceAccess(access, order);
+    }
+    return toPaymentAdjustmentView(idempotent);
+  }
   const payment = await (await payments(deps)).getById(tenant, value.paymentId);
   if (!payment) throw new NotFoundError("payment was not found");
+  assertFinanceResourceAccess(access, { campusId: payment.campusId });
   const reversedMinor = payment.reversedMinor ?? 0;
   const remainingMinor = payment.amountMinor - reversedMinor;
   if (remainingMinor <= 0 || payment.status === "VOIDED" || payment.status === "REFUNDED")
@@ -79,6 +94,7 @@ export async function createPaymentAdjustment(
   for (const allocation of payment.allocations) {
     const order = await orderRepository.getById(tenant, allocation.feeOrderId);
     if (!order) throw new ConflictError("payment references a missing fee order");
+    assertFinanceResourceAccess(access, order);
     orderMap.set(order.id, order);
   }
   const prior = await adjustmentStore.list(tenant, { paymentId: payment.id });
@@ -207,9 +223,33 @@ export async function listPaymentAdjustments(
   deps: PaymentAdjustmentDependencies = {},
 ) {
   requirePermission(context, paymentAdjustmentPermissions.read as Permission);
-  return (
-    await (
-      await adjustments(deps)
-    ).list(tenantId(context), validatePaymentAdjustmentFilter(filter) as PaymentAdjustmentFilter)
-  ).map(toPaymentAdjustmentView);
+  const access = resolveFinanceAccessScope(
+    context,
+    paymentAdjustmentPermissions.read as Permission,
+  );
+  const tenant = tenantId(context);
+  const validated = validatePaymentAdjustmentFilter(filter) as PaymentAdjustmentFilter;
+  if (access.tenantWide)
+    return (await (await adjustments(deps)).list(tenant, validated)).map(toPaymentAdjustmentView);
+  const campusOnly = access.clauses.every(
+    (clause) => clause.campusIds && !clause.programIds && !clause.classIds && !clause.sectionIds,
+  );
+  const scoped = campusOnly
+    ? {
+        ...validated,
+        campusIds: [...new Set(access.clauses.flatMap((clause) => clause.campusIds ?? []))],
+      }
+    : {
+        ...validated,
+        paymentIds: (
+          await (
+            await payments(deps)
+          ).list(tenant, {
+            feeOrderIds: (
+              await (await orders(deps)).list(tenant, { scopeClauses: access.clauses })
+            ).map((order) => order.id),
+          })
+        ).map((payment) => payment.id),
+      };
+  return (await (await adjustments(deps)).list(tenant, scoped)).map(toPaymentAdjustmentView);
 }

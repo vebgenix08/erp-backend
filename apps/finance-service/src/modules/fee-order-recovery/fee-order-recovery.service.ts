@@ -11,6 +11,7 @@ import {
   type FeeOrderRecoveryRepository,
 } from "./fee-order-recovery.repository";
 import { validateFeeOrderRecoveryFilter } from "./fee-order-recovery.validator";
+import { assertFinanceResourceAccess, resolveFinanceAccessScope } from "../../finance-scope";
 export interface FeeOrderRecoveryDependencies {
   repository?: FeeOrderRecoveryRepository | Promise<FeeOrderRecoveryRepository>;
   generate?: (payload: StudentEnrolledEventData, tenantId: string) => Promise<unknown>;
@@ -103,8 +104,15 @@ export async function listFeeOrderRecoveries(
   deps: FeeOrderRecoveryDependencies = {},
 ) {
   permission(context, feeOrderRecoveryPermissions.read as Permission);
+  const access = resolveFinanceAccessScope(context, feeOrderRecoveryPermissions.read as Permission);
+  const validated = validateFeeOrderRecoveryFilter(filter);
   return (
-    await (await repository(deps)).list(tenantId(context), validateFeeOrderRecoveryFilter(filter))
+    await (
+      await repository(deps)
+    ).list(
+      tenantId(context),
+      access.tenantWide ? validated : { ...validated, scopeClauses: access.clauses },
+    )
   ).map(toFeeOrderRecoveryView);
 }
 export async function retryFeeOrderRecovery(
@@ -117,6 +125,16 @@ export async function retryFeeOrderRecovery(
     store = await repository(deps),
     record = await store.getById(tenant, id.trim());
   if (!record) throw new NotFoundError("fee order recovery was not found");
+  const access = resolveFinanceAccessScope(
+    context,
+    feeOrderRecoveryPermissions.retry as Permission,
+  );
+  assertFinanceResourceAccess(access, {
+    campusId: record.campusId,
+    programId: record.payload.programId,
+    classId: record.payload.classId,
+    ...(record.payload.sectionId ? { sectionId: record.payload.sectionId } : {}),
+  });
   if (record.status === "RESOLVED") return toFeeOrderRecoveryView(record);
   try {
     await (deps.generate ?? generateFeeOrderFromEnrollment)(record.payload, tenant);

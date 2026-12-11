@@ -30,6 +30,7 @@ export interface FeeConfigurationRepository {
   getFeeHead(tenantId: string, id: string): Promise<FeeHeadRecord | null>;
   getSchedule(tenantId: string, id: string): Promise<FeeScheduleRecord | null>;
   getStructure(tenantId: string, id: string): Promise<FeeStructureRecord | null>;
+  getMapping(tenantId: string, id: string): Promise<FeeMappingRecord | null>;
   createFeeHead(
     tenantId: string,
     actorId: string,
@@ -152,6 +153,10 @@ abstract class BaseFeeConfigurationRepository implements FeeConfigurationReposit
   async getStructure(tenantId: string, recordId: string) {
     const document = await this.findDocument(tenant(tenantId), recordId);
     return document?.kind === "STRUCTURE" ? clone(document.record as FeeStructureRecord) : null;
+  }
+  async getMapping(tenantId: string, recordId: string) {
+    const document = await this.findDocument(tenant(tenantId), recordId);
+    return document?.kind === "MAPPING" ? clone(document.record as FeeMappingRecord) : null;
   }
 
   async createFeeHead(tenantId: string, actorId: string, input: CreateFeeHeadInput) {

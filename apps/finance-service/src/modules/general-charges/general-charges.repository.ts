@@ -60,6 +60,7 @@ const recordFor = (
 };
 const matches = (record: GeneralChargeRecord, filter: GeneralChargeFilter) =>
   (!filter.campusId || record.campusId === filter.campusId) &&
+  (!filter.campusIds || filter.campusIds.includes(record.campusId)) &&
   (!filter.academicYearId || record.academicYearId === filter.academicYearId) &&
   (!filter.status || record.status === filter.status);
 
@@ -144,6 +145,13 @@ class MongoGeneralChargeRepository implements GeneralChargeRepository {
   async list(tenantId: string, filter: GeneralChargeFilter = {}) {
     const query: TenantFilter<Document> = { tenantId: tenant(tenantId) };
     if (filter.campusId) query.campusId = filter.campusId;
+    if (filter.campusIds) {
+      query.$and = [
+        ...(query.$and ?? []),
+        { campusId: { $in: filter.campusIds } },
+        ...(filter.campusId ? [{ campusId: filter.campusId }] : []),
+      ];
+    }
     if (filter.academicYearId) query.academicYearId = filter.academicYearId;
     if (filter.status) query.status = filter.status;
     return (await this.collection.find(query).sort({ createdAt: -1 }).toArray()).map(clone);

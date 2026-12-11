@@ -41,6 +41,8 @@ export interface CreateGeneralChargeInput {
 
 export interface GeneralChargeFilter {
   campusId?: string;
+  /** Internal constraint set by the service after authorization. */
+  campusIds?: string[];
   academicYearId?: string;
   status?: GeneralChargeStatus;
 }

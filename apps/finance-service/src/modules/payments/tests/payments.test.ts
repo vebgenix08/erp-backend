@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { PDFDocument } from "pdf-lib";
 import { PNG } from "pngjs";
 import type { RequestContext } from "@school-erp/api";
+import type { AuthAccessScope, Permission } from "@school-erp/auth";
 import { InMemoryFeeOrderRepository } from "../../fee-orders/fee-orders.repository";
 import {
   createReceiptCollisionKey,
@@ -75,7 +76,44 @@ function context(tenantId = "tenant_one"): RequestContext {
       user: {
         id: "cashier_1",
         permissions: ["finance.payment.collect", "finance.payment.read", "finance.receipt.read"],
+        scopes: [
+          {
+            assignmentId: "test_scope",
+            roleId: "tenant_admin",
+            roleCode: "TENANT_ADMIN",
+            scope: { scopeType: "TENANT" },
+            permissions: [
+              "finance.payment.collect",
+              "finance.payment.read",
+              "finance.receipt.read",
+            ],
+          },
+        ],
         source: "headers",
+      },
+    },
+  };
+}
+
+function scopedContext(scope: AuthAccessScope, permissions: Permission[]): RequestContext {
+  const base = context();
+  const auth = base.authContext!;
+  return {
+    ...base,
+    authContext: {
+      ...auth,
+      user: {
+        ...auth.user!,
+        permissions,
+        scopes: [
+          {
+            assignmentId: "scoped_test_role",
+            roleId: "scoped_test_role",
+            roleCode: "TEST",
+            scope,
+            permissions,
+          },
+        ],
       },
     },
   };
@@ -261,6 +299,80 @@ test("payment history combines multiple classes, payment methods, and fee status
   );
   assert.equal(paidCash.total, 1);
   assert.equal(paidCash.items[0]?.studentName, "Maya Rao");
+});
+
+test("campus and class scopes constrain payment history on the server", async () => {
+  const { orders, order, payments } = await repositories();
+  const otherCampusOrder = await orders.create("tenant_one", {
+    ...order,
+    studentId: "student_2",
+    studentName: "Maya Rao",
+    registrationNumber: "REG-20262027-00002",
+    enrollmentId: "enrollment_2",
+    campusId: "campus_2",
+    classId: "class_20",
+  });
+  await collectPayment(input(order.id), context(), { repository: payments });
+  await collectPayment(
+    { ...input(otherCampusOrder.id), studentId: "student_2", idempotencyKey: "payment-request-2" },
+    context(),
+    { repository: payments },
+  );
+
+  const campusResult = await listPaymentPage(
+    {},
+    scopedContext({ scopeType: "CAMPUS", campusIds: ["campus_1"] }, ["finance.payment.read"]),
+    { repository: payments },
+  );
+  const classResult = await listPaymentPage(
+    {},
+    scopedContext({ scopeType: "CLASS", campusIds: ["campus_1"], classIds: ["class_10"] }, [
+      "finance.payment.read",
+    ]),
+    { repository: payments, feeOrderRepository: orders },
+  );
+  assert.equal(campusResult.total, 1);
+  assert.equal(campusResult.items[0]?.studentName, "Aarav Sharma");
+  assert.equal(classResult.total, 1);
+  assert.equal(classResult.items[0]?.studentName, "Aarav Sharma");
+});
+
+test("a scoped cashier cannot collect against another class fee order or read its receipt", async () => {
+  const { orders, order, payments } = await repositories();
+  const otherClassOrder = await orders.create("tenant_one", {
+    ...order,
+    studentId: "student_2",
+    studentName: "Maya Rao",
+    registrationNumber: "REG-20262027-00002",
+    enrollmentId: "enrollment_2",
+    classId: "class_2",
+  });
+  const scopedCashier = scopedContext(
+    { scopeType: "CLASS", campusIds: ["campus_1"], classIds: ["class_10"] },
+    ["finance.payment.collect", "finance.receipt.read"],
+  );
+  await assert.rejects(
+    collectPayment({ ...input(otherClassOrder.id), studentId: "student_2" }, scopedCashier, {
+      repository: payments,
+      feeOrderRepository: orders,
+    }),
+    /outside the user's assigned campus or academic scope/,
+  );
+  assert.equal((await payments.list("tenant_one")).length, 0);
+
+  const otherPayment = await collectPayment(
+    { ...input(otherClassOrder.id), studentId: "student_2", idempotencyKey: "other_payment" },
+    context(),
+    { repository: payments },
+  );
+  await assert.rejects(
+    getReceipt(otherPayment.id, scopedCashier, {
+      repository: payments,
+      feeOrderRepository: orders,
+      receiptTemplateRepository: new InMemoryReceiptTemplateRepository(),
+    }),
+    /outside the user's assigned campus or academic scope/,
+  );
 });
 
 test("backend derives receipt identity and payment data from the fee order", async () => {

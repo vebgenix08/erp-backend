@@ -22,6 +22,15 @@ const context: RequestContext = {
     user: {
       id: "admin",
       permissions: ["finance.dashboard.read"],
+      scopes: [
+        {
+          assignmentId: "test_scope",
+          roleId: "tenant_admin",
+          roleCode: "TENANT_ADMIN",
+          scope: { scopeType: "TENANT" },
+          permissions: ["finance.dashboard.read"],
+        },
+      ],
       source: "jwt-claims",
     },
   },

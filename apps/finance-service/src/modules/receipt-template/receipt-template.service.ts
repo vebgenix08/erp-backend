@@ -9,6 +9,7 @@ import {
 } from "./receipt-template.repository";
 import type { ReceiptTemplateView } from "./receipt-template.model";
 import { validateReceiptTemplate } from "./receipt-template.validator";
+import { assertFinanceTenantWide, resolveFinanceAccessScope } from "../../finance-scope";
 
 export interface ReceiptTemplateDependencies {
   repository?: ReceiptTemplateRepository | Promise<ReceiptTemplateRepository>;
@@ -42,6 +43,7 @@ export async function getReceiptTemplate(
   deps?: ReceiptTemplateDependencies,
 ) {
   requirePermission(context, receiptTemplatePermissions.read as Permission);
+  resolveFinanceAccessScope(context, receiptTemplatePermissions.read as Permission);
   const id = tenantId(context);
   return view((await (await repository(deps)).get(id)) ?? defaultReceiptTemplate(id));
 }
@@ -51,6 +53,10 @@ export async function saveReceiptTemplate(
   deps?: ReceiptTemplateDependencies,
 ) {
   requirePermission(context, receiptTemplatePermissions.manage as Permission);
+  assertFinanceTenantWide(
+    resolveFinanceAccessScope(context, receiptTemplatePermissions.manage as Permission),
+    "receipt template management",
+  );
   return view(
     await (
       await repository(deps)

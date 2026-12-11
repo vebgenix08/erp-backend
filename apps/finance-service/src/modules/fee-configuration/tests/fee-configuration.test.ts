@@ -34,6 +34,20 @@ function context(tenantId = "tenant_one"): RequestContext {
           "finance.fee-configuration.deactivate",
           "finance.fee-configuration.update",
         ],
+        scopes: [
+          {
+            assignmentId: "test_scope",
+            roleId: "tenant_admin",
+            roleCode: "TENANT_ADMIN",
+            scope: { scopeType: "TENANT" },
+            permissions: [
+              "finance.fee-configuration.read",
+              "finance.fee-configuration.create",
+              "finance.fee-configuration.deactivate",
+              "finance.fee-configuration.update",
+            ],
+          },
+        ],
         source: "headers",
       },
     },

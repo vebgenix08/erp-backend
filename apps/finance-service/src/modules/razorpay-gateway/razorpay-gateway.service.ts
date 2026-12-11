@@ -32,6 +32,11 @@ import {
   validateRazorpayVerification,
   validateRazorpayCheckoutOutcome,
 } from "./razorpay-gateway.validator";
+import {
+  assertFinanceResourceAccess,
+  assertFinanceTenantWide,
+  resolveFinanceAccessScope,
+} from "../../finance-scope";
 
 export interface RazorpayGatewayDependencies {
   repository?: RazorpayGatewayRepository | Promise<RazorpayGatewayRepository>;
@@ -145,6 +150,22 @@ function isFeeOrderNotPayable(error: unknown): error is ConflictError {
   return error instanceof ConflictError && /fee order .+ is not payable/i.test(error.message);
 }
 
+async function assertGatewayOrderAccess(
+  access: ReturnType<typeof resolveFinanceAccessScope>,
+  order: RazorpayGatewayOrderRecord,
+  deps?: RazorpayGatewayDependencies,
+) {
+  assertFinanceResourceAccess(access, { campusId: order.campusId });
+  if (access.tenantWide) return;
+  const store = await (deps?.feeOrders ?? feeOrderRepository());
+  const allocations = await Promise.all(
+    order.allocations.map((allocation) => store.getById(order.tenantId, allocation.feeOrderId)),
+  );
+  if (allocations.some((record) => !record))
+    throw new NotFoundError("Razorpay order was not found");
+  for (const record of allocations) assertFinanceResourceAccess(access, record!);
+}
+
 async function recordCapturedPaymentReview(
   repo: RazorpayGatewayRepository,
   order: RazorpayGatewayOrderRecord,
@@ -241,6 +262,10 @@ export async function getRazorpayGatewayConfig(
   deps?: RazorpayGatewayDependencies,
 ) {
   requirePermission(context, razorpayGatewayPermissions.manage as Permission);
+  assertFinanceTenantWide(
+    resolveFinanceAccessScope(context, razorpayGatewayPermissions.manage as Permission),
+    "Razorpay configuration",
+  );
   return configView(await (await repository(deps)).getConfig(tenantId(context)));
 }
 
@@ -250,6 +275,10 @@ export async function listRazorpayPaymentAttempts(
   deps?: RazorpayGatewayDependencies,
 ) {
   requirePermission(context, razorpayGatewayPermissions.manage as Permission);
+  assertFinanceTenantWide(
+    resolveFinanceAccessScope(context, razorpayGatewayPermissions.manage as Permission),
+    "Razorpay payment attempts",
+  );
   const tenant = tenantId(context);
   await reconcileRazorpayOrders({ tenantId: tenant, limit: 20 }, deps).catch(() => undefined);
   const limit =
@@ -266,6 +295,10 @@ export async function listRazorpayPaymentAttemptPage(
   deps?: RazorpayGatewayDependencies,
 ): Promise<RazorpayPaymentAttemptPageView> {
   requirePermission(context, razorpayGatewayPermissions.manage as Permission);
+  assertFinanceTenantWide(
+    resolveFinanceAccessScope(context, razorpayGatewayPermissions.manage as Permission),
+    "Razorpay payment attempts",
+  );
   const tenant = tenantId(context);
   await reconcileRazorpayOrders({ tenantId: tenant, limit: 20 }, deps).catch(() => undefined);
   const limit =
@@ -291,6 +324,10 @@ export async function saveRazorpayGatewayConfig(
   deps?: RazorpayGatewayDependencies,
 ) {
   requirePermission(context, razorpayGatewayPermissions.manage as Permission);
+  assertFinanceTenantWide(
+    resolveFinanceAccessScope(context, razorpayGatewayPermissions.manage as Permission),
+    "Razorpay configuration",
+  );
   const tenant = tenantId(context);
   const actor = actorId(context);
   const validated = validateRazorpayConfig(input);
@@ -382,6 +419,10 @@ export async function testRazorpayGatewayConnection(
   deps?: RazorpayGatewayDependencies,
 ) {
   requirePermission(context, razorpayGatewayPermissions.manage as Permission);
+  assertFinanceTenantWide(
+    resolveFinanceAccessScope(context, razorpayGatewayPermissions.manage as Permission),
+    "Razorpay configuration",
+  );
   const tenant = tenantId(context);
   const actor = actorId(context);
   const repo = await repository(deps);
@@ -417,6 +458,7 @@ export async function createRazorpayOrder(
   deps?: RazorpayGatewayDependencies,
 ) {
   requirePermission(context, razorpayGatewayPermissions.pay as Permission);
+  const access = resolveFinanceAccessScope(context, razorpayGatewayPermissions.pay as Permission);
   const tenant = tenantId(context);
   const actor = actorId(context);
   const validated = validateCreateRazorpayOrder(input);
@@ -434,6 +476,7 @@ export async function createRazorpayOrder(
     throw new ConflictError("Razorpay key ID does not match the selected mode");
   const existing = await repo.getOrderByIdempotencyKey(tenant, validated.idempotencyKey);
   if (existing) {
+    await assertGatewayOrderAccess(access, existing, deps);
     if (existing.keyId !== credentials.keyId)
       throw new ConflictError("Razorpay keys changed; start a new checkout attempt");
     await recordAttempt(repo, existing, {
@@ -448,6 +491,7 @@ export async function createRazorpayOrder(
   for (const allocation of validated.allocations) {
     const feeOrder = await feeOrders.getById(tenant, allocation.feeOrderId);
     if (!feeOrder) continue; // The payment preview returns the canonical missing-order error.
+    assertFinanceResourceAccess(access, feeOrder);
     const balanceMinor = feeOrder.balanceMinor;
     const isFullBalance = allocation.amountMinor === balanceMinor;
     const annualPartialAllowed =
@@ -704,6 +748,11 @@ export async function verifyRazorpayPayment(
   const repo = await repository(deps);
   const order = await repo.getOrderByGatewayId(tenant, validated.gatewayOrderId);
   if (!order) throw new NotFoundError("Razorpay order was not found");
+  await assertGatewayOrderAccess(
+    resolveFinanceAccessScope(context, razorpayGatewayPermissions.pay as Permission),
+    order,
+    deps,
+  );
   const credentials = await credentialStore(deps).get(tenant);
   if (!credentials) throw new ConflictError("Razorpay credentials are not configured");
   if (
@@ -782,6 +831,11 @@ export async function recordRazorpayCheckoutOutcome(
   const repo = await repository(deps);
   const order = await repo.getOrderByGatewayId(tenant, validated.gatewayOrderId);
   if (!order) throw new NotFoundError("Razorpay order was not found");
+  await assertGatewayOrderAccess(
+    resolveFinanceAccessScope(context, razorpayGatewayPermissions.pay as Permission),
+    order,
+    deps,
+  );
   const result = await recordAttempt(repo, order, {
     dedupeKey:
       validated.gatewayPaymentId && validated.status === "FAILED"

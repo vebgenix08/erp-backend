@@ -26,6 +26,19 @@ function context(tenantId = "tenant_one"): RequestContext {
           "finance.payment.void",
           "finance.payment.refund",
         ],
+        scopes: [
+          {
+            assignmentId: "test_scope",
+            roleId: "tenant_admin",
+            roleCode: "TENANT_ADMIN",
+            scope: { scopeType: "TENANT" },
+            permissions: [
+              "finance.payment-adjustment.read",
+              "finance.payment.void",
+              "finance.payment.refund",
+            ],
+          },
+        ],
         source: "headers",
       },
     },

@@ -1,4 +1,5 @@
 import type { StudentEnrolledEventData } from "@school-erp/events";
+import type { FinanceScopeClause } from "../../finance-scope";
 export type FeeOrderRecoveryStatus = "PENDING" | "RESOLVED";
 export interface FeeOrderRecoveryRecord {
   id: string;
@@ -24,4 +25,6 @@ export interface FeeOrderRecoveryFilter {
   academicYearId?: string;
   status?: FeeOrderRecoveryStatus;
   search?: string;
+  /** Internal visibility constraints applied after authorization. */
+  scopeClauses?: FinanceScopeClause[];
 }

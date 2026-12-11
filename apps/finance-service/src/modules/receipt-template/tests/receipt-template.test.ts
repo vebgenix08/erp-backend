@@ -20,6 +20,15 @@ function context(tenantId = "tenant_one"): RequestContext {
       user: {
         id: "admin_1",
         permissions: ["finance.receipt-template.read", "finance.receipt-template.manage"],
+        scopes: [
+          {
+            assignmentId: "test_scope",
+            roleId: "tenant_admin",
+            roleCode: "TENANT_ADMIN",
+            scope: { scopeType: "TENANT" },
+            permissions: ["finance.receipt-template.read", "finance.receipt-template.manage"],
+          },
+        ],
         source: "headers",
       },
     },

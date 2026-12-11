@@ -52,6 +52,8 @@ const number = (academicYearId: string, value: number) =>
 const matches = (record: PaymentAdjustmentRecord, filter: PaymentAdjustmentFilter) =>
   (!filter.paymentId || record.paymentId === filter.paymentId) &&
   (!filter.campusId || record.campusId === filter.campusId) &&
+  (!filter.campusIds || filter.campusIds.includes(record.campusId)) &&
+  (!filter.paymentIds || filter.paymentIds.includes(record.paymentId)) &&
   (!filter.academicYearId || record.academicYearId === filter.academicYearId) &&
   (!filter.type || record.type === filter.type);
 
@@ -128,6 +130,14 @@ class MongoPaymentAdjustmentRepository implements PaymentAdjustmentRepository {
     const query: TenantFilter<AdjustmentDocument> = { tenantId };
     if (filter.paymentId) query.paymentId = filter.paymentId;
     if (filter.campusId) query.campusId = filter.campusId;
+    if (filter.campusIds) {
+      query.$and = [
+        ...(query.$and ?? []),
+        { campusId: { $in: filter.campusIds } },
+        ...(filter.campusId ? [{ campusId: filter.campusId }] : []),
+      ];
+    }
+    if (filter.paymentIds) query.paymentId = { $in: filter.paymentIds };
     if (filter.academicYearId) query.academicYearId = filter.academicYearId;
     if (filter.type) query.type = filter.type;
     return (await this.adjustments.find(query).sort({ createdAt: -1 }).limit(200).toArray()).map(

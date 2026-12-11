@@ -70,6 +70,18 @@ function matches(record: FeeOrderRecord, filter: FeeOrderFilter) {
   if (filter.classId && record.classId !== filter.classId) return false;
   if (filter.classIds?.length && !filter.classIds.includes(record.classId)) return false;
   if (filter.sectionId && record.sectionId !== filter.sectionId) return false;
+  if (
+    filter.scopeClauses &&
+    !filter.scopeClauses.some((clause) => {
+      if (clause.campusIds && !clause.campusIds.includes(record.campusId)) return false;
+      if (clause.programIds && !clause.programIds.includes(record.programId)) return false;
+      if (clause.classIds && !clause.classIds.includes(record.classId)) return false;
+      if (clause.sectionIds && (!record.sectionId || !clause.sectionIds.includes(record.sectionId)))
+        return false;
+      return true;
+    })
+  )
+    return false;
   if (filter.status && record.status !== filter.status) return false;
   if (filter.statuses?.length && !filter.statuses.includes(record.status)) return false;
   if (filter.sourceType && (record.sourceType ?? "ANNUAL") !== filter.sourceType) return false;
@@ -303,6 +315,18 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     if (filter.classId) query["record.classId"] = filter.classId;
     if (filter.classIds?.length) query["record.classId"] = { $in: filter.classIds };
     if (filter.sectionId) query["record.sectionId"] = filter.sectionId;
+    if (filter.scopeClauses) {
+      query.$and = [
+        {
+          $or: filter.scopeClauses.map((clause) => ({
+            ...(clause.campusIds ? { "record.campusId": { $in: clause.campusIds } } : {}),
+            ...(clause.programIds ? { "record.programId": { $in: clause.programIds } } : {}),
+            ...(clause.classIds ? { "record.classId": { $in: clause.classIds } } : {}),
+            ...(clause.sectionIds ? { "record.sectionId": { $in: clause.sectionIds } } : {}),
+          })),
+        },
+      ];
+    }
     if (filter.status) query["record.status"] = filter.status;
     if (filter.statuses?.length) query["record.status"] = { $in: filter.statuses };
     if (filter.sourceType) query["record.sourceType"] = filter.sourceType;
@@ -313,10 +337,15 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
         query["record.status"] = { $in: ["OPEN", "PARTIALLY_PAID"] };
     }
     if (filter.search)
-      query.$or = [
-        { "record.studentName": { $regex: filter.search, $options: "i" } },
-        { "record.registrationNumber": { $regex: filter.search, $options: "i" } },
-        { "record.orderNumber": { $regex: filter.search, $options: "i" } },
+      query.$and = [
+        ...(query.$and ?? []),
+        {
+          $or: [
+            { "record.studentName": { $regex: filter.search, $options: "i" } },
+            { "record.registrationNumber": { $regex: filter.search, $options: "i" } },
+            { "record.orderNumber": { $regex: filter.search, $options: "i" } },
+          ],
+        },
       ];
     return (await this.orders.findMany(query, { sort: { "record.createdAt": -1 } })).map((item) =>
       clone(item.record),
@@ -330,6 +359,18 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     if (filter.classId) query["record.classId"] = filter.classId;
     if (filter.classIds?.length) query["record.classId"] = { $in: filter.classIds };
     if (filter.sectionId) query["record.sectionId"] = filter.sectionId;
+    if (filter.scopeClauses) {
+      query.$and = [
+        {
+          $or: filter.scopeClauses.map((clause) => ({
+            ...(clause.campusIds ? { "record.campusId": { $in: clause.campusIds } } : {}),
+            ...(clause.programIds ? { "record.programId": { $in: clause.programIds } } : {}),
+            ...(clause.classIds ? { "record.classId": { $in: clause.classIds } } : {}),
+            ...(clause.sectionIds ? { "record.sectionId": { $in: clause.sectionIds } } : {}),
+          })),
+        },
+      ];
+    }
     if (filter.status) query["record.status"] = filter.status;
     if (filter.statuses?.length) query["record.status"] = { $in: filter.statuses };
     if (filter.sourceType) query["record.sourceType"] = filter.sourceType;
@@ -340,12 +381,15 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
         query["record.status"] = { $in: ["OPEN", "PARTIALLY_PAID"] };
     }
     if (filter.search)
-      query.$or = [
-        { "record.studentName": { $regex: filter.search, $options: "i" } },
+      query.$and = [
+        ...(query.$and ?? []),
         {
-          "record.registrationNumber": { $regex: filter.search, $options: "i" },
+          $or: [
+            { "record.studentName": { $regex: filter.search, $options: "i" } },
+            { "record.registrationNumber": { $regex: filter.search, $options: "i" } },
+            { "record.orderNumber": { $regex: filter.search, $options: "i" } },
+          ],
         },
-        { "record.orderNumber": { $regex: filter.search, $options: "i" } },
       ];
     const offset = filter.offset ?? 0;
     const limit = filter.limit ?? 25;

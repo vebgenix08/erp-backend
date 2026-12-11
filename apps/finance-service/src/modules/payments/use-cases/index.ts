@@ -18,10 +18,38 @@ import {
 } from "../payment-report-details.repository";
 import { renderReceiptPdf, type ReceiptPageLayout } from "../receipt-pdf.renderer";
 import type { ReceiptDocument } from "../payments.model";
+import {
+  assertFinanceResourceAccess,
+  resolveFinanceAccessScope,
+  type FinanceAccessScope,
+} from "../../../finance-scope";
+
+async function scopedPaymentFilter(
+  tenant: string,
+  filter: ReturnType<typeof validatePaymentFilter>,
+  access: FinanceAccessScope,
+  deps?: PaymentDependencies,
+) {
+  if (access.tenantWide) return filter;
+  const campusOnly = access.clauses.every(
+    (clause) => clause.campusIds && !clause.programIds && !clause.classIds && !clause.sectionIds,
+  );
+  if (campusOnly) {
+    return {
+      ...filter,
+      campusIds: [...new Set(access.clauses.flatMap((clause) => clause.campusIds ?? []))],
+    };
+  }
+  const scopedOrders = await (
+    await (deps?.feeOrderRepository ?? feeOrderRepository())
+  ).list(tenant, { scopeClauses: access.clauses });
+  return { ...filter, feeOrderIds: scopedOrders.map((order) => order.id) };
+}
 
 async function loadReceipt(paymentId: string, context: RequestContext, deps?: PaymentDependencies) {
   requirePermission(context, paymentPermissions.readReceipt as Permission);
   const tenant = tenantId(context);
+  const access = resolveFinanceAccessScope(context, paymentPermissions.readReceipt as Permission);
   const payment = await (await repository(deps)).getById(tenant, paymentId.trim());
   if (!payment) throw new NotFoundError("receipt was not found");
   const [templates, orders] = await Promise.all([
@@ -34,6 +62,12 @@ async function loadReceipt(paymentId: string, context: RequestContext, deps?: Pa
       payment.allocations.map((allocation) => orders.getById(tenant, allocation.feeOrderId)),
     ).then((records) => records.filter((order) => order !== null)),
   ]);
+  assertFinanceResourceAccess(access, { campusId: payment.campusId });
+  if (!access.tenantWide) {
+    for (const order of receiptOrders) assertFinanceResourceAccess(access, order);
+  }
+  if (!access.tenantWide && receiptOrders.length !== payment.allocations.length)
+    throw new NotFoundError("receipt was not found");
   const firstOrder = receiptOrders[0];
   const branding = await (deps?.receiptBranding ??
     getReceiptBranding(
@@ -54,12 +88,33 @@ export async function collectPayment(
   deps?: PaymentDependencies,
 ) {
   requirePermission(context, paymentPermissions.collect as Permission);
+  const access = resolveFinanceAccessScope(context, paymentPermissions.collect as Permission);
   const validated = validateCollectPayment(input);
   if (validated.method === "ONLINE")
     throw new BadRequestError("online payments must be completed through Razorpay Checkout");
-  return toPaymentView(
-    await (await repository(deps)).collect(tenantId(context), actorId(context), validated),
-  );
+  const tenant = tenantId(context);
+  if (!access.tenantWide) {
+    const orderRepository = await (deps?.feeOrderRepository ?? feeOrderRepository());
+    const selectedOrders = await Promise.all(
+      validated.allocations.map((allocation) =>
+        orderRepository.getById(tenant, allocation.feeOrderId),
+      ),
+    );
+    if (selectedOrders.some((order) => !order))
+      throw new NotFoundError("one or more fee orders were not found");
+    for (const order of selectedOrders) assertFinanceResourceAccess(access, order!);
+  }
+  const payment = await (await repository(deps)).collect(tenant, actorId(context), validated);
+  assertFinanceResourceAccess(access, { campusId: payment.campusId });
+  const requestedOrderIds = validated.allocations.map((allocation) => allocation.feeOrderId).sort();
+  const recordedOrderIds = payment.allocations.map((allocation) => allocation.feeOrderId).sort();
+  if (
+    payment.studentId !== validated.studentId ||
+    payment.method !== validated.method ||
+    requestedOrderIds.join("|") !== recordedOrderIds.join("|")
+  )
+    throw new BadRequestError("idempotency key is already associated with another payment");
+  return toPaymentView(payment);
 }
 export async function getReceipt(
   paymentId: string,
@@ -96,8 +151,12 @@ export async function listPayments(
   deps?: PaymentDependencies,
 ) {
   requirePermission(context, paymentPermissions.read as Permission);
+  const tenant = tenantId(context);
+  const access = resolveFinanceAccessScope(context, paymentPermissions.read as Permission);
   return (
-    await (await repository(deps)).list(tenantId(context), validatePaymentFilter(filter))
+    await (
+      await repository(deps)
+    ).list(tenant, await scopedPaymentFilter(tenant, validatePaymentFilter(filter), access, deps))
   ).map(toPaymentView);
 }
 
@@ -113,8 +172,11 @@ export async function listPaymentPage(
 }> {
   requirePermission(context, paymentPermissions.read as Permission);
   const tenant = tenantId(context);
+  const access = resolveFinanceAccessScope(context, paymentPermissions.read as Permission);
   const validatedFilter = validatePaymentFilter(filter);
-  const page = await (await repository(deps)).listPage(tenant, validatedFilter);
+  const page = await (
+    await repository(deps)
+  ).listPage(tenant, await scopedPaymentFilter(tenant, validatedFilter, access, deps));
   if (!validatedFilter.includeReportDetails || !page.items.length)
     return { ...page, items: page.items.map(toPaymentView) };
   const details = await (deps?.paymentReportDetails

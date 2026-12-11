@@ -37,6 +37,15 @@ const context = (tenantId = "tenant_one"): RequestContext => ({
     user: {
       id: "finance_admin",
       permissions: ["finance.fee-order-recovery.read", "finance.fee-order-recovery.retry"],
+      scopes: [
+        {
+          assignmentId: "test_scope",
+          roleId: "tenant_admin",
+          roleCode: "TENANT_ADMIN",
+          scope: { scopeType: "TENANT" },
+          permissions: ["finance.fee-order-recovery.read", "finance.fee-order-recovery.retry"],
+        },
+      ],
       source: "jwt-claims",
     },
   },
