@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MongoFinanceDashboardRepository } from "../finance-dashboard.repository";
 
-test("finance dashboard includes voided receipts in gross so adjustments are subtracted once", async () => {
+test("finance dashboard keeps gross receipts for adjustment math and counts only active collections", async () => {
   const pipelines: Array<Array<Record<string, unknown>>> = [];
   const results = [
     {
@@ -11,7 +11,7 @@ test("finance dashboard includes voided receipts in gross so adjustments are sub
       openOrders: 1,
       paidOrders: 1,
     },
-    { amountMinor: 3_600_000, count: 3, todayMinor: 0 },
+    { amountMinor: 3_600_000, count: 2, todayMinor: 0 },
     { amountMinor: 1_800_000, count: 1, todayMinor: 1_800_000 },
   ];
   const collection = (index: number) =>
@@ -40,9 +40,18 @@ test("finance dashboard includes voided receipts in gross so adjustments are sub
       academicYearId: "year_1",
     },
   });
+  const paymentGroup = pipelines[1]?.[1] as {
+    $group?: { count?: unknown; amountMinor?: unknown };
+  };
+  assert.deepEqual(paymentGroup.$group?.count, {
+    $sum: {
+      $cond: [{ $in: ["$status", ["SUCCESS", "PARTIALLY_REFUNDED"]] }, 1, 0],
+    },
+  });
+  assert.deepEqual(paymentGroup.$group?.amountMinor, { $sum: "$amountMinor" });
   assert.equal(summary.grossCollectedMinor, 3_600_000);
   assert.equal(summary.reversedMinor, 1_800_000);
   assert.equal(summary.collectedMinor, 1_800_000);
-  assert.equal(summary.paymentCount, 3);
+  assert.equal(summary.paymentCount, 2);
   assert.equal(summary.adjustmentCount, 1);
 });

@@ -110,7 +110,14 @@ export class MongoFinanceDashboardRepository implements FinanceDashboardReposito
           $group: {
             _id: null,
             amountMinor: { $sum: "$amountMinor" },
-            count: { $sum: 1 },
+            // Reversed receipts remain in gross amount totals so their
+            // adjustment is subtracted exactly once below. They are not
+            // active collections, so exclude them from the payment count.
+            count: {
+              $sum: {
+                $cond: [{ $in: ["$status", ["SUCCESS", "PARTIALLY_REFUNDED"]] }, 1, 0],
+              },
+            },
             todayMinor: {
               $sum: {
                 $cond: [
