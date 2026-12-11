@@ -343,6 +343,7 @@ type Query {
   studentDocument(id: ID!): StudentDocument!
   students(filter: StudentFilter): [Student!]!
   studentPage(filter: StudentFilter): StudentPage!
+  studentLookupPage(filter: StudentFilter): StudentLookupPage!
   student(id: ID!): Student!
   studentByAdmissionApplicationId(id: ID!): Student!
   campusTransfers(studentId: ID!): [CampusTransfer!]!

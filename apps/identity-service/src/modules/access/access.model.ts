@@ -121,6 +121,7 @@ const PERMISSION_ROWS = [
   ["academics.structure.read", "Academics", "Structure", "Read"],
   ["academics.structure.manage", "Academics", "Structure", "Manage"],
   ["academics.student.read", "Academics", "Students", "Read"],
+  ["academics.student.directory.read", "Academics", "Student directory", "Read limited directory"],
   ["academics.student.create", "Academics", "Students", "Create"],
   ["academics.student.update", "Academics", "Students", "Update"],
   ["academics.campus-transfer.read", "Academics", "Campus transfers", "Read"],

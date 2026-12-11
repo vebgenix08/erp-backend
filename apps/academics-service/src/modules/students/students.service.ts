@@ -342,6 +342,50 @@ export async function listStudentPage(
   const result = await (await repo(deps)).listPage(tenantId(context), normalizedFilter);
   return { ...result, items: result.items.map(toStudentView) };
 }
+export async function listStudentLookupPage(
+  context: RequestContext,
+  filter?: unknown,
+  deps?: StudentServiceDependencies,
+) {
+  permission(context, studentPermissions.directoryRead as Permission);
+  const normalizedFilter = validateStudentFilter(filter);
+  if (!normalizedFilter.campusId)
+    throw new ForbiddenError("student lookup requires a campus filter");
+  await assertStudentFilterScope(
+    context,
+    studentPermissions.directoryRead as Permission,
+    normalizedFilter,
+    deps,
+  );
+  const [page, classRows, sectionRows] = await Promise.all([
+    (await repo(deps)).listPage(tenantId(context), {
+      ...normalizedFilter,
+      sortBy: "name",
+      sortDirection: "ASC",
+      searchNameOnly: true,
+    }),
+    (await classes(deps)).list(tenantId(context), { campusId: normalizedFilter.campusId }),
+    (await sections(deps)).list(tenantId(context), { campusId: normalizedFilter.campusId }),
+  ]);
+  const classNames = new Map(classRows.map((item) => [item.id, item.name]));
+  const sectionNames = new Map(sectionRows.map((item) => [item.id, item.name]));
+  return {
+    items: page.items.map(({ student, enrollment }) => ({
+      id: student.id,
+      name: student.name,
+      className: classNames.get(enrollment.classId) ?? "Class unavailable",
+      ...(enrollment.sectionId && sectionNames.has(enrollment.sectionId)
+        ? { sectionName: sectionNames.get(enrollment.sectionId)! }
+        : {}),
+      status: student.status,
+    })),
+    overall: page.overall,
+    page: page.page,
+    pageSize: page.pageSize,
+    total: page.total,
+    totalPages: page.totalPages,
+  };
+}
 export async function getStudent(
   id: string,
   context: RequestContext,

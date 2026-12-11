@@ -4411,6 +4411,21 @@ type StudentPage {
   sortBy: StudentSortField!
   sortDirection: SortDirection!
 }
+type StudentLookupEntry {
+  id: ID!
+  name: String!
+  className: String!
+  sectionName: String
+  status: StudentStatus!
+}
+type StudentLookupPage {
+  items: [StudentLookupEntry!]!
+  overall: StudentDirectorySummary!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
+}
 type StudentDirectorySummary {
   total: Int!
   active: Int!

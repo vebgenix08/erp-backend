@@ -32,6 +32,7 @@ import {
   generateSectionRollNumbers,
   getStudent,
   getStudentByAdmissionApplicationId,
+  listStudentLookupPage,
   listStudentPage,
   listStudents,
   setClassRepresentative,
@@ -623,6 +624,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return listStudents(ctx, filter(args));
     case "studentPage":
       return listStudentPage(ctx, filter(args));
+    case "studentLookupPage":
+      return listStudentLookupPage(ctx, filter(args));
     case "student":
       return getStudent(id(args), ctx);
     case "studentByAdmissionApplicationId":

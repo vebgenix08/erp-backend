@@ -131,6 +131,8 @@ export interface StudentListFilter {
   pageSize?: number;
   sortBy?: StudentSortField;
   sortDirection?: SortDirection;
+  /** Internal query option: service directory searches must not match private identifiers or contacts. */
+  searchNameOnly?: boolean;
 }
 export type StudentSortField = "name" | "admissionNumber" | "registrationNumber" | "createdAt";
 export type SortDirection = "ASC" | "DESC";
@@ -143,6 +145,21 @@ export interface StudentPage {
   totalPages: number;
   sortBy: StudentSortField;
   sortDirection: SortDirection;
+}
+export interface StudentLookupEntry {
+  id: string;
+  name: string;
+  className: string;
+  sectionName?: string;
+  status: StudentStatus;
+}
+export interface StudentLookupPage {
+  items: StudentLookupEntry[];
+  overall: StudentDirectorySummary;
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
 }
 export interface StudentDirectorySummary {
   total: number;

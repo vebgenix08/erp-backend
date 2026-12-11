@@ -375,6 +375,7 @@ export class AppSyncStack extends Stack {
       "studentDocument",
       "students",
       "studentPage",
+      "studentLookupPage",
       "student",
       "studentByAdmissionApplicationId",
       "campusTransfers",

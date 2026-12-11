@@ -58,8 +58,9 @@ test("recommended permission profiles only contain unique catalog permissions", 
 test("service role recommendations expose only their scoped read areas", () => {
   for (const roleCode of ["LIBRARIAN", "TRANSPORT_MANAGER", "HOSTEL_WARDEN"]) {
     const permissions = SYSTEM_ROLE_PERMISSION_PROFILES[roleCode] ?? [];
-    assert.ok(permissions.includes("academics.student.read"), roleCode);
-    assert.ok(permissions.includes("academics.structure.read"), roleCode);
+    assert.ok(permissions.includes("academics.student.directory.read"), roleCode);
+    assert.ok(!permissions.includes("academics.student.read"), roleCode);
+    assert.ok(!permissions.includes("academics.structure.read"), roleCode);
     assert.ok(
       !permissions.some((permission) => /\.(create|update|delete|manage)$/.test(permission)),
     );

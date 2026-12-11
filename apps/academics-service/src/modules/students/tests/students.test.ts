@@ -12,6 +12,7 @@ import {
   generateSectionRollNumbers,
   getStudent,
   getStudentByAdmissionApplicationId,
+  listStudentLookupPage,
   listStudentPage,
   listStudents,
   setClassRepresentative,
@@ -173,6 +174,66 @@ test("a permission granted by a different role cannot borrow another role's camp
   await assert.rejects(
     listStudents(scopedContext, { campusId: "campus_1" }, deps),
     /not granted by an assigned role/,
+  );
+});
+
+test("service student lookup requires its dedicated permission and returns limited fields", async () => {
+  const deps = await dependencies();
+  const student = await createStudentFromAdmission(
+    { ...input, classId: deps.academicClass!.id },
+    "tenant_one",
+    deps,
+  );
+  const scopedContext = context();
+  scopedContext.authContext!.user!.role = "LIBRARIAN";
+  scopedContext.authContext!.user!.permissions = ["academics.student.directory.read"];
+  scopedContext.authContext!.user!.scopes = [
+    {
+      assignmentId: "assignment_library",
+      roleId: "role_library",
+      roleCode: "LIBRARIAN",
+      scope: { scopeType: "CAMPUS", campusIds: ["campus_1"] },
+      permissions: ["academics.student.directory.read"],
+    },
+  ];
+
+  const page = await listStudentLookupPage(
+    scopedContext,
+    { campusId: "campus_1", academicYearId: "year_2026", page: 1, pageSize: 20 },
+    deps,
+  );
+  assert.deepEqual(page.items[0], {
+    id: student.id,
+    name: "Aarav Sharma",
+    className: "Class 10",
+    status: "ACTIVE",
+  });
+  assert.deepEqual(Object.keys(page.items[0] ?? {}).sort(), ["className", "id", "name", "status"]);
+
+  const privateContactSearch = await listStudentLookupPage(
+    scopedContext,
+    {
+      campusId: "campus_1",
+      academicYearId: "year_2026",
+      search: "9876543210",
+      page: 1,
+      pageSize: 20,
+    },
+    deps,
+  );
+  assert.equal(privateContactSearch.total, 0);
+
+  await assert.rejects(
+    listStudentLookupPage(
+      scopedContext,
+      { campusId: "campus_2", academicYearId: "year_2026", page: 1, pageSize: 20 },
+      deps,
+    ),
+    /outside the user's campus or class scope/,
+  );
+  await assert.rejects(
+    listStudentPage(scopedContext, { campusId: "campus_1", academicYearId: "year_2026" }, deps),
+    /permission academics\.student\.read is required/,
   );
 });
 

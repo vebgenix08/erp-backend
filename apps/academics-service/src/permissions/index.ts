@@ -80,6 +80,7 @@ export const academicsPermissions = {
   },
   students: {
     read: "academics.student.read",
+    directoryRead: "academics.student.directory.read",
     create: "academics.student.create",
     update: "academics.student.update",
     enroll: "academics.enrollment.create",
