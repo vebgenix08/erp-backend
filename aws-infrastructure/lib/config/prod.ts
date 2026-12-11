@@ -31,6 +31,7 @@ export function buildProdConfig(inputs: EnvironmentInputs): EnvironmentConfig {
     sesFromName: "Vebgenix Educational ERP",
     sesVerifiedDomain: "vebgenix.com",
     cognitoEmailMode: "COGNITO_DEFAULT",
+    appSyncWafEnabled: false,
     monitoringAlarmsEnabled: false,
     allowedOrigins: [
       "https://vebgenix.com",
