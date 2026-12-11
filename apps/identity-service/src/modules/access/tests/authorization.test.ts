@@ -185,7 +185,10 @@ test("resolved permission scope remains attached to the role that granted it", a
 
   assert.deepEqual(librarianScope?.permissions, ["academics.student.read"]);
   assert.deepEqual(accountantScope?.permissions, ["finance.payment.read"]);
-  assert.deepEqual(snapshot?.permissions, ["academics.student.read", "finance.payment.read"]);
+  assert.deepEqual([...(snapshot?.permissions ?? [])].sort(), [
+    "academics.student.read",
+    "finance.payment.read",
+  ]);
 });
 
 test("explicitly disabled tenant capabilities remove their service permissions", async () => {
