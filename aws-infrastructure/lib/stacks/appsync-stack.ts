@@ -460,7 +460,6 @@ export class AppSyncStack extends Stack {
       "setTeacherAvailability",
       "saveTeacherWorkloadPolicy",
       "saveTeacherAttendance",
-      "createTeacherAttendanceSession",
       "saveAssessmentDefinition",
       "saveExaminationEvent",
       "deleteExaminationEvent",
@@ -545,6 +544,10 @@ export class AppSyncStack extends Stack {
         fieldName,
       });
     }
+    academicsDataSource.createResolver("CreateTeacherAttendanceSessionResolver", {
+      typeName: "Mutation",
+      fieldName: "createTeacherAttendanceSession",
+    });
     financeDataSource.createResolver("FinanceQueryFeeConfiguration", {
       typeName: "Query",
       fieldName: "feeConfiguration",
