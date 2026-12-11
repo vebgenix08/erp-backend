@@ -8,8 +8,9 @@ import type { EnvironmentConfig } from "../lib/config";
 import { AppSyncStack } from "../lib/stacks/appsync-stack";
 
 function schemaRootFields(schema: string, typeName: "Query" | "Mutation") {
-  const body = schema.match(new RegExp(`^type ${typeName} \\{([\\s\\S]*?)^\\}`, "m"))?.[1] ?? "";
-  return [...body.matchAll(/^  ([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(|:)/gm)].map(([, name]) => name!);
+  const body =
+    schema.match(new RegExp(`^type\\s+${typeName}\\s+\\{([\\s\\S]*?)^\\}`, "m"))?.[1] ?? "";
+  return [...body.matchAll(/^ {2}([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(|:)/gm)].map(([, name]) => name!);
 }
 
 test("AppSync stack registers a resolver for every Query and Mutation schema field", () => {
