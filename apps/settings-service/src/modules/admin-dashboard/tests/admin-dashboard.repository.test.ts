@@ -15,6 +15,15 @@ class DashboardInvoker implements InternalServiceInvoker {
         enrolledStudentIds: ["student_1"],
         studentClassDistribution: [{ key: "class_1", label: "Class 1", count: 1 }],
         classNames: { class_1: "Class 1" },
+        upcomingBirthdays: [
+          {
+            id: "student_1",
+            name: "Aarav Sharma",
+            category: "STUDENT",
+            upcomingDate: "2026-08-20",
+            detail: "Class 1",
+          },
+        ],
       },
       admissions: {
         applicationsAwaitingAction: 1,
@@ -55,6 +64,15 @@ class DashboardInvoker implements InternalServiceInvoker {
             subject: "Aarav Sharma",
             occurredAt: "2026-08-14T11:00:00.000Z",
             status: "ACTIVE",
+          },
+        ],
+        upcomingBirthdays: [
+          {
+            id: "staff_1",
+            name: "Maya Rao",
+            category: "TEACHER",
+            upcomingDate: "2026-08-18",
+            detail: "Teacher",
           },
         ],
       },
@@ -108,4 +126,9 @@ test("dashboard converts serialized service timestamps into domain dates", async
   assert.ok(result.recentSecurityChanges[0]?.occurredAt instanceof Date);
   assert.ok(result.recentActivity.every((item) => item.occurredAt instanceof Date));
   assert.equal(result.recentActivity[0]?.id, "finance_activity_1");
+  assert.equal(
+    result.upcomingBirthdays.map((item) => item.name).join(","),
+    "Maya Rao,Aarav Sharma",
+  );
+  assert.equal(result.upcomingBirthdays[1]?.detail, "Class 1");
 });

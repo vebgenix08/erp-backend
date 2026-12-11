@@ -190,6 +190,7 @@ type Employee {
   primaryCampusId: ID!
   campusIds: [ID!]!
   joiningDate: AWSDateTime!
+  dateOfBirth: AWSDate
   status: EmployeeStatus!
   loginStatus: EmployeeLoginStatus!
   inviteAttempts: Int!
@@ -272,6 +273,7 @@ input CreateEmployeeInput {
   primaryCampusId: ID!
   campusIds: [ID!]!
   joiningDate: AWSDateTime!
+  dateOfBirth: AWSDate
   loginEnabled: Boolean!
   roleIds: [ID!]!
   scopeType: AccessScopeType!
@@ -292,6 +294,7 @@ input UpdateEmployeeInput {
   primaryCampusId: ID
   campusIds: [ID!]
   joiningDate: AWSDateTime
+  dateOfBirth: AWSDate
   externalHrCode: String
   profilePhotoFileId: ID
   customFields: AWSJSON

@@ -30,6 +30,19 @@ const categories: StaffCategory[] = ["TEACHING", "NON_TEACHING"],
 const string = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const strings = (v: unknown) =>
   Array.isArray(v) ? [...new Set(v.map(string).filter((x): x is string => Boolean(x)))] : [];
+function parseDateOfBirth(value: unknown): Date | undefined {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? undefined : value;
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const input = value.trim();
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input);
+  if (dateOnly) {
+    const [, year, month, day] = dateOnly;
+    const parsed = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+    return parsed.toISOString().slice(0, 10) === input ? parsed : undefined;
+  }
+  const parsed = new Date(input);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
 export function validateEmployeeCreate(input: unknown): EmployeeCreateInput {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new ValidationError([{ field: "input", message: "input is required" }]);
@@ -72,6 +85,12 @@ export function validateEmployeeCreate(input: unknown): EmployeeCreateInput {
       : new Date(String(v.joiningDate ?? new Date().toISOString()));
   if (Number.isNaN(joiningDate.getTime()))
     errors.push({ field: "joiningDate", message: "joining date is invalid" });
+  const dateOfBirth =
+    v.dateOfBirth === undefined || v.dateOfBirth === null || v.dateOfBirth === ""
+      ? undefined
+      : parseDateOfBirth(v.dateOfBirth);
+  if (v.dateOfBirth !== undefined && v.dateOfBirth !== null && v.dateOfBirth !== "" && !dateOfBirth)
+    errors.push({ field: "dateOfBirth", message: "date of birth must be a valid date" });
   const scopeType = String(v.scopeType ?? "CAMPUS") as "TENANT" | "CAMPUS";
   if (!["TENANT", "CAMPUS"].includes(scopeType))
     errors.push({ field: "scopeType", message: "scope is invalid" });
@@ -88,6 +107,7 @@ export function validateEmployeeCreate(input: unknown): EmployeeCreateInput {
     primaryCampusId: primaryCampusId!,
     campusIds,
     joiningDate,
+    ...(dateOfBirth ? { dateOfBirth } : {}),
     loginEnabled,
     roleIds,
     scopeType,
@@ -187,6 +207,15 @@ export function validateEmployeeUpdate(input: unknown): EmployeeUpdateInput {
     if (Number.isNaN(value.getTime()))
       errors.push({ field: "joiningDate", message: "joining date is invalid" });
     else update.joiningDate = value;
+  }
+  if ("dateOfBirth" in v) {
+    if (v.dateOfBirth === null || v.dateOfBirth === "") update.dateOfBirth = null;
+    else {
+      const value = parseDateOfBirth(v.dateOfBirth);
+      if (!value)
+        errors.push({ field: "dateOfBirth", message: "date of birth must be a valid date" });
+      else update.dateOfBirth = value;
+    }
   }
   if ("campusIds" in v) {
     const campusIds = strings(v.campusIds);

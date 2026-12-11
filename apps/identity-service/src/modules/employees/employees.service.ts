@@ -403,6 +403,7 @@ export async function createEmployee(
     primaryCampusId: payload.primaryCampusId,
     campusIds: payload.campusIds,
     joiningDate: payload.joiningDate,
+    ...(payload.dateOfBirth ? { dateOfBirth: payload.dateOfBirth } : {}),
     status: "ACTIVE",
     loginStatus: "NONE",
     inviteAttempts: 0,

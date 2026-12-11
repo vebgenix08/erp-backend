@@ -218,6 +218,7 @@ type Employee {
   primaryCampusId: ID!
   campusIds: [ID!]!
   joiningDate: AWSDateTime!
+  dateOfBirth: AWSDate
   status: EmployeeStatus!
   loginStatus: EmployeeLoginStatus!
   inviteAttempts: Int!
@@ -300,6 +301,7 @@ input CreateEmployeeInput {
   primaryCampusId: ID!
   campusIds: [ID!]!
   joiningDate: AWSDateTime!
+  dateOfBirth: AWSDate
   loginEnabled: Boolean!
   roleIds: [ID!]!
   scopeType: AccessScopeType!
@@ -320,6 +322,7 @@ input UpdateEmployeeInput {
   primaryCampusId: ID
   campusIds: [ID!]
   joiningDate: AWSDateTime
+  dateOfBirth: AWSDate
   externalHrCode: String
   profilePhotoFileId: ID
   customFields: AWSJSON
@@ -928,6 +931,14 @@ type TenantAdminDashboardSecurityChange {
   status: String!
 }
 
+type TenantAdminDashboardBirthday {
+  id: ID!
+  name: String!
+  category: String!
+  upcomingDate: AWSDate!
+  detail: String
+}
+
 type TenantAdminDashboard {
   activeStudents: Int!
   activeStaff: Int!
@@ -956,6 +967,7 @@ type TenantAdminDashboard {
   recentSecurityChanges: [TenantAdminDashboardSecurityChange!]!
   recentApplications: [TenantAdminDashboardApplication!]!
   recentActivity: [TenantAdminDashboardActivity!]!
+  upcomingBirthdays: [TenantAdminDashboardBirthday!]!
   generatedAt: AWSDateTime!
 }
 

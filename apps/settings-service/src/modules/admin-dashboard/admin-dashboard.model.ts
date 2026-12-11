@@ -57,6 +57,14 @@ export interface AdminDashboardSecurityChange {
   status: string;
 }
 
+export interface AdminDashboardBirthday {
+  id: string;
+  name: string;
+  category: "STUDENT" | "TEACHER";
+  upcomingDate: string;
+  detail?: string;
+}
+
 export interface AdminDashboardSnapshot {
   activeStudents: number;
   activeStaff: number;
@@ -85,5 +93,6 @@ export interface AdminDashboardSnapshot {
   recentSecurityChanges: AdminDashboardSecurityChange[];
   recentApplications: AdminDashboardApplication[];
   recentActivity: AdminDashboardActivity[];
+  upcomingBirthdays: AdminDashboardBirthday[];
   generatedAt: Date;
 }

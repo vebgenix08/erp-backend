@@ -154,6 +154,14 @@ type TenantAdminDashboardSecurityChange {
   status: String!
 }
 
+type TenantAdminDashboardBirthday {
+  id: ID!
+  name: String!
+  category: String!
+  upcomingDate: AWSDate!
+  detail: String
+}
+
 type TenantAdminDashboard {
   activeStudents: Int!
   activeStaff: Int!
@@ -182,6 +190,7 @@ type TenantAdminDashboard {
   recentSecurityChanges: [TenantAdminDashboardSecurityChange!]!
   recentApplications: [TenantAdminDashboardApplication!]!
   recentActivity: [TenantAdminDashboardActivity!]!
+  upcomingBirthdays: [TenantAdminDashboardBirthday!]!
   generatedAt: AWSDateTime!
 }
 

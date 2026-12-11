@@ -22,6 +22,7 @@ const clone = (value: EmployeeRecord): EmployeeRecord => ({
   pendingRoleIds: value.pendingRoleIds ? [...value.pendingRoleIds] : undefined,
   customFields: value.customFields ? structuredClone(value.customFields) : undefined,
   joiningDate: new Date(value.joiningDate),
+  dateOfBirth: value.dateOfBirth ? new Date(value.dateOfBirth) : value.dateOfBirth,
   createdAt: new Date(value.createdAt),
   updatedAt: new Date(value.updatedAt),
   lastInviteAttemptAt: value.lastInviteAttemptAt ? new Date(value.lastInviteAttemptAt) : undefined,

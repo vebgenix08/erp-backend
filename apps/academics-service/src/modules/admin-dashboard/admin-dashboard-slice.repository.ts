@@ -11,6 +11,7 @@ export interface DashboardScopeInput {
   academicYearId: string;
   from: string;
   to: string;
+  birthdayDates: string[];
 }
 
 export async function readAcademicsDashboardSlice(tenantId: string, scope: DashboardScopeInput) {
@@ -20,6 +21,8 @@ export async function readAcademicsDashboardSlice(tenantId: string, scope: Dashb
     db.collection<TenantDocument>("academics_enrollments"),
   );
   const classes = createTenantMongoCollection(db.collection<TenantDocument>("academics_classes"));
+  const students = createTenantMongoCollection(db.collection<TenantDocument>("academics_students"));
+  const birthdayKeys = scope.birthdayDates.map((date) => date.slice(5));
   const match = {
     tenantId,
     campusId: scope.campusId,
@@ -63,6 +66,46 @@ export async function readAcademicsDashboardSlice(tenantId: string, scope: Dashb
       String(item.name ?? "Unknown class"),
     ]),
   );
+  const upcomingBirthdays =
+    birthdayKeys.length && studentIds.length
+      ? await students
+          .aggregate<{
+            _id: string;
+            id?: string;
+            name?: string;
+            birthdayOffset: number;
+          }>([
+            { $match: { tenantId, id: { $in: studentIds }, dateOfBirth: { $type: "date" } } },
+            {
+              $addFields: {
+                birthdayKey: {
+                  $dateToString: { format: "%m-%d", date: "$dateOfBirth", timezone: "UTC" },
+                },
+              },
+            },
+            { $addFields: { birthdayOffset: { $indexOfArray: [birthdayKeys, "$birthdayKey"] } } },
+            { $match: { birthdayOffset: { $gte: 0 } } },
+            { $sort: { birthdayOffset: 1, name: 1 } },
+            { $limit: 12 },
+            { $project: { id: 1, name: 1, birthdayOffset: 1 } },
+          ])
+          .toArray()
+      : [];
+  const birthdayStudentIds = upcomingBirthdays.map((item) => String(item.id ?? item._id));
+  const birthdayEnrollments = birthdayStudentIds.length
+    ? await enrollments
+        .find(
+          { ...match, studentId: { $in: birthdayStudentIds } },
+          { projection: { studentId: 1, classId: 1 } },
+        )
+        .toArray()
+    : [];
+  const enrollmentClassNames = new Map(
+    birthdayEnrollments.map((row) => [
+      String(row.studentId),
+      classNames[String(row.classId)] ?? "",
+    ]),
+  );
   return {
     activeStudents,
     studentsMissingSections: missingSections,
@@ -73,5 +116,20 @@ export async function readAcademicsDashboardSlice(tenantId: string, scope: Dashb
       label: row._id ? (classNames[row._id] ?? "Unknown class") : "Unassigned",
       count: row.count,
     })),
+    upcomingBirthdays: upcomingBirthdays.flatMap((item) => {
+      const nextDate = scope.birthdayDates[item.birthdayOffset];
+      if (!nextDate) return [];
+      const studentId = String(item.id ?? item._id);
+      const detail = enrollmentClassNames.get(studentId);
+      return [
+        {
+          id: studentId,
+          name: String(item.name ?? "Student"),
+          category: "STUDENT" as const,
+          upcomingDate: nextDate,
+          ...(detail ? { detail } : {}),
+        },
+      ];
+    }),
   };
 }

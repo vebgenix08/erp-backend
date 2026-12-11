@@ -3,6 +3,7 @@ import { internalServiceInvoker, type InternalServiceInvoker } from "@school-erp
 import type {
   AdminDashboardActivity,
   AdminDashboardApplication,
+  AdminDashboardBirthday,
   AdminDashboardScope,
   AdminDashboardSecurityChange,
   AdminDashboardSnapshot,
@@ -18,6 +19,7 @@ interface AcademicsSlice {
     count: number;
   }>;
   classNames: Record<string, string>;
+  upcomingBirthdays: AdminDashboardBirthday[];
 }
 
 interface AdmissionsSlice {
@@ -45,6 +47,7 @@ interface IdentitySlice {
   recentSecurityChanges: Array<
     Omit<AdminDashboardSecurityChange, "occurredAt"> & { occurredAt: string | Date }
   >;
+  upcomingBirthdays: AdminDashboardBirthday[];
 }
 
 interface FinanceSlice {
@@ -114,12 +117,31 @@ function dayPeriods(from: Date, to: Date) {
   return periods;
 }
 
+function upcomingBirthdayDates(now: Date, days = 30) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const year = Number(parts.find((part) => part.type === "year")?.value);
+  const month = Number(parts.find((part) => part.type === "month")?.value);
+  const day = Number(parts.find((part) => part.type === "day")?.value);
+  const cursor = new Date(Date.UTC(year, month - 1, day));
+  return Array.from({ length: days }, () => {
+    const value = cursor.toISOString().slice(0, 10);
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    return value;
+  });
+}
+
 export async function readAdminDashboard(
   tenantId: string,
   scope: AdminDashboardScope,
   invoker: InternalServiceInvoker = internalServiceInvoker(),
 ): Promise<AdminDashboardSnapshot> {
   const owner = required(tenantId, "tenantId");
+  const birthdayDates = upcomingBirthdayDates(new Date());
   const payload = {
     tenantId: owner,
     scope: {
@@ -127,6 +149,7 @@ export async function readAdminDashboard(
       academicYearId: scope.academicYearId,
       from: scope.from.toISOString(),
       to: scope.to.toISOString(),
+      birthdayDates,
     },
   };
   const [academics, admissions, identity, finance] = await Promise.all([
@@ -203,6 +226,13 @@ export async function readAdminDashboard(
       updatedAt: serviceDate(item.updatedAt, "application timestamp"),
     })),
     recentActivity,
+    upcomingBirthdays: [...academics.upcomingBirthdays, ...identity.upcomingBirthdays]
+      .sort((left, right) =>
+        left.upcomingDate === right.upcomingDate
+          ? left.name.localeCompare(right.name)
+          : left.upcomingDate.localeCompare(right.upcomingDate),
+      )
+      .slice(0, 24),
     generatedAt: new Date(),
   };
 }

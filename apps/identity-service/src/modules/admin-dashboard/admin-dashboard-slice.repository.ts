@@ -11,6 +11,7 @@ interface Scope {
   academicYearId: string;
   from: string;
   to: string;
+  birthdayDates: string[];
 }
 
 export async function readIdentityDashboardSlice(tenantId: string, scope: Scope) {
@@ -26,20 +27,56 @@ export async function readIdentityDashboardSlice(tenantId: string, scope: Scope)
     db.collection<TenantDocument>("identity_role_permissions"),
   );
   const users = createTenantMongoCollection(db.collection<TenantDocument>("identity_users"));
-  const [activeStaff, failedStaffInvites, recentAssignments, recentBindings] = await Promise.all([
-    employees.countDocuments({
-      tenantId,
-      status: "ACTIVE",
-      campusIds: scope.campusId,
-    }),
-    employees.countDocuments({
-      tenantId,
-      campusIds: scope.campusId,
-      loginStatus: "FAILED",
-    }),
-    assignments.find({ tenantId }).sort({ updatedAt: -1 }).limit(5).toArray(),
-    bindings.find({ tenantId }).sort({ updatedAt: -1 }).limit(5).toArray(),
-  ]);
+  const birthdayKeys = scope.birthdayDates.map((date) => date.slice(5));
+  const [activeStaff, failedStaffInvites, recentAssignments, recentBindings, upcomingBirthdays] =
+    await Promise.all([
+      employees.countDocuments({
+        tenantId,
+        status: "ACTIVE",
+        campusIds: scope.campusId,
+      }),
+      employees.countDocuments({
+        tenantId,
+        campusIds: scope.campusId,
+        loginStatus: "FAILED",
+      }),
+      assignments.find({ tenantId }).sort({ updatedAt: -1 }).limit(5).toArray(),
+      bindings.find({ tenantId }).sort({ updatedAt: -1 }).limit(5).toArray(),
+      birthdayKeys.length
+        ? employees
+            .aggregate<{
+              _id: string;
+              id?: string;
+              fullName?: string;
+              staffType?: string;
+              designation?: string;
+              birthdayOffset: number;
+            }>([
+              {
+                $match: {
+                  tenantId,
+                  status: "ACTIVE",
+                  staffCategory: "TEACHING",
+                  campusIds: scope.campusId,
+                  dateOfBirth: { $type: "date" },
+                },
+              },
+              {
+                $addFields: {
+                  birthdayKey: {
+                    $dateToString: { format: "%m-%d", date: "$dateOfBirth", timezone: "UTC" },
+                  },
+                },
+              },
+              { $addFields: { birthdayOffset: { $indexOfArray: [birthdayKeys, "$birthdayKey"] } } },
+              { $match: { birthdayOffset: { $gte: 0 } } },
+              { $sort: { birthdayOffset: 1, fullName: 1 } },
+              { $limit: 12 },
+              { $project: { id: 1, fullName: 1, staffType: 1, designation: 1, birthdayOffset: 1 } },
+            ])
+            .toArray()
+        : Promise.resolve([]),
+    ]);
   const userIds = recentAssignments
     .map((item) => item.userId)
     .filter((value): value is string => typeof value === "string" && Boolean(value));
@@ -67,5 +104,25 @@ export async function readIdentityDashboardSlice(tenantId: string, scope: Scope)
   ]
     .sort((left, right) => right.occurredAt.getTime() - left.occurredAt.getTime())
     .slice(0, 5);
-  return { activeStaff, failedStaffInvites, recentSecurityChanges };
+  return {
+    activeStaff,
+    failedStaffInvites,
+    recentSecurityChanges,
+    upcomingBirthdays: upcomingBirthdays.flatMap((item) => {
+      const nextDate = scope.birthdayDates[item.birthdayOffset];
+      if (!nextDate) return [];
+      return [
+        {
+          id: String(item.id ?? item._id),
+          name: String(item.fullName ?? "Teaching staff"),
+          category: "TEACHER" as const,
+          upcomingDate: nextDate,
+          detail: String(item.designation ?? item.staffType ?? "Teaching staff").replaceAll(
+            "_",
+            " ",
+          ),
+        },
+      ];
+    }),
+  };
 }
