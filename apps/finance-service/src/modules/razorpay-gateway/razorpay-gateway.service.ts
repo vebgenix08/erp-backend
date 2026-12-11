@@ -141,6 +141,47 @@ function gatewayPaymentAttemptKey(gatewayPaymentId: string, status: "FAILED" | "
   return `payment:${gatewayPaymentId}:${status.toLowerCase()}`;
 }
 
+function isFeeOrderNotPayable(error: unknown): error is ConflictError {
+  return error instanceof ConflictError && /fee order .+ is not payable/i.test(error.message);
+}
+
+async function recordCapturedPaymentReview(
+  repo: RazorpayGatewayRepository,
+  order: RazorpayGatewayOrderRecord,
+  payment: { id: string; method?: string },
+  source: "VERIFICATION" | "WEBHOOK" | "RECONCILIATION",
+) {
+  const description =
+    "Razorpay captured this payment, but the fee order is already closed. No additional ERP receipt was created; finance review is required.";
+  await repo.markOrderReviewRequired(order.tenantId, order.gatewayOrderId, payment.id);
+  await recordAttempt(repo, order, {
+    dedupeKey: `payment:${payment.id}:captured_review_required`,
+    status: "CAPTURED_REVIEW_REQUIRED",
+    source,
+    actorId: `razorpay-${source.toLowerCase()}`,
+    gatewayPaymentId: payment.id,
+    ...(payment.method ? { paymentMethod: payment.method } : {}),
+    errorCode: "FEE_ORDER_NOT_PAYABLE",
+    errorDescription: description,
+    errorReason: "captured_fee_order_not_payable",
+  });
+  await audit(
+    repo,
+    order.tenantId,
+    `razorpay-${source.toLowerCase()}`,
+    "RAZORPAY_CAPTURED_PAYMENT_REQUIRES_REVIEW",
+    "FAILURE",
+    {
+      gatewayOrderId: order.gatewayOrderId,
+      gatewayPaymentId: payment.id,
+      amountMinor: order.amountMinor,
+      reason: "fee_order_not_payable",
+    },
+    order.id,
+  );
+  return description;
+}
+
 async function recordAttempt(
   repo: RazorpayGatewayRepository,
   order: RazorpayGatewayOrderRecord,
@@ -530,7 +571,15 @@ export async function reconcileRazorpayOrders(
   const now = input.now ?? new Date();
   const staleBefore = new Date(now.getTime() - staleAfterMinutes * 60_000);
   const expireBefore = new Date(now.getTime() - expireAfterHours * 3_600_000);
-  const summary = { checked: 0, captured: 0, failed: 0, expired: 0, unresolved: 0, errors: 0 };
+  const summary = {
+    checked: 0,
+    captured: 0,
+    reviewRequired: 0,
+    failed: 0,
+    expired: 0,
+    unresolved: 0,
+    errors: 0,
+  };
 
   for (const config of configs) {
     const credentials = await credentialStore(deps).get(config.tenantId);
@@ -552,14 +601,26 @@ export async function reconcileRazorpayOrders(
             payment.captured,
         );
         if (captured) {
-          await settleOrder(
-            order,
-            captured.id,
-            "razorpay-reconciliation",
-            repo,
-            await payments(deps),
-            new Date(captured.created_at * 1000),
-          );
+          try {
+            await settleOrder(
+              order,
+              captured.id,
+              "razorpay-reconciliation",
+              repo,
+              await payments(deps),
+              new Date(captured.created_at * 1000),
+            );
+          } catch (error) {
+            if (!isFeeOrderNotPayable(error)) throw error;
+            await recordCapturedPaymentReview(
+              repo,
+              order,
+              { id: captured.id, ...(captured.method ? { method: captured.method } : {}) },
+              "RECONCILIATION",
+            );
+            summary.reviewRequired += 1;
+            continue;
+          }
           await recordAttempt(repo, order, {
             dedupeKey: gatewayPaymentAttemptKey(captured.id, "CAPTURED"),
             status: "CAPTURED",
@@ -665,14 +726,29 @@ export async function verifyRazorpayPayment(
     gatewayPayment.status !== "captured"
   )
     throw new ConflictError("Razorpay payment is not captured or does not match the order");
-  const payment = await settleOrder(
-    order,
-    validated.gatewayPaymentId,
-    actor,
-    repo,
-    await payments(deps),
-    new Date(gatewayPayment.created_at * 1000),
-  );
+  let payment;
+  try {
+    payment = await settleOrder(
+      order,
+      validated.gatewayPaymentId,
+      actor,
+      repo,
+      await payments(deps),
+      new Date(gatewayPayment.created_at * 1000),
+    );
+  } catch (error) {
+    if (!isFeeOrderNotPayable(error)) throw error;
+    const description = await recordCapturedPaymentReview(
+      repo,
+      order,
+      {
+        id: gatewayPayment.id,
+        ...(gatewayPayment.method ? { method: gatewayPayment.method } : {}),
+      },
+      "VERIFICATION",
+    );
+    throw new ConflictError(description);
+  }
   await recordAttempt(repo, order, {
     dedupeKey: gatewayPaymentAttemptKey(validated.gatewayPaymentId, "CAPTURED"),
     status: "CAPTURED",
@@ -792,14 +868,30 @@ export async function processRazorpayWebhook(
         entity.captured !== true
       )
         throw new ConflictError("webhook payment does not match the stored order");
-      await settleOrder(
-        order,
-        entity.id,
-        "razorpay-webhook",
-        repo,
-        await payments(deps),
-        typeof entity.created_at === "number" ? new Date(entity.created_at * 1000) : undefined,
-      );
+      if (order.status === "REVIEW_REQUIRED" && order.gatewayPaymentId === entity.id) {
+        const duplicate = !(await repo.claimWebhookEvent(config.tenantId, eventId, eventType));
+        return { accepted: true, duplicate, reviewRequired: true };
+      }
+      try {
+        await settleOrder(
+          order,
+          entity.id,
+          "razorpay-webhook",
+          repo,
+          await payments(deps),
+          typeof entity.created_at === "number" ? new Date(entity.created_at * 1000) : undefined,
+        );
+      } catch (error) {
+        if (!isFeeOrderNotPayable(error)) throw error;
+        await recordCapturedPaymentReview(
+          repo,
+          order,
+          { id: entity.id, ...(entity.method ? { method: entity.method } : {}) },
+          "WEBHOOK",
+        );
+        const duplicate = !(await repo.claimWebhookEvent(config.tenantId, eventId, eventType));
+        return { accepted: true, duplicate, reviewRequired: true };
+      }
       await recordAttempt(repo, order, {
         dedupeKey: gatewayPaymentAttemptKey(entity.id, "CAPTURED"),
         status: "CAPTURED",

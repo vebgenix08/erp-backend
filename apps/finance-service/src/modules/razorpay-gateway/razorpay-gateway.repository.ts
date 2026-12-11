@@ -48,6 +48,11 @@ export interface RazorpayGatewayRepository {
     financePaymentId: string,
   ): Promise<RazorpayGatewayOrderRecord>;
   markOrderFailed(tenantId: string, gatewayOrderId: string): Promise<RazorpayGatewayOrderRecord>;
+  markOrderReviewRequired(
+    tenantId: string,
+    gatewayOrderId: string,
+    gatewayPaymentId: string,
+  ): Promise<RazorpayGatewayOrderRecord>;
   listStaleOrders(
     tenantId: string,
     staleBefore: Date,
@@ -66,7 +71,10 @@ export interface RazorpayGatewayRepository {
 }
 
 function canonicalAttemptKey(record: RazorpayPaymentAttemptRecord) {
-  if (record.gatewayPaymentId && (record.status === "CAPTURED" || record.status === "FAILED"))
+  if (
+    record.gatewayPaymentId &&
+    ["CAPTURED", "CAPTURED_REVIEW_REQUIRED", "FAILED"].includes(record.status)
+  )
     return `payment:${record.gatewayPaymentId}:${record.status.toLowerCase()}`;
   if (record.status === "ORDER_CREATED" || record.status === "CANCELLED")
     return `order:${record.gatewayOrderId}:${record.status.toLowerCase()}`;
@@ -152,6 +160,23 @@ export class InMemoryRazorpayGatewayRepository implements RazorpayGatewayReposit
     const record = await this.getOrderByGatewayId(tenantId, gatewayOrderId);
     if (!record) throw new ConflictError("Razorpay order was not found");
     const updated = { ...record, status: "FAILED" as const, updatedAt: new Date() };
+    this.orders.set(record.id, updated);
+    return cloneOrder(updated);
+  }
+  async markOrderReviewRequired(
+    tenantId: string,
+    gatewayOrderId: string,
+    gatewayPaymentId: string,
+  ) {
+    const record = await this.getOrderByGatewayId(tenantId, gatewayOrderId);
+    if (!record) throw new ConflictError("Razorpay order was not found");
+    if (record.status === "PAID") return record;
+    const updated: RazorpayGatewayOrderRecord = {
+      ...record,
+      status: "REVIEW_REQUIRED",
+      gatewayPaymentId,
+      updatedAt: new Date(),
+    };
     this.orders.set(record.id, updated);
     return cloneOrder(updated);
   }
@@ -333,6 +358,20 @@ class MongoRazorpayGatewayRepository implements RazorpayGatewayRepository {
     await orders.updateOne(
       { tenantId, gatewayOrderId, status: "CREATED" },
       { $set: { status: "FAILED", updatedAt: new Date() } },
+    );
+    const record = await this.getOrderByGatewayId(tenantId, gatewayOrderId);
+    if (!record) throw new ConflictError("Razorpay order was not found");
+    return record;
+  }
+  async markOrderReviewRequired(
+    tenantId: string,
+    gatewayOrderId: string,
+    gatewayPaymentId: string,
+  ) {
+    const { orders } = await this.collections();
+    await orders.updateOne(
+      { tenantId, gatewayOrderId, status: { $in: ["CREATED", "FAILED", "REVIEW_REQUIRED"] } },
+      { $set: { status: "REVIEW_REQUIRED", gatewayPaymentId, updatedAt: new Date() } },
     );
     const record = await this.getOrderByGatewayId(tenantId, gatewayOrderId);
     if (!record) throw new ConflictError("Razorpay order was not found");

@@ -487,6 +487,7 @@ enum RazorpayPaymentAttemptStatus {
   FAILED
   CANCELLED
   CAPTURED
+  CAPTURED_REVIEW_REQUIRED
 }
 enum RazorpayPaymentAttemptSource {
   ORDER

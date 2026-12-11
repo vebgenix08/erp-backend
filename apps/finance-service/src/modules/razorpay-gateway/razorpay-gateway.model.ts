@@ -1,7 +1,7 @@
 import type { PaymentAllocationInput } from "../payments/payments.model";
 
 export type RazorpayMode = "TEST" | "LIVE";
-export type RazorpayOrderStatus = "CREATED" | "PAID" | "FAILED";
+export type RazorpayOrderStatus = "CREATED" | "PAID" | "FAILED" | "REVIEW_REQUIRED";
 
 export interface RazorpayGatewayConfigRecord {
   tenantId: string;
@@ -85,7 +85,12 @@ export interface VerifyRazorpayPaymentInput {
   signature: string;
 }
 
-export type RazorpayPaymentAttemptStatus = "ORDER_CREATED" | "FAILED" | "CANCELLED" | "CAPTURED";
+export type RazorpayPaymentAttemptStatus =
+  | "ORDER_CREATED"
+  | "FAILED"
+  | "CANCELLED"
+  | "CAPTURED"
+  | "CAPTURED_REVIEW_REQUIRED";
 export type RazorpayPaymentAttemptSource =
   | "ORDER"
   | "CHECKOUT"

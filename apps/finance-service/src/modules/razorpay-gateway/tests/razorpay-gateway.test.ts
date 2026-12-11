@@ -758,6 +758,104 @@ test("reconciles a captured retry after an earlier failed payment attempt", asyn
   );
 });
 
+test("flags a captured checkout when the fee order was paid in another channel", async () => {
+  const state = await fixture();
+  const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
+  await state.payments.collect("tenant_one", "cashier_1", {
+    studentId: "student_1",
+    method: "CASH",
+    allocations: [{ feeOrderId: state.feeOrder.id, amountMinor: 50_000 }],
+    idempotencyKey: "cash-payment-before-razorpay-reconcile",
+  });
+  state.setOrderPayments([
+    {
+      id: "payment_reconciled_closed_fee_order",
+      order_id: order.gatewayOrderId,
+      amount: 50_000,
+      currency: "INR",
+      status: "captured",
+      captured: true,
+      created_at: 4,
+      method: "card",
+    },
+  ]);
+
+  const result = await reconcileRazorpayOrders(
+    { tenantId: "tenant_one", staleAfterMinutes: 2, now: new Date(Date.now() + 3 * 60_000) },
+    state.deps,
+  );
+  const flaggedOrder = await state.repository.getOrderByGatewayId(
+    "tenant_one",
+    order.gatewayOrderId,
+  );
+  const attempts = await state.repository.listAttempts("tenant_one", 50);
+
+  assert.equal(result.reviewRequired, 1);
+  assert.equal(result.captured, 0);
+  assert.equal(result.errors, 0);
+  assert.equal((await state.payments.list("tenant_one")).length, 1);
+  assert.equal(flaggedOrder?.status, "REVIEW_REQUIRED");
+  assert.equal(flaggedOrder?.gatewayPaymentId, "payment_reconciled_closed_fee_order");
+  assert.ok(attempts.some((item) => item.status === "CAPTURED_REVIEW_REQUIRED"));
+
+  const retry = await reconcileRazorpayOrders(
+    { tenantId: "tenant_one", staleAfterMinutes: 2, now: new Date(Date.now() + 4 * 60_000) },
+    state.deps,
+  );
+  assert.equal(retry.checked, 0);
+});
+
+test("acknowledges a captured webhook that cannot be applied to a closed fee order", async () => {
+  const state = await fixture();
+  const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
+  await state.payments.collect("tenant_one", "cashier_1", {
+    studentId: "student_1",
+    method: "CASH",
+    allocations: [{ feeOrderId: state.feeOrder.id, amountMinor: 50_000 }],
+    idempotencyKey: "cash-payment-before-captured-webhook",
+  });
+  const config = await state.repository.getConfig("tenant_one");
+  assert.ok(config);
+  const body = JSON.stringify({
+    event: "payment.captured",
+    payload: {
+      payment: {
+        entity: {
+          id: "payment_webhook_closed_fee_order",
+          order_id: order.gatewayOrderId,
+          amount: 50_000,
+          currency: "INR",
+          status: "captured",
+          captured: true,
+          created_at: 1_800_000_000,
+          method: "card",
+        },
+      },
+    },
+  });
+  const signature = createHmac("sha256", webhookSecret).update(body).digest("hex");
+
+  const result = await processRazorpayWebhook(
+    config.webhookKey,
+    "event_closed_fee_order",
+    signature,
+    body,
+    state.deps,
+  );
+
+  assert.deepEqual(result, { accepted: true, duplicate: false, reviewRequired: true });
+  assert.equal((await state.payments.list("tenant_one")).length, 1);
+  assert.equal(
+    (await state.repository.getOrderByGatewayId("tenant_one", order.gatewayOrderId))?.status,
+    "REVIEW_REQUIRED",
+  );
+  assert.ok(
+    (await state.repository.listAttempts("tenant_one", 50)).some(
+      (item) => item.status === "CAPTURED_REVIEW_REQUIRED",
+    ),
+  );
+});
+
 test("reconciles a failed payment without creating a finance receipt", async () => {
   const state = await fixture();
   const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
