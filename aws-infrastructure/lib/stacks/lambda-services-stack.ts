@@ -1203,6 +1203,8 @@ export class LambdaServicesStack extends Stack {
       this.admissionsGraphqlFunction,
       this.academicsGraphqlFunction,
       this.financeGraphqlFunction,
+      this.financeRazorpayWebhookFunction,
+      financeRazorpayReconciliationFunction,
       this.academicsDocumentFunction,
       admissionConfirmedFunction,
       studentEnrolledFunction,
