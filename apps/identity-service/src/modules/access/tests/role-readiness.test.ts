@@ -12,12 +12,20 @@ const binding = {
   updatedAt: new Date("2026-01-01T00:00:00.000Z"),
 };
 
-test("rejects staff roles whose workspaces are not implemented", () => {
+test("allows service roles when their permission scope is configured", () => {
   for (const code of ["LIBRARIAN", "TRANSPORT_MANAGER", "HOSTEL_WARDEN", "HR_MANAGER"]) {
+    const serviceRole = {
+      ...role,
+      id: `role-${code}`,
+      code,
+      name: code.replaceAll("_", " "),
+    };
+    assert.doesNotThrow(() =>
+      assertRoleReadyForWorkspace(serviceRole, [{ ...binding, roleId: serviceRole.id }]),
+    );
     assert.throws(
-      () =>
-        assertRoleReadyForWorkspace({ ...role, code, name: code.replaceAll("_", " ") }, [binding]),
-      /cannot be assigned yet because its workspace is not available/,
+      () => assertRoleReadyForWorkspace(serviceRole, []),
+      /has no permissions configured/,
     );
   }
 });
@@ -30,5 +38,13 @@ test("keeps configured and portal-managed role assignment rules explicit", () =>
   assert.throws(
     () => assertRoleReadyForWorkspace({ ...role, code: "PARENT", name: "Parent" }, []),
     /provisioned from the linked student or parent account/,
+  );
+  assert.throws(
+    () =>
+      assertRoleReadyForWorkspace(
+        { ...role, code: "CUSTOM_OPERATIONS", name: "Custom Operations" },
+        [binding],
+      ),
+    /does not have an application workspace configured/,
   );
 });

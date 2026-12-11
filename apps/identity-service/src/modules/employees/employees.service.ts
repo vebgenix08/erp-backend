@@ -5,6 +5,7 @@ import type { NumberingContext } from "@school-erp/numbering";
 import { issueConfiguredNumber } from "@school-erp/service-client";
 import { requireTenantId } from "@school-erp/tenancy";
 import { accessRepository, type AccessRepository } from "../access/access.repository";
+import { accessPermissions } from "../access/access.permissions";
 import { assertRoleReadyForWorkspace } from "../access/role-readiness";
 import type { AccessScope } from "../access/access.model";
 import { listRoles } from "../roles/roles.service";
@@ -332,6 +333,7 @@ export async function createEmployee(
   let selectedRoles: RoleView[] = [];
   if (payload.loginEnabled) {
     requirePermission(context.authContext, employeePermissions.invite);
+    requirePermission(context.authContext, accessPermissions.assignRole);
     if (!deps.identityGateway) throw new Error("staff identity gateway is required");
     selectedRoles = await resolveRoles(context, payload.roleIds, deps);
   }
@@ -408,6 +410,7 @@ export async function resendEmployeeInvite(
   deps: EmployeeServiceDeps = {},
 ) {
   requirePermission(context.authContext, employeePermissions.invite);
+  requirePermission(context.authContext, accessPermissions.assignRole);
   const repository = deps.repository ?? employeeRepository;
   const tenantId = tenant(context);
   const employee = await repository.get(tenantId, employeeId);

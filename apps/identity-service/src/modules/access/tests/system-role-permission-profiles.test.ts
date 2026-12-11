@@ -19,6 +19,8 @@ const SYSTEM_ROLE_CODES = [
   "TEACHER",
   "CLASS_TEACHER",
   "LIBRARIAN",
+  "TRANSPORT_MANAGER",
+  "HOSTEL_WARDEN",
   "EXAM_COORDINATOR",
   "HR_MANAGER",
   "STUDENT",
@@ -51,6 +53,32 @@ test("recommended permission profiles only contain unique catalog permissions", 
       assert.ok(catalog.has(permission), `${roleCode} contains unknown permission ${permission}`),
     );
   });
+});
+
+test("service role recommendations expose only their scoped read areas", () => {
+  for (const roleCode of ["LIBRARIAN", "TRANSPORT_MANAGER", "HOSTEL_WARDEN"]) {
+    const permissions = SYSTEM_ROLE_PERMISSION_PROFILES[roleCode] ?? [];
+    assert.ok(permissions.includes("academics.student.read"), roleCode);
+    assert.ok(permissions.includes("academics.structure.read"), roleCode);
+    assert.ok(
+      !permissions.some((permission) => /\.(create|update|delete|manage)$/.test(permission)),
+    );
+    assert.ok(!permissions.some((permission) => permission.startsWith("finance.")));
+    assert.ok(!permissions.some((permission) => permission.startsWith("admissions.")));
+  }
+});
+
+test("HR Manager recommendation is limited to staff records, not account or role administration", () => {
+  const hrManager = SYSTEM_ROLE_PERMISSION_PROFILES.HR_MANAGER ?? [];
+
+  assert.ok(hrManager.includes("identity.employee.read"));
+  assert.ok(hrManager.includes("identity.employee.create"));
+  assert.ok(hrManager.includes("identity.employee.update"));
+  assert.ok(hrManager.includes("identity.role.read"));
+  assert.ok(!hrManager.includes("identity.employee.invite"));
+  assert.ok(!hrManager.includes("identity.employee.disableLogin"));
+  assert.ok(!hrManager.includes("identity.role.assign"));
+  assert.ok(!hrManager.some((permission) => permission.startsWith("identity.user.")));
 });
 
 test("accountant recommendation supports assigned finance and admissions operations only", () => {

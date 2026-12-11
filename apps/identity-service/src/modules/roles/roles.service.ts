@@ -31,9 +31,9 @@ const SYSTEM_ROLES = [
   ["ADMISSION_OFFICER", "Admission Officer", "Enquiry and admission workflow"],
   ["TEACHER", "Teacher", "Assigned teaching responsibilities"],
   ["CLASS_TEACHER", "Class Teacher", "Assigned section responsibilities"],
-  ["LIBRARIAN", "Librarian", "Library operations"],
-  ["TRANSPORT_MANAGER", "Transport Manager", "Transport operations · workspace coming soon"],
-  ["HOSTEL_WARDEN", "Hostel Warden", "Hostel operations · workspace coming soon"],
+  ["LIBRARIAN", "Librarian", "Read-only student lookup for library support"],
+  ["TRANSPORT_MANAGER", "Transport Manager", "Read-only student lookup for transport support"],
+  ["HOSTEL_WARDEN", "Hostel Warden", "Read-only student lookup for hostel support"],
   ["EXAM_COORDINATOR", "Exam Coordinator", "Exam and result operations"],
   ["HR_MANAGER", "HR Manager", "Staff administration"],
   ["STUDENT", "Student", "Student self-service portal"],
@@ -42,9 +42,22 @@ const SYSTEM_ROLES = [
 
 async function ensureSystemRoles(tenantId: string, repository: RoleRepository): Promise<void> {
   const existing = await repository.list(tenantId);
-  const existingCodes = new Set(existing.map((role) => role.code));
+  const existingByCode = new Map(existing.map((role) => [role.code, role]));
   for (const [code, name, description] of SYSTEM_ROLES) {
-    if (existingCodes.has(code)) continue;
+    const existingRole = existingByCode.get(code);
+    if (existingRole) {
+      const hasPlaceholderDescription =
+        /workspace coming soon/i.test(existingRole.description ?? "") ||
+        (code === "LIBRARIAN" && existingRole.description === "Library operations");
+      if (
+        existingRole.isSystemRole &&
+        ["HR_MANAGER", "LIBRARIAN", "TRANSPORT_MANAGER", "HOSTEL_WARDEN"].includes(code) &&
+        hasPlaceholderDescription
+      ) {
+        await repository.update(tenantId, existingRole.id, { description });
+      }
+      continue;
+    }
     try {
       await repository.create(tenantId, {
         code,

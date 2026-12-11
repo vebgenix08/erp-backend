@@ -43,6 +43,7 @@ function context(): RequestContext {
           "identity.employee.create",
           "identity.employee.update",
           "identity.employee.invite",
+          "identity.role.assign",
         ],
       },
     },
@@ -107,7 +108,7 @@ test("staff invite stops before persistence or Cognito when the role has no perm
   assert.equal((await repository.list("employee-test-tenant")).length, 0);
 });
 
-test("staff invite cannot create a login for a role without a workspace", async () => {
+test("staff invite requires explicit role-assignment access", async () => {
   const repository = new InMemoryEmployeeRepository();
   const accessRepository = new InMemoryAccessRepository();
   const roleRepository = new InMemoryRoleRepository();
@@ -125,18 +126,64 @@ test("staff invite cannot create a login for a role without a workspace", async 
     get: async () => ({ username: "librarian@example.com" }),
     disable: async () => {},
   };
+  const limitedContext = context();
+  const limitedAuth = limitedContext.authContext!;
+  const limitedUser = limitedAuth.user!;
+  limitedUser.permissions = limitedUser.permissions.filter(
+    (permission) => permission !== "identity.role.assign",
+  );
 
   await assert.rejects(
-    createEmployee({ ...base, loginEnabled: true, roleIds: [role.id] }, context(), {
+    createEmployee({ ...base, loginEnabled: true, roleIds: [role.id] }, limitedContext, {
       repository,
       identityGateway: gateway,
       accessRepository,
       roleRepository,
     }),
-    /workspace is not available/i,
+    /identity\.role\.assign/,
   );
   assert.equal(inviteCalls, 0);
   assert.equal((await repository.list("employee-test-tenant")).length, 0);
+});
+
+test("staff invite creates a login for a configured service role", async () => {
+  const repository = new InMemoryEmployeeRepository();
+  const accessRepository = new InMemoryAccessRepository();
+  const roleRepository = new InMemoryRoleRepository();
+  const users = new InMemoryUserRepository();
+  const inviteAttempts = new InMemoryEmployeeInviteAttemptRepository();
+  const role = (await listRoles(context().tenantContext, { repository: roleRepository })).find(
+    (item) => item?.code === "LIBRARIAN",
+  )!;
+  await configureRole(accessRepository, role.id);
+  let inviteCalls = 0;
+  const gateway: StaffIdentityGateway = {
+    invite: async () => {
+      inviteCalls += 1;
+      return { username: "librarian@example.com" };
+    },
+    resend: async () => {},
+    get: async () => ({ username: "librarian@example.com" }),
+    disable: async () => {},
+  };
+
+  const employee = await createEmployee(
+    { ...base, loginEnabled: true, roleIds: [role.id] },
+    context(),
+    {
+      repository,
+      identityGateway: gateway,
+      accessRepository,
+      roleRepository,
+      userRepository: users,
+      inviteAttemptRepository: inviteAttempts,
+    },
+  );
+  assert.equal(inviteCalls, 1);
+  assert.equal(employee.loginStatus, "INVITED");
+  assert.equal((await repository.list("employee-test-tenant")).length, 1);
+  assert.equal((await users.getByEmail("employee-test-tenant", base.email))?.status, "INVITED");
+  assert.equal((await accessRepository.listAssignments("employee-test-tenant")).length, 1);
 });
 
 test("employee batch lookup selects only requested records from the tenant", async () => {
