@@ -56,6 +56,13 @@ test("recommended permission profiles only contain unique catalog permissions", 
 });
 
 test("service role recommendations expose only their scoped read areas", () => {
+  assert.equal(
+    PERMISSION_CATALOG.find((permission) => permission.code === "academics.student.directory.read")
+      ?.action,
+    "Read",
+    "the limited student directory permission must be categorized as routine view access",
+  );
+
   for (const roleCode of ["LIBRARIAN", "TRANSPORT_MANAGER", "HOSTEL_WARDEN"]) {
     const permissions = SYSTEM_ROLE_PERMISSION_PROFILES[roleCode] ?? [];
     assert.ok(permissions.includes("academics.student.directory.read"), roleCode);
