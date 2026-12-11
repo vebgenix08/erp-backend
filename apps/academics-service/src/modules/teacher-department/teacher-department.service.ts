@@ -41,7 +41,16 @@ const tenant = (context: RequestContext) => {
   if (!tenantId) throw new BadRequestError("tenantId is required");
   return tenantId;
 };
-const dateOnly = (value: Date) => value.toISOString().slice(0, 10);
+const dateOnly = (value: Date) => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const dateParts = Object.fromEntries(parts.map(({ type, value: part }) => [type, part]));
+  return `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
+};
 const storeFor = (deps: TeacherDepartmentDependencies) =>
   deps.planning ?? deps.store ?? planningStore();
 const refsFor = (deps: TeacherDepartmentDependencies) =>

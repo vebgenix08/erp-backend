@@ -320,6 +320,15 @@ test("HOD workspace includes only the assigned program", async () => {
   assert.deepEqual(result.assessments, []);
 });
 
+test("HOD workspace uses the India calendar date when UTC is still on the prior day", async () => {
+  const deps = await dependencies();
+  deps.now = () => new Date("2026-12-11T20:00:00.000Z");
+
+  const result = await getTeacherDepartmentWorkspace({}, context(), deps);
+
+  assert.equal(result.date, "2026-12-12");
+});
+
 test("HOD workspace follows the selected campus and does not fall back to another campus", async () => {
   const deps = await dependencies();
   const northResponsibility = {
