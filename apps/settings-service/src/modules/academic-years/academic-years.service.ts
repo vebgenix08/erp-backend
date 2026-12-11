@@ -10,6 +10,7 @@ import {
 } from "./academic-years.repository";
 import { toAcademicYearView } from "./academic-years.mapper";
 import {
+  academicYearCodeForPeriod,
   validateAcademicYearCreateInput,
   validateAcademicYearListFilter,
   validateAcademicYearUpdateInput,
@@ -107,13 +108,30 @@ export async function updateAcademicYear(
   if (existing.status === "CLOSED")
     throw new BadRequestError("closed academic years cannot be edited; reopen it first");
   const payload = validateAcademicYearUpdateInput(input);
-  if (payload.code) {
-    const duplicate = await repository.getByCode(tenantId, payload.code);
+  const existingStartDate = new Date(existing.startDate).toISOString().slice(0, 10);
+  const existingEndDate = new Date(existing.endDate).toISOString().slice(0, 10);
+  const startDate = payload.startDate ?? existingStartDate;
+  const endDate = payload.endDate ?? existingEndDate;
+  if (new Date(startDate).getTime() >= new Date(endDate).getTime()) {
+    throw new BadRequestError("end date must be after start date");
+  }
+  const periodChanged = startDate !== existingStartDate || endDate !== existingEndDate;
+  if (existing.status === "ACTIVE" && periodChanged) {
+    throw new BadRequestError("active academic year dates cannot be changed; close it first");
+  }
+  const code =
+    payload.code ?? (periodChanged ? academicYearCodeForPeriod(startDate, endDate) : existing.code);
+  if (code !== existing.code) {
+    const duplicate = await repository.getByCode(tenantId, code);
     if (duplicate && duplicate.id !== id) {
       throw new ConflictError("academic year code must be unique");
     }
   }
-  const updated = await repository.update(tenantId, id, payload);
+  const updated = await repository.update(tenantId, id, {
+    ...payload,
+    ...(periodChanged || payload.code ? { code } : {}),
+    ...(periodChanged ? { startDate, endDate } : {}),
+  });
   log(deps, context, `academic-year.updated:${existing.code}`);
   return toAcademicYearView(updated);
 }

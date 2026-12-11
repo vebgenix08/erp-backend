@@ -25,6 +25,12 @@ function normalizeDate(value: unknown, label: string): string {
   return parsed.toISOString().slice(0, 10);
 }
 
+export function academicYearCodeForPeriod(startDate: string, endDate: string): string {
+  const startYear = new Date(startDate).getUTCFullYear();
+  const endYear = new Date(endDate).getUTCFullYear();
+  return startYear === endYear ? String(startYear) : `${startYear}-${String(endYear).slice(-2)}`;
+}
+
 export function validateAcademicYearCreateInput(input: unknown): AcademicYearCreateInput {
   if (!input || typeof input !== "object") {
     throw new BadRequestError("academic year payload is required");
@@ -37,11 +43,12 @@ export function validateAcademicYearCreateInput(input: unknown): AcademicYearCre
   if (new Date(startDate).getTime() >= new Date(endDate).getTime()) {
     throw new BadRequestError("end date must be after start date");
   }
-  const startYear = new Date(startDate).getUTCFullYear();
-  const endYear = new Date(endDate).getUTCFullYear();
-  const code =
-    startYear === endYear ? String(startYear) : `${startYear}-${String(endYear).slice(-2)}`;
-  return { code, name: name as string, startDate, endDate };
+  return {
+    code: academicYearCodeForPeriod(startDate, endDate),
+    name: name as string,
+    startDate,
+    endDate,
+  };
 }
 
 export function validateAcademicYearUpdateInput(input: unknown): AcademicYearUpdateInput {
