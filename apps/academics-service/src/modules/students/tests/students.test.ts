@@ -415,6 +415,47 @@ test("rejects a class from another campus", async () => {
     /does not belong/,
   );
 });
+test("rejects admission placement when the selected section belongs to another class", async () => {
+  const deps = await dependencies();
+  let issuedNumbers = 0;
+  await assert.rejects(
+    () =>
+      createStudentFromAdmission(
+        {
+          ...input,
+          classId: deps.academicClass!.id,
+          sectionId: deps.section!.id,
+        },
+        "tenant_one",
+        {
+          ...deps,
+          numberIssuer: async () => {
+            issuedNumbers += 1;
+            return "ROLL-001";
+          },
+        },
+      ),
+    /section does not belong to the selected class and campus/,
+  );
+  assert.equal(issuedNumbers, 0);
+});
+test("rejects admission placement into an inactive section", async () => {
+  const deps = await dependencies();
+  await deps.sections.update("tenant_one", deps.section!.id, { status: "INACTIVE" });
+  await assert.rejects(
+    () =>
+      createStudentFromAdmission(
+        {
+          ...input,
+          classId: deps.nextClass!.id,
+          sectionId: deps.section!.id,
+        },
+        "tenant_one",
+        deps,
+      ),
+    /section does not belong to the selected class and campus/,
+  );
+});
 test("student repository paginates deterministically after tenant and enrollment filters", async () => {
   const deps = await dependencies();
   for (let index = 0; index < 4; index += 1)

@@ -1,6 +1,12 @@
 import { BadRequestError, ConflictError } from "@school-erp/errors";
 import { requireAuth, requirePermission } from "@school-erp/auth";
+import type { Permission } from "@school-erp/auth";
 import { requireTenantId } from "@school-erp/tenancy";
+import {
+  assertAdmissionResourceAccess,
+  resolveAdmissionsAccessScope,
+  type AdmissionsClassScopeReader,
+} from "../../admissions-scope";
 import type { StructuredLogger } from "@school-erp/logger";
 import type { NumberingContext } from "@school-erp/numbering";
 import { issueConfiguredNumber } from "@school-erp/service-client";
@@ -21,6 +27,7 @@ export interface AdmissionsServiceDeps {
   repository?: EnquiryRepository | undefined;
   logger?: StructuredLogger | undefined;
   numberIssuer?: ((context: NumberingContext) => Promise<string>) | undefined;
+  scopeReader?: AdmissionsClassScopeReader | undefined;
 }
 
 function resolveRepository(deps?: AdmissionsServiceDeps): EnquiryRepository {
@@ -46,6 +53,22 @@ function getActorId(context: EnquiryServiceContext): string {
 
 function assertPermission(context: EnquiryServiceContext, permission: string): void {
   requirePermission(context.authContext, permission);
+}
+
+async function accessScope(
+  context: EnquiryServiceContext,
+  permissionCode: Permission,
+  currentTenantId: string,
+  deps?: AdmissionsServiceDeps,
+) {
+  assertPermission(context, permissionCode);
+  return resolveAdmissionsAccessScope(
+    context.authContext,
+    permissionCode,
+    currentTenantId,
+    "ENQUIRY",
+    deps?.scopeReader,
+  );
 }
 
 function log(
@@ -92,10 +115,11 @@ export async function createEnquiry(
   context: EnquiryServiceContext,
   deps?: AdmissionsServiceDeps,
 ): Promise<EnquiryView> {
-  assertPermission(context, enquiryPermissions.create);
   const repository = resolveRepository(deps);
   const tenantId = getTenantId(context);
   const payload = validateEnquiryCreateInput(input);
+  const access = await accessScope(context, enquiryPermissions.create, tenantId, deps);
+  assertAdmissionResourceAccess(access, payload);
   const id = `enquiry_${crypto.randomUUID()}`;
   const generatedNumber = await enquiryNumber(tenantId, id, payload.academicYearId, deps);
   const now = new Date();
@@ -118,10 +142,11 @@ export async function getEnquiry(
   context: EnquiryServiceContext,
   deps?: AdmissionsServiceDeps,
 ): Promise<EnquiryView | null> {
-  assertPermission(context, enquiryPermissions.read);
   const repository = resolveRepository(deps);
   const tenantId = getTenantId(context);
+  const access = await accessScope(context, enquiryPermissions.read, tenantId, deps);
   const enquiry = await repository.getById(tenantId, id);
+  if (enquiry) assertAdmissionResourceAccess(access, enquiry);
   return toEnquiryView(enquiry);
 }
 
@@ -130,10 +155,14 @@ export async function listEnquiries(
   deps?: AdmissionsServiceDeps,
   filter?: EnquiryListFilter,
 ): Promise<EnquiryView[]> {
-  assertPermission(context, enquiryPermissions.read);
   const repository = resolveRepository(deps);
   const tenantId = getTenantId(context);
-  const enquiries = await repository.list(tenantId, validateEnquiryListFilter(filter));
+  const access = await accessScope(context, enquiryPermissions.read, tenantId, deps);
+  const normalizedFilter = validateEnquiryListFilter(filter);
+  const scopedFilter = access.tenantWide
+    ? normalizedFilter
+    : { ...normalizedFilter, scopeClauses: access.clauses };
+  const enquiries = await repository.list(tenantId, scopedFilter);
   return enquiries.map((enquiry) => toEnquiryView(enquiry) as EnquiryView);
 }
 
@@ -142,11 +171,13 @@ export async function listEnquiryPage(
   deps?: AdmissionsServiceDeps,
   filter?: EnquiryListFilter,
 ) {
-  assertPermission(context, enquiryPermissions.read);
-  const page = await resolveRepository(deps).listPage(
-    getTenantId(context),
-    validateEnquiryListFilter(filter),
-  );
+  const tenantId = getTenantId(context);
+  const access = await accessScope(context, enquiryPermissions.read, tenantId, deps);
+  const normalizedFilter = validateEnquiryListFilter(filter);
+  const scopedFilter = access.tenantWide
+    ? normalizedFilter
+    : { ...normalizedFilter, scopeClauses: access.clauses };
+  const page = await resolveRepository(deps).listPage(tenantId, scopedFilter);
   return { ...page, items: page.items.map((enquiry) => toEnquiryView(enquiry) as EnquiryView) };
 }
 
@@ -156,17 +187,19 @@ export async function updateEnquiry(
   context: EnquiryServiceContext,
   deps?: AdmissionsServiceDeps,
 ): Promise<EnquiryView | null> {
-  assertPermission(context, enquiryPermissions.update);
   const repository = resolveRepository(deps);
   const tenantId = getTenantId(context);
+  const access = await accessScope(context, enquiryPermissions.update, tenantId, deps);
   const existing = await repository.getById(tenantId, id);
   if (!existing) {
     return null;
   }
+  assertAdmissionResourceAccess(access, existing);
   if (existing.status === "CLOSED") {
     throw new ConflictError("closed enquiries cannot be updated");
   }
   const payload = validateEnquiryUpdateInput(input);
+  assertAdmissionResourceAccess(access, { ...existing, ...payload });
   const updated = await repository.update(tenantId, id, {
     ...payload,
     updatedAt: new Date(),
@@ -180,13 +213,14 @@ export async function closeEnquiry(
   context: EnquiryServiceContext,
   deps?: AdmissionsServiceDeps,
 ): Promise<EnquiryView | null> {
-  assertPermission(context, enquiryPermissions.close);
   const repository = resolveRepository(deps);
   const tenantId = getTenantId(context);
+  const access = await accessScope(context, enquiryPermissions.close, tenantId, deps);
   const existing = await repository.getById(tenantId, id);
   if (!existing) {
     return null;
   }
+  assertAdmissionResourceAccess(access, existing);
   if (existing.status === "CLOSED") {
     return toEnquiryView(existing);
   }

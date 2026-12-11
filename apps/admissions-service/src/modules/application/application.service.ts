@@ -9,6 +9,11 @@ import type { StructuredLogger } from "@school-erp/logger";
 import type { NumberingContext, NumberingStream } from "@school-erp/numbering";
 import { issueConfiguredNumber } from "@school-erp/service-client";
 import { requireTenantId } from "@school-erp/tenancy";
+import {
+  assertAdmissionResourceAccess,
+  resolveAdmissionsAccessScope,
+  type AdmissionsClassScopeReader,
+} from "../../admissions-scope";
 import { toApplicationView } from "./application.mapper";
 import type {
   ApplicationDuplicateCheck,
@@ -19,6 +24,7 @@ import type {
   ApplicationStatus,
   ApplicationView,
 } from "./application.model";
+import type { Permission } from "@school-erp/auth";
 import { applicationPermissions } from "./application.permissions";
 import { applicationRepository, type ApplicationRepository } from "./application.repository";
 import {
@@ -42,6 +48,7 @@ export interface ApplicationServiceDeps {
   now?: (() => Date) | undefined;
   eventPublisher?: EventPublisher | undefined;
   numberIssuer?: ((context: NumberingContext) => Promise<string>) | undefined;
+  scopeReader?: AdmissionsClassScopeReader | undefined;
 }
 function repo(deps?: ApplicationServiceDeps) {
   return deps?.repository ?? applicationRepository;
@@ -60,6 +67,21 @@ function actorId(context: ApplicationServiceContext) {
 }
 function permission(context: ApplicationServiceContext, value: string) {
   requirePermission(context.authContext, value);
+}
+async function accessScope(
+  context: ApplicationServiceContext,
+  permissionCode: Permission,
+  currentTenantId: string,
+  deps?: ApplicationServiceDeps,
+) {
+  permission(context, permissionCode);
+  return resolveAdmissionsAccessScope(
+    context.authContext,
+    permissionCode,
+    currentTenantId,
+    "APPLICATION",
+    deps?.scopeReader,
+  );
 }
 async function configuredNumber(
   stream: Extract<NumberingStream, "APPLICATION" | "ADMISSION">,
@@ -132,14 +154,18 @@ export async function createApplication(
   context: ApplicationServiceContext,
   deps?: ApplicationServiceDeps,
 ): Promise<ApplicationView> {
-  permission(context, applicationPermissions.create);
   const repository = repo(deps),
     tenant = tenantId(context),
-    actor = actorId(context),
     payload = validateApplicationCreateInput(input);
+  const access = await accessScope(context, applicationPermissions.create, tenant, deps);
+  assertAdmissionResourceAccess(access, payload);
+  const actor = actorId(context);
   if (payload.enquiryId) {
     const existing = await repository.getByEnquiryId(tenant, payload.enquiryId);
-    if (existing) return view(existing);
+    if (existing) {
+      assertAdmissionResourceAccess(access, existing);
+      return view(existing);
+    }
   }
   const at = now(deps),
     record = await repository.create(tenant, {
@@ -161,21 +187,26 @@ export async function listApplications(
   deps?: ApplicationServiceDeps,
   filter?: ApplicationListFilter,
 ): Promise<ApplicationView[]> {
-  permission(context, applicationPermissions.read);
-  return (await repo(deps).list(tenantId(context), validateApplicationListFilter(filter))).map(
-    (item) => view(item),
-  );
+  const tenant = tenantId(context);
+  const access = await accessScope(context, applicationPermissions.read, tenant, deps);
+  const normalizedFilter = validateApplicationListFilter(filter);
+  const scopedFilter = access.tenantWide
+    ? normalizedFilter
+    : { ...normalizedFilter, scopeClauses: access.clauses };
+  return (await repo(deps).list(tenant, scopedFilter)).map((item) => view(item));
 }
 export async function listApplicationPage(
   context: ApplicationServiceContext,
   deps?: ApplicationServiceDeps,
   filter?: ApplicationListFilter,
 ) {
-  permission(context, applicationPermissions.read);
-  const result = await repo(deps).listPage(
-    tenantId(context),
-    validateApplicationListFilter(filter),
-  );
+  const tenant = tenantId(context);
+  const access = await accessScope(context, applicationPermissions.read, tenant, deps);
+  const normalizedFilter = validateApplicationListFilter(filter);
+  const scopedFilter = access.tenantWide
+    ? normalizedFilter
+    : { ...normalizedFilter, scopeClauses: access.clauses };
+  const result = await repo(deps).listPage(tenant, scopedFilter);
   return { ...result, items: result.items.map((item) => view(item)) };
 }
 export async function getApplication(
@@ -183,8 +214,11 @@ export async function getApplication(
   context: ApplicationServiceContext,
   deps?: ApplicationServiceDeps,
 ): Promise<ApplicationView> {
-  permission(context, applicationPermissions.read);
-  return view(await repo(deps).getById(tenantId(context), id));
+  const tenant = tenantId(context);
+  const access = await accessScope(context, applicationPermissions.read, tenant, deps);
+  const record = await repo(deps).getById(tenant, id);
+  if (record) assertAdmissionResourceAccess(access, record);
+  return view(record);
 }
 export async function updateApplication(
   id: string,
@@ -192,11 +226,12 @@ export async function updateApplication(
   context: ApplicationServiceContext,
   deps?: ApplicationServiceDeps,
 ): Promise<ApplicationView> {
-  permission(context, applicationPermissions.update);
-  const repository = repo(deps),
-    tenant = tenantId(context),
-    existing = await repository.getById(tenant, id);
+  const tenant = tenantId(context);
+  const access = await accessScope(context, applicationPermissions.update, tenant, deps);
+  const repository = repo(deps);
+  const existing = await repository.getById(tenant, id);
   if (!existing) throw new NotFoundError("application not found");
+  assertAdmissionResourceAccess(access, existing);
   const updates = validateApplicationUpdateInput(input);
   if (existing.status !== "DRAFT") {
     const editablePlacement = ["SUBMITTED", "APPROVED"].includes(existing.status);
@@ -225,6 +260,7 @@ export async function updateApplication(
     createdBy: existing.createdBy,
     updatedAt: now(deps),
   };
+  assertAdmissionResourceAccess(access, updated);
   log(deps, context, `application.updated:${id}`);
   return view(await repository.replace(tenant, updated));
 }
@@ -233,12 +269,13 @@ export async function submitApplication(
   context: ApplicationServiceContext,
   deps?: ApplicationServiceDeps,
 ): Promise<ApplicationView> {
-  permission(context, applicationPermissions.update);
+  const tenant = tenantId(context);
+  const access = await accessScope(context, applicationPermissions.update, tenant, deps);
   const repository = repo(deps),
-    tenant = tenantId(context),
     actor = actorId(context),
     existing = await repository.getById(tenant, id);
   if (!existing) throw new NotFoundError("application not found");
+  assertAdmissionResourceAccess(access, existing);
   if (existing.status !== "DRAFT")
     throw new ConflictError("only draft applications can be submitted");
   const academicYearCode = await resolveAcademicYearCode(existing, deps),
@@ -281,12 +318,13 @@ async function review(
   context: ApplicationServiceContext,
   deps?: ApplicationServiceDeps,
 ): Promise<ApplicationView> {
-  permission(context, applicationPermissions.review);
+  const tenant = tenantId(context);
+  const access = await accessScope(context, applicationPermissions.review, tenant, deps);
   const repository = repo(deps),
-    tenant = tenantId(context),
     actor = actorId(context),
     existing = await repository.getById(tenant, id);
   if (!existing) throw new NotFoundError("application not found");
+  assertAdmissionResourceAccess(access, existing);
   if (existing.status !== "SUBMITTED")
     throw new ConflictError("only submitted applications can be reviewed");
   const remarks =
@@ -316,12 +354,13 @@ export async function cancelApplication(
   context: ApplicationServiceContext,
   deps?: ApplicationServiceDeps,
 ): Promise<ApplicationView> {
-  permission(context, applicationPermissions.update);
+  const tenant = tenantId(context);
+  const access = await accessScope(context, applicationPermissions.update, tenant, deps);
   const repository = repo(deps),
-    tenant = tenantId(context),
     actor = actorId(context),
     existing = await repository.getById(tenant, id);
   if (!existing) throw new NotFoundError("application not found");
+  assertAdmissionResourceAccess(access, existing);
   if (!["DRAFT", "SUBMITTED", "REJECTED"].includes(existing.status))
     throw new ConflictError("application cannot be cancelled in its current status");
   const reason = validateRejectInput(input).reason,
@@ -372,12 +411,15 @@ export async function checkApplicationDuplicates(
   context: ApplicationServiceContext,
   deps?: ApplicationServiceDeps,
 ): Promise<ApplicationDuplicateCheck> {
-  permission(context, applicationPermissions.read);
   const repository = repo(deps);
   const tenant = tenantId(context);
+  const access = await accessScope(context, applicationPermissions.read, tenant, deps);
   const source = await repository.getById(tenant, id);
   if (!source) throw new NotFoundError("application not found");
-  const candidates = await repository.findPotentialDuplicates(tenant, id);
+  assertAdmissionResourceAccess(access, source);
+  const candidates = (await repository.findPotentialDuplicates(tenant, id)).filter((candidate) =>
+    access.allows(candidate),
+  );
   const matches = candidates
     .map((candidate) => ({
       applicationId: candidate.id,
@@ -402,12 +444,13 @@ export async function confirmApplication(
   context: ApplicationServiceContext,
   deps?: ApplicationServiceDeps,
 ): Promise<ApplicationView> {
-  permission(context, applicationPermissions.confirm);
   const repository = repo(deps);
   const tenant = tenantId(context);
   const actor = actorId(context);
+  const access = await accessScope(context, applicationPermissions.confirm, tenant, deps);
   let existing = await repository.getById(tenant, id);
   if (!existing) throw new NotFoundError("application not found");
+  assertAdmissionResourceAccess(access, existing);
   if (existing.status !== "APPROVED" && existing.status !== "CONFIRMED") {
     throw new ConflictError("only approved applications can be confirmed");
   }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { resolveAuthFromRequest } from "@school-erp/auth";
-import { ConflictError, ValidationError } from "@school-erp/errors";
+import { ConflictError, ForbiddenError, ValidationError } from "@school-erp/errors";
 import { InMemoryEventPublisher } from "@school-erp/events";
 import { resolveTenantFromRequest } from "@school-erp/tenancy";
 import { InMemoryApplicationRepository } from "../application.repository";
@@ -11,6 +11,7 @@ import {
   checkApplicationDuplicates,
   confirmApplication,
   createApplication,
+  getApplication,
   listApplicationPage,
   listApplications,
   rejectApplication,
@@ -29,11 +30,41 @@ function context(tenantId = "tenant_alpha") {
       "x-tenant-id": tenantId,
     },
   };
+  const authContext = resolveAuthFromRequest(request);
+  if (authContext.user) {
+    authContext.user.scopes = [
+      {
+        assignmentId: "assignment_tenant_test",
+        roleId: "role_tenant_test",
+        roleCode: "TENANT_ADMIN",
+        scope: { scopeType: "TENANT" },
+        permissions: [...authContext.user.permissions],
+      },
+    ];
+  }
   return {
     tenantContext: resolveTenantFromRequest(request),
-    authContext: resolveAuthFromRequest(request),
+    authContext,
     requestId: request.requestId,
   };
+}
+function scopedContext(scope: {
+  scopeType: "CAMPUS" | "PROGRAM" | "CLASS" | "SECTION";
+  [key: string]: unknown;
+}) {
+  const result = context();
+  if (result.authContext.user) {
+    result.authContext.user.scopes = [
+      {
+        assignmentId: "assignment_scoped_test",
+        roleId: "role_scoped_test",
+        roleCode: "ADMISSION_OFFICER",
+        scope,
+        permissions: [...result.authContext.user.permissions],
+      },
+    ];
+  }
+  return result;
 }
 function input(overrides: Record<string, unknown> = {}) {
   return {
@@ -129,6 +160,77 @@ test("application pages expose filtered totals and remain tenant isolated", asyn
   assert.equal(first.items.length, 10);
   assert.equal(second.items.length, 2);
   assert.ok(first.items.every((item) => item.tenantId === "tenant_alpha"));
+});
+
+test("campus-scoped admission permissions filter paginated results and block cross-campus access", async () => {
+  const repository = new InMemoryApplicationRepository();
+  await createApplication(
+    input({ studentName: "Aarav Campus One", campusId: "campus_one" }),
+    context(),
+    {
+      repository,
+    },
+  );
+  const otherCampus = await createApplication(
+    input({ studentName: "Diya Campus Two", campusId: "campus_two" }),
+    context(),
+    { repository },
+  );
+  const scoped = scopedContext({ scopeType: "CAMPUS", campusIds: ["campus_one"] });
+
+  const page = await listApplicationPage(scoped, { repository }, { page: 1, pageSize: 25 });
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0]?.studentName, "Aarav Campus One");
+  await assert.rejects(
+    () => getApplication(otherCampus.id, scoped, { repository }),
+    ForbiddenError,
+  );
+  await assert.rejects(
+    () => updateApplication(otherCampus.id, { studentName: "Changed" }, scoped, { repository }),
+    ForbiddenError,
+  );
+  await assert.rejects(
+    () => createApplication(input({ campusId: "campus_two" }), scoped, { repository }),
+    ForbiddenError,
+  );
+});
+
+test("program-scoped admission access expands only to classes in the assigned campus and program", async () => {
+  const repository = new InMemoryApplicationRepository();
+  await createApplication(
+    input({ studentName: "Program A", academicTargetId: "class_a" }),
+    context(),
+    {
+      repository,
+    },
+  );
+  await createApplication(
+    input({ studentName: "Program B", academicTargetId: "class_b" }),
+    context(),
+    {
+      repository,
+    },
+  );
+  const scoped = scopedContext({
+    scopeType: "PROGRAM",
+    campusIds: ["campus_main"],
+    programIds: ["program_a"],
+  });
+  const scopeReader = {
+    async listForPrograms(_tenantId: string, campusIds: string[], programIds: string[]) {
+      assert.deepEqual(campusIds, ["campus_main"]);
+      assert.deepEqual(programIds, ["program_a"]);
+      return [{ id: "class_a", campusId: "campus_main", programId: "program_a" }];
+    },
+  };
+
+  const page = await listApplicationPage(
+    scoped,
+    { repository, scopeReader },
+    { page: 1, pageSize: 25 },
+  );
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0]?.studentName, "Program A");
 });
 
 test("application pages filter by class, section, and inclusive creation dates", async () => {

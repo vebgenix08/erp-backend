@@ -105,6 +105,18 @@ function match(record: ApplicationRecord, filter?: ApplicationListFilter): boole
     return false;
   if (filter?.confirmedTo && (!record.confirmedAt || record.confirmedAt > filter.confirmedTo))
     return false;
+  if (
+    filter?.scopeClauses &&
+    !filter.scopeClauses.some((clause) => {
+      if (clause.campusIds && !clause.campusIds.includes(record.campusId)) return false;
+      if (clause.academicTargetIds && !clause.academicTargetIds.includes(record.academicTargetId))
+        return false;
+      if (clause.sectionIds && (!record.sectionId || !clause.sectionIds.includes(record.sectionId)))
+        return false;
+      return true;
+    })
+  )
+    return false;
   if (filter?.search) {
     const needle = filter.search.toLowerCase();
     const haystack = [
@@ -268,16 +280,33 @@ class MongoApplicationRepository implements ApplicationRepository {
         ...(filter.confirmedTo ? { $lte: filter.confirmedTo } : {}),
       };
     }
+    const andConditions: NonNullable<TenantFilter<ApplicationDocument>["$and"]> = [];
+    if (filter.scopeClauses) {
+      if (!filter.scopeClauses.length) query._id = { $in: [] };
+      else
+        andConditions.push({
+          $or: filter.scopeClauses.map((clause) => ({
+            ...(clause.campusIds ? { campusId: { $in: clause.campusIds } } : {}),
+            ...(clause.academicTargetIds
+              ? { academicTargetId: { $in: clause.academicTargetIds } }
+              : {}),
+            ...(clause.sectionIds ? { sectionId: { $in: clause.sectionIds } } : {}),
+          })),
+        });
+    }
     if (filter.search) {
       const expression = { $regex: escaped(filter.search), $options: "i" };
-      query.$or = [
-        { applicationNumber: expression },
-        { studentName: expression },
-        { parentName: expression },
-        { phone: expression },
-        { email: expression },
-      ];
+      andConditions.push({
+        $or: [
+          { applicationNumber: expression },
+          { studentName: expression },
+          { parentName: expression },
+          { phone: expression },
+          { email: expression },
+        ],
+      });
     }
+    if (andConditions.length) query.$and = andConditions;
     const page = filter.page ?? 1,
       pageSize = filter.pageSize ?? 25;
     const [documents, total] = await Promise.all([

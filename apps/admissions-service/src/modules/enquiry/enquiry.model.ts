@@ -1,5 +1,6 @@
 import type { AuthContext } from "@school-erp/auth";
 import type { TenantContext } from "@school-erp/tenancy";
+import type { AdmissionsScopeClause } from "../../admissions-scope";
 
 export type EnquiryStatus = "NEW" | "CONTACTED" | "FOLLOW_UP" | "CONVERTED" | "CLOSED";
 export type EnquiryGender = "MALE" | "FEMALE" | "OTHER";
@@ -13,6 +14,8 @@ export interface EnquiryListFilter {
   createdFrom?: Date | undefined;
   createdTo?: Date | undefined;
   search?: string | undefined;
+  /** Internal authorization constraint; never accepted from GraphQL input. */
+  scopeClauses?: AdmissionsScopeClause[] | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
 }

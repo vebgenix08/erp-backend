@@ -1007,6 +1007,44 @@ export async function handler(event: Event): Promise<unknown> {
       );
       return { result: names };
     }
+    if (
+      event.source === "erp.internal" &&
+      event.operation === "GET_ADMISSIONS_CLASS_SCOPE_REFERENCES"
+    ) {
+      const tenantId = event.payload?.tenantId;
+      const campusIds = event.payload?.campusIds;
+      const programIds = event.payload?.programIds;
+      if (
+        typeof tenantId !== "string" ||
+        !Array.isArray(campusIds) ||
+        campusIds.length > 100 ||
+        campusIds.some((campusId) => typeof campusId !== "string" || !campusId.trim()) ||
+        !Array.isArray(programIds) ||
+        programIds.length > 200 ||
+        programIds.some((programId) => typeof programId !== "string" || !programId.trim())
+      ) {
+        throw new ValidationError([
+          {
+            field: "scope",
+            message: "tenantId, up to 100 campus IDs, and up to 200 program IDs are required",
+          },
+        ]);
+      }
+      const classes = await Promise.all(
+        [...new Set(campusIds.map((campusId) => campusId.trim()))].map((campusId) =>
+          classRepository.list(tenantId.trim(), { campusId }),
+        ),
+      );
+      const allowedPrograms = new Set(programIds.map((programId) => programId.trim()));
+      return {
+        result: {
+          classes: classes
+            .flat()
+            .filter(({ programId }) => allowedPrograms.has(programId))
+            .map(({ id, campusId, programId }) => ({ id, campusId, programId })),
+        },
+      };
+    }
     if (event.source === "erp.internal" && event.operation === "GET_STUDENT_ACCESS_CONTEXT") {
       const tenantId = event.payload?.tenantId;
       const studentId = event.payload?.studentId;

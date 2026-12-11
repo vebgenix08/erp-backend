@@ -1,6 +1,7 @@
 import type { AuthContext } from "@school-erp/auth";
 import type { TenantContext } from "@school-erp/tenancy";
 import type { AdmissionConfirmedEvent } from "@school-erp/events";
+import type { AdmissionsScopeClause } from "../../admissions-scope";
 
 export type ApplicationStatus =
   | "DRAFT"
@@ -111,6 +112,8 @@ export interface ApplicationListFilter {
   confirmedFrom?: Date | undefined;
   confirmedTo?: Date | undefined;
   search?: string | undefined;
+  /** Internal authorization constraint; never accepted from GraphQL input. */
+  scopeClauses?: AdmissionsScopeClause[] | undefined;
   page?: number | undefined;
   pageSize?: number | undefined;
 }

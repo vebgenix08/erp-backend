@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { ForbiddenError } from "@school-erp/errors";
 import { InMemoryEnquiryRepository } from "../enquiry.repository";
 import {
   closeEnquiryUseCase,
@@ -7,7 +8,11 @@ import {
   listEnquiriesUseCase,
   updateEnquiryUseCase,
 } from "../use-cases";
-import { createEnquiryInput, createEnquiryServiceContext } from "./fixtures";
+import {
+  createEnquiryInput,
+  createEnquiryServiceContext,
+  createScopedEnquiryServiceContext,
+} from "./fixtures";
 
 test("list enquiries returns only tenant enquiries in creation order", async () => {
   const repository = new InMemoryEnquiryRepository();
@@ -148,4 +153,40 @@ test("list enquiries filters by target class and inclusive creation date range",
 
   assert.equal(page.total, 1);
   assert.equal(page.items[0]?.studentName, "Aarav Rao");
+});
+
+test("campus-scoped enquiry permissions filter lists and prevent cross-campus writes", async () => {
+  const repository = new InMemoryEnquiryRepository();
+  await createEnquiryUseCase(
+    createEnquiryInput({ campusId: "campus_one", studentName: "Campus One Applicant" }),
+    createEnquiryServiceContext({ tenantId: "tenant_test_1" }),
+    { repository },
+  );
+  const otherCampus = await createEnquiryUseCase(
+    createEnquiryInput({ campusId: "campus_two", studentName: "Campus Two Applicant" }),
+    createEnquiryServiceContext({ tenantId: "tenant_test_1" }),
+    { repository },
+  );
+  const scoped = createScopedEnquiryServiceContext("campus_one");
+
+  const rows = await listEnquiriesUseCase(scoped, { repository });
+  assert.deepEqual(
+    rows.map((item) => item.studentName),
+    ["Campus One Applicant"],
+  );
+  await assert.rejects(
+    () =>
+      updateEnquiryUseCase(
+        String(otherCampus?.id ?? ""),
+        { studentName: "Unauthorized update" },
+        scoped,
+        { repository },
+      ),
+    ForbiddenError,
+  );
+  await assert.rejects(
+    () =>
+      createEnquiryUseCase(createEnquiryInput({ campusId: "campus_two" }), scoped, { repository }),
+    ForbiddenError,
+  );
 });

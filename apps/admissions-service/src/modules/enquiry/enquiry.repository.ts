@@ -72,6 +72,7 @@ function normalizeFilter(filter?: EnquiryListFilter): EnquiryListFilter {
     createdFrom: filter?.createdFrom,
     createdTo: filter?.createdTo,
     search: filter?.search?.trim().toLowerCase() || undefined,
+    scopeClauses: filter?.scopeClauses,
     limit: filter?.limit,
     offset: filter?.offset,
   };
@@ -146,6 +147,21 @@ export class InMemoryEnquiryRepository implements EnquiryRepository {
         )
           return false;
         if (normalizedFilter.search && !matchesSearch(enquiry, normalizedFilter.search))
+          return false;
+        if (
+          normalizedFilter.scopeClauses &&
+          !normalizedFilter.scopeClauses.some((clause) => {
+            if (clause.campusIds && !enquiry.campusId) return false;
+            if (clause.campusIds && !clause.campusIds.includes(enquiry.campusId!)) return false;
+            if (
+              clause.academicTargetIds &&
+              (!enquiry.academicTargetId ||
+                !clause.academicTargetIds.includes(enquiry.academicTargetId))
+            )
+              return false;
+            return clause.sectionIds === undefined;
+          })
+        )
           return false;
         return true;
       })
@@ -322,18 +338,39 @@ class MongoEnquiryRepository implements EnquiryRepository {
       };
     }
     if (normalized.search) {
-      query.$or = [
-        "enquiryNumber",
-        "studentName",
-        "parentName",
-        "phone",
-        "email",
-        "interestedClass",
-        "source",
-        "notes",
-      ].map((field) => ({
-        [field]: { $regex: normalized.search, $options: "i" },
-      }));
+      query.$and = [
+        {
+          $or: [
+            "enquiryNumber",
+            "studentName",
+            "parentName",
+            "phone",
+            "email",
+            "interestedClass",
+            "source",
+            "notes",
+          ].map((field) => ({
+            [field]: { $regex: normalized.search, $options: "i" },
+          })),
+        },
+      ];
+    }
+    if (normalized.scopeClauses) {
+      if (!normalized.scopeClauses.length) query._id = { $in: [] };
+      else {
+        const scopeCondition = {
+          $or: normalized.scopeClauses.map((clause) => {
+            const condition: Record<string, unknown> = {};
+            if (clause.campusIds) condition.campusId = { $in: clause.campusIds };
+            if (clause.academicTargetIds)
+              condition.academicTargetId = { $in: clause.academicTargetIds };
+            // Enquiries are not assigned to sections yet, so section-scoped access is denied.
+            if (clause.sectionIds) condition._id = { $in: [] };
+            return condition;
+          }),
+        };
+        query.$and = [...(query.$and ?? []), scopeCondition];
+      }
     }
     const offset = normalized.offset ?? 0;
     const limit = normalized.limit ?? 25;

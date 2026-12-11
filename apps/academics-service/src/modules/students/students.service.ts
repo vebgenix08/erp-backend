@@ -14,6 +14,7 @@ import {
   issueConfiguredNumbers,
 } from "@school-erp/service-client";
 import { classRepository, type ClassRepository } from "../classes/classes.repository";
+import type { ClassRecord } from "../classes/classes.model";
 import { sectionRepository, type SectionRepository } from "../sections/sections.repository";
 import { toStudentView } from "./students.mapper";
 import { studentPermissions } from "./students.permissions";
@@ -46,6 +47,23 @@ const classes = async (deps?: StudentServiceDependencies) =>
   await (deps?.classes ?? classRepository);
 const sections = async (deps?: StudentServiceDependencies) =>
   await (deps?.sections ?? sectionRepository);
+async function assertSectionMatchesClass(
+  tenantId: string,
+  sectionId: string,
+  campusId: string,
+  academicClass: ClassRecord,
+  deps?: StudentServiceDependencies,
+) {
+  const section = await (await sections(deps)).getById(tenantId, sectionId);
+  if (
+    !section ||
+    section.status !== "ACTIVE" ||
+    section.campusId !== campusId ||
+    section.classId !== academicClass.id ||
+    section.programId !== academicClass.programId
+  )
+    throw new BadRequestError("section does not belong to the selected class and campus");
+}
 const tenantId = (context: RequestContext) => {
   const value = context.tenantContext?.tenantId?.trim();
   if (!value) throw new BadRequestError("tenantId is required");
@@ -223,6 +241,8 @@ export async function createStudentFromAdmission(
     throw new NotFoundError("active academic class was not found");
   if (academicClass.campusId !== payload.campusId)
     throw new BadRequestError("academic class does not belong to the admission campus");
+  if (payload.sectionId)
+    await assertSectionMatchesClass(tid, payload.sectionId, payload.campusId, academicClass, deps);
   const studentId = `student_${crypto.randomUUID()}`;
   const enrollmentId = `enrollment_${crypto.randomUUID()}`;
   const issue = deps?.numberIssuer ?? (!deps?.repository ? issueConfiguredNumber : undefined);
@@ -478,11 +498,8 @@ export async function changeStudentEnrollment(
     throw new NotFoundError("active academic class was not found");
   if (academicClass.campusId !== payload.campusId)
     throw new BadRequestError("academic class does not belong to the selected campus");
-  if (payload.sectionId) {
-    const section = await (await sections(deps)).getById(tid, payload.sectionId);
-    if (!section || section.status !== "ACTIVE" || section.classId !== payload.classId)
-      throw new BadRequestError("section does not belong to the selected class");
-  }
+  if (payload.sectionId)
+    await assertSectionMatchesClass(tid, payload.sectionId, payload.campusId, academicClass, deps);
   const enrollmentId = `enrollment_${crypto.randomUUID()}`;
   const issue = deps?.numberIssuer ?? (!deps?.repository ? issueConfiguredNumber : undefined);
   const generatedRollNumber =
