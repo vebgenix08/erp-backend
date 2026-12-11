@@ -50,7 +50,7 @@ export interface RazorpayGatewayRepository {
   markOrderFailed(tenantId: string, gatewayOrderId: string): Promise<RazorpayGatewayOrderRecord>;
   listStaleOrders(
     tenantId: string,
-    createdBefore: Date,
+    staleBefore: Date,
     limit: number,
   ): Promise<RazorpayGatewayOrderRecord[]>;
   appendAudit(record: RazorpayAuditRecord): Promise<void>;
@@ -155,15 +155,15 @@ export class InMemoryRazorpayGatewayRepository implements RazorpayGatewayReposit
     this.orders.set(record.id, updated);
     return cloneOrder(updated);
   }
-  async listStaleOrders(tenantId: string, createdBefore: Date, limit: number) {
+  async listStaleOrders(tenantId: string, staleBefore: Date, limit: number) {
     return [...this.orders.values()]
       .filter(
         (item) =>
           item.tenantId === tenantId &&
-          item.status === "CREATED" &&
-          item.createdAt.getTime() <= createdBefore.getTime(),
+          (item.status === "CREATED" || item.status === "FAILED") &&
+          item.updatedAt.getTime() <= staleBefore.getTime(),
       )
-      .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime())
+      .sort((left, right) => left.updatedAt.getTime() - right.updatedAt.getTime())
       .slice(0, limit)
       .map(cloneOrder);
   }
@@ -251,6 +251,7 @@ class MongoRazorpayGatewayRepository implements RazorpayGatewayRepository {
       orders.createIndex({ tenantId: 1, gatewayOrderId: 1 }, { unique: true }),
       orders.createIndex({ tenantId: 1, createdAt: -1 }),
       orders.createIndex({ tenantId: 1, status: 1, createdAt: 1 }),
+      orders.createIndex({ tenantId: 1, status: 1, updatedAt: 1 }),
       audits.createIndex({ tenantId: 1, occurredAt: -1 }),
       webhooks.createIndex({ tenantId: 1, eventId: 1 }, { unique: true }),
       attempts.createIndex({ tenantId: 1, dedupeKey: 1 }, { unique: true }),
@@ -337,12 +338,16 @@ class MongoRazorpayGatewayRepository implements RazorpayGatewayRepository {
     if (!record) throw new ConflictError("Razorpay order was not found");
     return record;
   }
-  async listStaleOrders(tenantId: string, createdBefore: Date, limit: number) {
+  async listStaleOrders(tenantId: string, staleBefore: Date, limit: number) {
     const { orders } = await this.collections();
     return (
       await orders
-        .find({ tenantId, status: "CREATED", createdAt: { $lte: createdBefore } })
-        .sort({ createdAt: 1 })
+        .find({
+          tenantId,
+          status: { $in: ["CREATED", "FAILED"] },
+          updatedAt: { $lte: staleBefore },
+        })
+        .sort({ updatedAt: 1 })
         .limit(limit)
         .toArray()
     ).map(cloneOrder);

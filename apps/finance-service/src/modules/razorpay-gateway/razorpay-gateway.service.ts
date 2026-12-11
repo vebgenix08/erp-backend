@@ -528,7 +528,7 @@ export async function reconcileRazorpayOrders(
   const expireAfterHours = Math.max(1, input.expireAfterHours ?? 24);
   const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
   const now = input.now ?? new Date();
-  const createdBefore = new Date(now.getTime() - staleAfterMinutes * 60_000);
+  const staleBefore = new Date(now.getTime() - staleAfterMinutes * 60_000);
   const expireBefore = new Date(now.getTime() - expireAfterHours * 3_600_000);
   const summary = { checked: 0, captured: 0, failed: 0, expired: 0, unresolved: 0, errors: 0 };
 
@@ -536,7 +536,7 @@ export async function reconcileRazorpayOrders(
     const credentials = await credentialStore(deps).get(config.tenantId);
     if (!credentials) continue;
     const gateway = api(credentials, deps);
-    const staleOrders = await repo.listStaleOrders(config.tenantId, createdBefore, limit);
+    const staleOrders = await repo.listStaleOrders(config.tenantId, staleBefore, limit);
     for (const order of staleOrders) {
       summary.checked += 1;
       try {

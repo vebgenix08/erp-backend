@@ -728,6 +728,36 @@ test("reconciles a captured payment when checkout and webhook responses were los
   );
 });
 
+test("reconciles a captured retry after an earlier failed payment attempt", async () => {
+  const state = await fixture();
+  const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
+  await state.repository.markOrderFailed("tenant_one", order.gatewayOrderId);
+  state.setOrderPayments([
+    {
+      id: "payment_reconciled_retry_1",
+      order_id: order.gatewayOrderId,
+      amount: 50_000,
+      currency: "INR",
+      status: "captured",
+      captured: true,
+      created_at: 3,
+      method: "netbanking",
+    },
+  ]);
+
+  const result = await reconcileRazorpayOrders(
+    { tenantId: "tenant_one", staleAfterMinutes: 2, now: new Date(Date.now() + 3 * 60_000) },
+    state.deps,
+  );
+
+  assert.equal(result.captured, 1);
+  assert.equal((await state.payments.list("tenant_one")).length, 1);
+  assert.equal(
+    (await state.repository.getOrderByGatewayId("tenant_one", order.gatewayOrderId))?.status,
+    "PAID",
+  );
+});
+
 test("reconciles a failed payment without creating a finance receipt", async () => {
   const state = await fixture();
   const order = await createRazorpayOrder(orderInput(state.feeOrder.id), context(), state.deps);
