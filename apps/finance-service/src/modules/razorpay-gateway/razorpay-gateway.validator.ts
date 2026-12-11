@@ -31,12 +31,11 @@ export function validateRazorpayConfig(input: unknown): SaveRazorpayGatewayConfi
   if (typeof value.enabled !== "boolean") throw new BadRequestError("enabled must be a boolean");
   const mode = text(value.mode, "mode").toUpperCase();
   if (mode !== "TEST" && mode !== "LIVE") throw new BadRequestError("mode must be TEST or LIVE");
-  const credentialFields = ["keyId", "keySecret", "webhookSecret"] as const;
-  const provided = credentialFields.filter(
-    (field) => typeof value[field] === "string" && Boolean((value[field] as string).trim()),
-  );
-  if (provided.length > 0 && provided.length !== credentialFields.length)
-    throw new BadRequestError("key ID, key secret and webhook secret must be saved together");
+  const keyId = optionalText(value.keyId, "keyId");
+  const keySecret = optionalText(value.keySecret, "keySecret");
+  const webhookSecret = optionalText(value.webhookSecret, "webhookSecret");
+  if (Boolean(keyId) !== Boolean(keySecret))
+    throw new BadRequestError("key ID and key secret must be saved together");
   const result: SaveRazorpayGatewayConfigInput = { enabled: value.enabled, mode };
   if (value.minimumAnnualInstallmentMinor !== undefined) {
     const minimum = value.minimumAnnualInstallmentMinor;
@@ -51,14 +50,16 @@ export function validateRazorpayConfig(input: unknown): SaveRazorpayGatewayConfi
       );
     result.minimumAnnualInstallmentMinor = minimum;
   }
-  if (provided.length === credentialFields.length) {
-    result.keyId = text(value.keyId, "keyId");
-    result.keySecret = text(value.keySecret, "keySecret");
-    result.webhookSecret = text(value.webhookSecret, "webhookSecret");
-    if (!result.keyId.startsWith(mode === "TEST" ? "rzp_test_" : "rzp_live_"))
+  if (keyId && keySecret) {
+    result.keyId = keyId;
+    result.keySecret = keySecret;
+    if (!keyId.startsWith(mode === "TEST" ? "rzp_test_" : "rzp_live_"))
       throw new BadRequestError(`key ID does not match ${mode.toLowerCase()} mode`);
-    if (result.keySecret.length < 8 || result.webhookSecret.length < 8)
-      throw new BadRequestError("gateway secrets are too short");
+    if (keySecret.length < 8) throw new BadRequestError("gateway key secret is too short");
+  }
+  if (webhookSecret) {
+    if (webhookSecret.length < 8) throw new BadRequestError("webhook secret is too short");
+    result.webhookSecret = webhookSecret;
   }
   return result;
 }

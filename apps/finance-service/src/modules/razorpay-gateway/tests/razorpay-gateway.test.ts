@@ -145,6 +145,7 @@ async function fixture() {
   return {
     deps,
     repository,
+    credentials,
     payments,
     feeOrders,
     feeOrder,
@@ -166,6 +167,40 @@ test("student portal checkout is available only when enabled with saved credenti
     enabled: false,
     minimumAnnualInstallmentMinor: 0,
   });
+});
+
+test("rotates test API credentials while retaining the saved webhook secret", async () => {
+  const setup = await fixture();
+
+  await saveRazorpayGatewayConfig(
+    {
+      enabled: true,
+      mode: "TEST",
+      keyId: "rzp_test_replacement",
+      keySecret: "replacement_test_key_secret",
+    },
+    context(),
+    setup.deps,
+  );
+
+  assert.deepEqual(await setup.credentials.get("tenant_one"), {
+    keyId: "rzp_test_replacement",
+    keySecret: "replacement_test_key_secret",
+    webhookSecret,
+  });
+  assert.equal((await setup.repository.getConfig("tenant_one"))?.enabled, true);
+});
+
+test("rejects an API key ID without its matching key secret", async () => {
+  const setup = await fixture();
+  await assert.rejects(
+    saveRazorpayGatewayConfig(
+      { enabled: true, mode: "TEST", keyId: "rzp_test_replacement" },
+      context(),
+      setup.deps,
+    ),
+    /key ID and key secret must be saved together/,
+  );
 });
 
 function orderInput(feeOrderId: string) {

@@ -255,21 +255,34 @@ export async function saveRazorpayGatewayConfig(
   const validated = validateRazorpayConfig(input);
   const repo = await repository(deps);
   const current = await repo.getConfig(tenant);
-  const supplied = Boolean(validated.keyId && validated.keySecret && validated.webhookSecret);
-  if (!isModeAllowed(validated.mode) && (validated.enabled || supplied))
+  const credentialsChanged = Boolean(
+    validated.keyId || validated.keySecret || validated.webhookSecret,
+  );
+  if (!isModeAllowed(validated.mode) && (validated.enabled || credentialsChanged))
     throw new ConflictError("Live Razorpay mode is available only in production");
-  const configured = supplied || current?.credentialsConfigured === true;
-  if (current?.credentialsConfigured && current.mode !== validated.mode && !supplied)
+  const modeChanged = current?.credentialsConfigured && current.mode !== validated.mode;
+  if (modeChanged && !(validated.keyId && validated.keySecret && validated.webhookSecret))
     throw new ConflictError("save credentials for the selected Razorpay mode");
+  let activeCredentials = credentialsChanged ? await credentialStore(deps).get(tenant) : null;
+  if (credentialsChanged) {
+    activeCredentials = {
+      keyId: validated.keyId ?? activeCredentials?.keyId ?? "",
+      keySecret: validated.keySecret ?? activeCredentials?.keySecret ?? "",
+      webhookSecret: validated.webhookSecret ?? activeCredentials?.webhookSecret ?? "",
+    };
+    if (
+      !activeCredentials.keyId ||
+      !activeCredentials.keySecret ||
+      !activeCredentials.webhookSecret
+    )
+      throw new ConflictError(
+        "provide the key ID, key secret and webhook secret before enabling online payments",
+      );
+  }
+  const configured = Boolean(activeCredentials) || current?.credentialsConfigured === true;
   if (validated.enabled && !configured)
     throw new ConflictError("save Razorpay credentials before enabling online payments");
-  if (supplied) {
-    await credentialStore(deps).save(tenant, {
-      keyId: validated.keyId!,
-      keySecret: validated.keySecret!,
-      webhookSecret: validated.webhookSecret!,
-    });
-  }
+  if (activeCredentials) await credentialStore(deps).save(tenant, activeCredentials);
   const now = new Date();
   const record: RazorpayGatewayConfigRecord = {
     tenantId: tenant,
@@ -278,13 +291,13 @@ export async function saveRazorpayGatewayConfig(
     minimumAnnualInstallmentMinor:
       validated.minimumAnnualInstallmentMinor ?? current?.minimumAnnualInstallmentMinor ?? 0,
     credentialsConfigured: configured,
-    connectionVerifiedAt: supplied ? null : (current?.connectionVerifiedAt ?? null),
+    connectionVerifiedAt: credentialsChanged ? null : (current?.connectionVerifiedAt ?? null),
     webhookKey: current?.webhookKey ?? crypto.randomUUID().replaceAll("-", ""),
     updatedBy: actor,
     createdAt: current?.createdAt ?? now,
     updatedAt: now,
-    ...(supplied
-      ? { keyIdLast4: validated.keyId!.slice(-4) }
+    ...(activeCredentials
+      ? { keyIdLast4: activeCredentials.keyId.slice(-4) }
       : current?.keyIdLast4
         ? { keyIdLast4: current.keyIdLast4 }
         : {}),
@@ -303,7 +316,7 @@ export async function saveRazorpayGatewayConfig(
       await audit(repo, tenant, actor, "RAZORPAY_CONFIGURATION_UPDATED", "FAILURE", {
         enabled: false,
         mode: validated.mode,
-        credentialsChanged: supplied,
+        credentialsChanged,
       });
       throw new ConflictError(
         "Razorpay connection could not be verified; checkout remains disabled",
@@ -317,7 +330,7 @@ export async function saveRazorpayGatewayConfig(
   await audit(repo, tenant, actor, "RAZORPAY_CONFIGURATION_UPDATED", "SUCCESS", {
     enabled: saved.enabled,
     mode: saved.mode,
-    credentialsChanged: supplied,
+    credentialsChanged,
     minimumAnnualInstallmentMinor: saved.minimumAnnualInstallmentMinor ?? 0,
   });
   return configView(saved);
