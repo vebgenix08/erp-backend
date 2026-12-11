@@ -32,6 +32,8 @@ const SYSTEM_ROLES = [
   ["TEACHER", "Teacher", "Assigned teaching responsibilities"],
   ["CLASS_TEACHER", "Class Teacher", "Assigned section responsibilities"],
   ["LIBRARIAN", "Librarian", "Library operations"],
+  ["TRANSPORT_MANAGER", "Transport Manager", "Transport operations · workspace coming soon"],
+  ["HOSTEL_WARDEN", "Hostel Warden", "Hostel operations · workspace coming soon"],
   ["EXAM_COORDINATOR", "Exam Coordinator", "Exam and result operations"],
   ["HR_MANAGER", "HR Manager", "Staff administration"],
   ["STUDENT", "Student", "Student self-service portal"],

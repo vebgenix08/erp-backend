@@ -21,6 +21,10 @@ test("list roles only returns current tenant records", async () => {
     "PRINCIPAL",
     "VICE_PRINCIPAL",
     "DEAN",
+    "HR_MANAGER",
+    "LIBRARIAN",
+    "TRANSPORT_MANAGER",
+    "HOSTEL_WARDEN",
   ]) {
     assert.ok(
       roles.some((role) => role?.code === code && role.isSystemRole),
