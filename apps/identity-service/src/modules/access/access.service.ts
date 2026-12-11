@@ -98,17 +98,11 @@ export async function bootstrapCurrentTenantAdmin(
     } catch (error) {
       if (!(error instanceof ConflictError)) throw error;
     }
-    const expected = PERMISSION_CATALOG.map((permission) => permission.code).sort();
-    const stored = (await repository.listRolePermissions(tenant(context)))
-      .filter((binding) => binding.roleId === role.id)
-      .map((binding) => binding.permission)
-      .sort();
-    if (
-      expected.length !== stored.length ||
-      expected.some((permission, index) => permission !== stored[index])
-    ) {
-      await repository.setRolePermissions(tenant(context), role.id, expected);
-    }
+    await repository.ensureRolePermissions(
+      tenant(context),
+      role.id,
+      PERMISSION_CATALOG.map((permission) => permission.code),
+    );
   }
   return user;
 }
@@ -160,17 +154,11 @@ export async function assignUserRole(
   const repository = deps.repository ?? accessRepository;
   const tenantId = tenant(context);
   if (role.code === "TENANT_ADMIN") {
-    const expectedPermissions = PERMISSION_CATALOG.map((permission) => permission.code).sort();
-    const savedPermissions = (await repository.listRolePermissions(tenantId))
-      .filter((binding) => binding.roleId === role.id)
-      .map((binding) => binding.permission)
-      .sort();
-    if (
-      expectedPermissions.length !== savedPermissions.length ||
-      expectedPermissions.some((permission, index) => permission !== savedPermissions[index])
-    ) {
-      await repository.setRolePermissions(tenantId, role.id, expectedPermissions);
-    }
+    await repository.ensureRolePermissions(
+      tenantId,
+      role.id,
+      PERMISSION_CATALOG.map((permission) => permission.code),
+    );
   }
   assertRoleReadyForWorkspace(role, await repository.listRolePermissions(tenantId));
   const scope = validateScope(value.scope),

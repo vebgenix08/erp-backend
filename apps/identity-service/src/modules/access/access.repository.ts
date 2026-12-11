@@ -34,6 +34,11 @@ export interface AccessRepository {
   ): Promise<UserRoleAssignment | null>;
   revokeAssignment(tenantId: string, id: string): Promise<UserRoleAssignment | null>;
   listRolePermissions(tenantId: string): Promise<RolePermissionBinding[]>;
+  ensureRolePermissions(
+    tenantId: string,
+    roleId: string,
+    permissions: string[],
+  ): Promise<RolePermissionBinding[]>;
   setRolePermissions(
     tenantId: string,
     roleId: string,
@@ -133,6 +138,30 @@ export class InMemoryAccessRepository implements AccessRepository {
         updatedAt: new Date(item.updatedAt),
       }));
   }
+  async ensureRolePermissions(tenantId: string, roleId: string, permissions: string[]) {
+    const existing = new Set(
+      [...this.bindings.values()]
+        .filter((item) => item.tenantId === tenantId && item.roleId === roleId)
+        .map((item) => item.permission),
+    );
+    const now = new Date();
+    for (const permission of new Set(permissions)) {
+      if (existing.has(permission)) continue;
+      const value: RolePermissionBinding = {
+        id: crypto.randomUUID(),
+        tenantId,
+        roleId,
+        permission,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.bindings.set(value.id, value);
+      existing.add(permission);
+    }
+    return [...this.bindings.values()].filter(
+      (item) => item.tenantId === tenantId && item.roleId === roleId,
+    );
+  }
   async setRolePermissions(tenantId: string, roleId: string, permissions: string[]) {
     for (const [id, value] of this.bindings)
       if (value.tenantId === tenantId && value.roleId === roleId) this.bindings.delete(id);
@@ -224,6 +253,45 @@ export class MongoAccessRepository implements AccessRepository {
       id: value.id || _id,
     }));
   }
+  async ensureRolePermissions(tenantId: string, roleId: string, permissions: string[]) {
+    const existing = new Set(
+      (await this.bindings.findMany({ tenantId, roleId })).map((binding) => binding.permission),
+    );
+    const now = new Date();
+    await Promise.all(
+      [...new Set(permissions)]
+        .filter((permission) => !existing.has(permission))
+        .map(async (permission) => {
+          const id = `identity_binding_${crypto.randomUUID()}`;
+          const filter = { tenantId, roleId, permission };
+          try {
+            await this.bindings.findOneAndUpdate(
+              filter,
+              {
+                $setOnInsert: {
+                  _id: id,
+                  id,
+                  tenantId,
+                  roleId,
+                  permission,
+                  createdAt: now,
+                  updatedAt: now,
+                },
+              },
+              { upsert: true, returnDocument: "after" },
+            );
+          } catch (error) {
+            const duplicateKey =
+              typeof error === "object" &&
+              error !== null &&
+              "code" in error &&
+              (error as { code?: unknown }).code === 11000;
+            if (!duplicateKey || !(await this.bindings.findOne(filter))) throw error;
+          }
+        }),
+    );
+    return (await this.listRolePermissions(tenantId)).filter((item) => item.roleId === roleId);
+  }
   async setRolePermissions(tenantId: string, roleId: string, permissions: string[]) {
     const old = await this.bindings.findMany({ tenantId, roleId });
     for (const item of old) await this.bindings.deleteOne({ tenantId, _id: item._id });
@@ -278,5 +346,6 @@ export const accessRepository: AccessRepository = {
   updateAssignmentScope: async (...args) => (await repo()).updateAssignmentScope(...args),
   revokeAssignment: async (...args) => (await repo()).revokeAssignment(...args),
   listRolePermissions: async (...args) => (await repo()).listRolePermissions(...args),
+  ensureRolePermissions: async (...args) => (await repo()).ensureRolePermissions(...args),
   setRolePermissions: async (...args) => (await repo()).setRolePermissions(...args),
 };

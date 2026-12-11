@@ -88,3 +88,77 @@ test("tenant admin bootstrap relinks an active same-tenant user by email", async
   assert.equal(permissions.length, PERMISSION_CATALOG.length);
   assert.ok(permissions.includes("settings.dashboard.read"));
 });
+
+test("concurrent tenant admin bootstraps keep one complete permission set", async () => {
+  const now = new Date();
+  const user: UserRecord = {
+    id: "user-1",
+    tenantId: "tenant-1",
+    authUserId: "principal-1",
+    email: "admin@example.com",
+    name: "Tenant Admin",
+    status: "ACTIVE",
+    createdAt: now,
+    updatedAt: now,
+  };
+  const tenantAdminRole = {
+    id: "tenant-admin-role",
+    tenantId: "tenant-1",
+    code: "TENANT_ADMIN",
+    name: "Tenant Admin",
+    isSystemRole: true,
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const users = {
+    getByAuthUserId: async () => user,
+    getByEmail: async () => user,
+    create: async () => user,
+    update: async () => user,
+  } as unknown as UserRepository;
+  const roles = {
+    list: async () => [tenantAdminRole],
+    create: async () => tenantAdminRole,
+  } as unknown as RoleRepository;
+  const access = new InMemoryAccessRepository();
+  const context = {
+    requestId: "request-concurrent",
+    path: "/session/me",
+    method: "GET",
+    headers: {},
+    query: {},
+    body: undefined,
+    params: {},
+    tenantContext: { tenantId: "tenant-1", source: "jwt-claims", resolvedAt: now },
+    authContext: {
+      source: "jwt-claims",
+      authenticatedAt: now,
+      user: {
+        id: "principal-1",
+        email: "admin@example.com",
+        role: "TENANT_ADMIN",
+        permissions: [],
+        source: "jwt-claims",
+      },
+    },
+  } as unknown as RequestContext;
+
+  await Promise.all(
+    Array.from({ length: 12 }, () =>
+      bootstrapCurrentTenantAdmin(context, {
+        accessRepository: access,
+        roleRepository: roles,
+        userRepository: users,
+      }),
+    ),
+  );
+
+  const permissions = (await access.listRolePermissions("tenant-1"))
+    .filter((binding) => binding.roleId === tenantAdminRole.id)
+    .map((binding) => binding.permission);
+  assert.equal(permissions.length, PERMISSION_CATALOG.length);
+  assert.equal(new Set(permissions).size, PERMISSION_CATALOG.length);
+  assert.deepEqual(permissions.sort(), PERMISSION_CATALOG.map((item) => item.code).sort());
+  assert.equal((await access.listAssignmentPage("tenant-1", { userId: user.id })).total, 1);
+});
