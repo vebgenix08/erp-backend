@@ -460,6 +460,7 @@ export class AppSyncStack extends Stack {
       "setTeacherAvailability",
       "saveTeacherWorkloadPolicy",
       "saveTeacherAttendance",
+      "createTeacherAttendanceSession",
       "saveAssessmentDefinition",
       "saveExaminationEvent",
       "deleteExaminationEvent",
