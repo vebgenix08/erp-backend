@@ -213,6 +213,82 @@ test("teacher marks workspace uses assigned offering, active roster and submitte
   );
 });
 
+test("submitted marks keep their original roster when a student enrolls later", async () => {
+  const deps = await dependencies();
+  const originalStudent = deps.roster[0]!;
+  await deps.repository.saveSheet({
+    id: "marks-sheet-original-roster",
+    tenantId,
+    employeeId: workload.teacher.id,
+    academicYearId,
+    campusId: "campus-main",
+    assessmentId: deps.assessment.id,
+    subjectOfferingId: "offering-mathematics",
+    teacherName: workload.teacher.fullName,
+    subjectName: "Mathematics",
+    classId: "class-eight",
+    className: "Class 8",
+    sectionId: "section-a",
+    sectionName: "Section A",
+    status: "SUBMITTED",
+    students: [
+      {
+        studentId: originalStudent.student.id,
+        enrollmentId: originalStudent.enrollment.id,
+        studentName: originalStudent.student.name,
+        ...(originalStudent.enrollment.rollNumber
+          ? { rollNumber: originalStudent.enrollment.rollNumber }
+          : {}),
+        status: "RECORDED",
+        marks: 23,
+      },
+    ],
+    version: 1,
+    createdBy: "teacher-user",
+    createdAt: "2026-08-20T09:00:00.000Z",
+    updatedBy: "teacher-user",
+    updatedAt: "2026-08-20T09:30:00.000Z",
+    submittedBy: "teacher-user",
+    submittedAt: "2026-08-20T09:30:00.000Z",
+  });
+  await deps.students.createFromAdmission(
+    tenantId,
+    {
+      admissionApplicationId: "application-later-enrollment",
+      admissionNumber: "ADM-LATER",
+      registrationNumber: "REG-LATER",
+      rollNumber: "03",
+      campusId: "campus-main",
+      academicYearId,
+      classId: "class-eight",
+      sectionId: "section-a",
+      studentName: "Chitra Nair",
+      phone: "9000000002",
+      parentName: "Parent",
+      confirmedBy: "admin",
+      confirmedAt: "2026-08-21T00:00:00.000Z",
+    },
+    "program-school",
+  );
+
+  const result = await getTeacherMarksWorkspace(
+    {
+      academicYearId,
+      subjectOfferingId: "offering-mathematics",
+      assessmentId: deps.assessment.id,
+    },
+    context("TEACHER"),
+    deps,
+  );
+
+  assert.equal(result.canEdit, false);
+  assert.equal(result.students.length, 1);
+  assert.equal(result.students[0]?.studentId, originalStudent.student.id);
+  assert.equal(result.summary.students, 1);
+  assert.equal(result.summary.recorded, 1);
+  assert.equal(result.summary.pending, 0);
+});
+
 test("tenant admin can delete only a draft assessment definition", async () => {
   const store = new InMemoryPlanningStore();
   const repository = new PlanningAssessmentRepository(store);

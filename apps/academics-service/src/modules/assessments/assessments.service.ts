@@ -570,11 +570,12 @@ async function marksWorkspace(
     };
   }
   const tenantId = tenant(context);
+  const studentRepositoryValue = await (deps.students ?? studentRepository());
   const studentRows = await roster(
     tenantId,
     selectedOffering,
     workload.academicYear.id,
-    await (deps.students ?? studentRepository()),
+    studentRepositoryValue,
     store,
   );
   const sheet = await repository.findSheet(
@@ -590,26 +591,42 @@ async function marksWorkspace(
     selectedAssessment,
     store,
   );
-  const students: TeacherMarksStudent[] = studentRows
-    .map(({ student, enrollment }) => {
-      const existing = existingMarks.get(student.id);
-      const total = attendance.get(student.id) ?? { attended: 0, held: 0 };
+  const activeRosterByStudentId = new Map(studentRows.map((row) => [row.student.id, row]));
+  const marksRoster =
+    sheet && sheet.status !== "DRAFT"
+      ? await Promise.all(
+          sheet.students.map(async (snapshot) => {
+            const active = activeRosterByStudentId.get(snapshot.studentId);
+            const historical = active
+              ? null
+              : await studentRepositoryValue.getById(tenantId, snapshot.studentId);
+            return {
+              snapshot,
+              student: active?.student ?? historical?.student,
+              enrollment: active?.enrollment ?? historical?.enrollment,
+            };
+          }),
+        )
+      : studentRows.map(({ student, enrollment }) => ({
+          snapshot: existingMarks.get(student.id),
+          student,
+          enrollment,
+        }));
+  const students: TeacherMarksStudent[] = marksRoster
+    .map(({ snapshot, student, enrollment }) => {
+      const studentId = snapshot?.studentId ?? student?.id;
+      if (!studentId) return null;
+      const total = attendance.get(studentId) ?? { attended: 0, held: 0 };
       return {
-        studentId: student.id,
-        enrollmentId: enrollment.id,
-        studentName: student.name,
-        registrationNumber: student.registrationNumber,
-        ...(enrollment.rollNumber ? { rollNumber: enrollment.rollNumber } : {}),
-        status: existing?.status ?? "NOT_RECORDED",
-        ...(existing?.marks !== undefined ? { marks: existing.marks } : {}),
-        ...(existing?.percentage !== undefined ? { percentage: existing.percentage } : {}),
-        ...(existing?.weightedScore !== undefined ? { weightedScore: existing.weightedScore } : {}),
-        ...(existing?.gradeCode ? { gradeCode: existing.gradeCode } : {}),
-        ...(existing?.gradeLabel ? { gradeLabel: existing.gradeLabel } : {}),
-        ...(existing?.gradePoint !== undefined ? { gradePoint: existing.gradePoint } : {}),
-        ...(existing?.passed !== undefined ? { passed: existing.passed } : {}),
-        ...(existing?.comment ? { comment: existing.comment } : {}),
-        ...(existing?.rubricScores?.length ? { rubricScores: existing.rubricScores } : {}),
+        ...snapshot,
+        studentId,
+        enrollmentId: snapshot?.enrollmentId ?? enrollment?.id ?? "",
+        studentName: student?.name ?? snapshot?.studentName ?? "Former student",
+        registrationNumber: student?.registrationNumber ?? "",
+        ...((snapshot?.rollNumber ?? enrollment?.rollNumber)
+          ? { rollNumber: snapshot?.rollNumber ?? enrollment?.rollNumber }
+          : {}),
+        status: snapshot?.status ?? "NOT_RECORDED",
         attendanceAttended: total.attended,
         attendanceHeld: total.held,
         ...(total.held
@@ -617,6 +634,7 @@ async function marksWorkspace(
           : {}),
       };
     })
+    .filter((student): student is TeacherMarksStudent => student !== null)
     .sort(
       (left, right) =>
         (left.rollNumber ?? "").localeCompare(right.rollNumber ?? "", undefined, {
