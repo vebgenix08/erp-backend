@@ -132,6 +132,8 @@ async function dependencies() {
     status: "ACTIVE",
   });
   await insert("subject_offerings", "offering-math", {
+    campusId: "campus-main",
+    academicYearId: "year-2026",
     subjectComponentId: "component-math",
     sectionId: "section-eight-a",
     status: "ACTIVE",
@@ -147,8 +149,12 @@ async function dependencies() {
     status: "ACTIVE",
   });
   await insert("timetable_versions", "version-8a", {
+    campusId: "campus-main",
     academicYearId: "year-2026",
-    sectionId: "section-eight-a",
+    academicUnitId: "unit-school",
+    programId: "program-school",
+    academicLevelId: "class-eight",
+    scopeType: "ACADEMIC_LEVEL",
     status: "PUBLISHED",
     versionNumber: 2,
   });
@@ -200,6 +206,48 @@ test("class teacher workspace returns the whole assigned section roster and time
   assert.equal(result.summary.presentToday, 1);
   assert.equal(result.timetable[0]?.subjectName, "Mathematics");
   assert.equal(result.timetable[0]?.teacherName, "Vikram Singh");
+});
+
+test("class-scoped timetable includes only lessons for the assigned section", async () => {
+  const deps = await dependencies();
+  const insert = (
+    collection: Parameters<NonNullable<typeof deps.planning>["insert"]>[0],
+    id: string,
+    data: Record<string, unknown>,
+  ) => deps.planning!.insert(collection, tenantId, { _id: id, id, tenantId, ...data });
+
+  await insert("subject_offerings", "offering-section-b", {
+    campusId: "campus-main",
+    academicYearId: "year-2026",
+    sectionId: "section-eight-b",
+    subjectComponentId: "component-math",
+    status: "ACTIVE",
+  });
+  await insert("teaching_assignments_v2", "assignment-section-b", {
+    subjectOfferingId: "offering-section-b",
+    employeeId: "employee-other",
+    status: "ACTIVE",
+  });
+  await insert("timetable_entries", "entry-section-b", {
+    timetableVersionId: "version-8a",
+    dayOfWeek: "TUESDAY",
+    periodSlotIds: ["slot-one"],
+    subjectOfferingId: "offering-section-b",
+    sectionId: "section-eight-b",
+    teachingAssignmentIds: ["assignment-section-b"],
+    status: "ACTIVE",
+  });
+
+  const result = await getTeacherSectionWorkspace(
+    { academicYearId: "year-2026", sectionId: "section-eight-a", date: "2026-08-15" },
+    context(),
+    deps,
+  );
+
+  assert.deepEqual(
+    result.timetable.map((entry) => [entry.dayOfWeek, entry.subjectName]),
+    [["MONDAY", "Mathematics"]],
+  );
 });
 
 test("class teacher follow-up is section scoped, versioned and resolvable", async () => {

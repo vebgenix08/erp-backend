@@ -102,32 +102,73 @@ function subjectName(
 async function sectionTimetable(
   tenantId: string,
   academicYearId: string,
+  campusId: string,
   sectionId: string,
   deps: TeacherSectionDependencies,
 ): Promise<TeacherSectionTimetableEntry[]> {
   const store = plan(deps);
-  const versions = (
-    await store.list("timetable_versions", tenantId, {
-      academicYearId,
-      sectionId,
-      status: "PUBLISHED",
-    })
-  ).sort((a, b) => Number(b.versionNumber ?? 0) - Number(a.versionNumber ?? 0));
-  const version = versions[0];
-  if (!version) return [];
-  const [entries, slots, offerings, assignments, components, curricula, catalogue] =
+  const [versions, slots, offerings, assignments, components, curricula, catalogue] =
     await Promise.all([
-      store.list("timetable_entries", tenantId, {
-        timetableVersionId: version.id,
-        status: "ACTIVE",
+      store.list("timetable_versions", tenantId, {
+        academicYearId,
+        campusId,
+        status: "PUBLISHED",
       }),
       store.list("timetable_period_slots", tenantId, { status: "ACTIVE" }),
-      store.list("subject_offerings", tenantId, { status: "ACTIVE" }),
+      store.list("subject_offerings", tenantId, {
+        academicYearId,
+        campusId,
+        status: "ACTIVE",
+      }),
       store.list("teaching_assignments_v2", tenantId, { status: "ACTIVE" }),
       store.list("subject_components", tenantId, { status: "ACTIVE" }),
       store.list("curriculum_subjects", tenantId, { status: "ACTIVE" }),
       store.list("subject_catalogue", tenantId, { status: "ACTIVE" }),
     ]);
+  const sectionOfferings = offerings.filter((offering) => offering.sectionId === sectionId);
+  const sectionOfferingIds = new Set(sectionOfferings.map((offering) => String(offering.id)));
+
+  // Published timetables can be owned by a campus, academic unit, class, or
+  // section. Pick the newest published version per ownership scope, then keep
+  // only entries connected to offerings for this section. Filtering versions
+  // by `sectionId` alone hides class-scoped schedules from class teachers.
+  const versionScopes = new Map<string, PlanningDocument[]>();
+  for (const version of versions) {
+    const scope = [
+      version.campusId,
+      version.scopeType,
+      version.programId,
+      version.academicLevelId,
+      version.sectionId,
+    ]
+      .map((value) => text(value))
+      .join("|");
+    versionScopes.set(scope, [...(versionScopes.get(scope) ?? []), version]);
+  }
+  const selectedVersions = [...versionScopes.values()].flatMap((records) => {
+    const selected = [...records].sort(
+      (left, right) =>
+        Number(right.versionNumber ?? 0) - Number(left.versionNumber ?? 0) ||
+        new Date(String(right.updatedAt ?? 0)).getTime() -
+          new Date(String(left.updatedAt ?? 0)).getTime(),
+    )[0];
+    return selected ? [selected] : [];
+  });
+  const entriesByVersion = await Promise.all(
+    selectedVersions.map(async (version) =>
+      store.list("timetable_entries", tenantId, {
+        timetableVersionId: version.id,
+        status: "ACTIVE",
+      }),
+    ),
+  );
+  const entries = entriesByVersion.flat().filter((entry) => {
+    const offering = sectionOfferings.find((item) => item.id === (entry.subjectOfferingId ?? ""));
+    return (
+      (entry.sectionId ? String(entry.sectionId) === sectionId : false) ||
+      sectionOfferingIds.has(String(offering?.id ?? ""))
+    );
+  });
   const employeeIds = [
     ...new Set(
       entries
@@ -206,7 +247,7 @@ export async function getTeacherSectionWorkspace(
       academicYearId: workspace.academicYear.id,
       sectionId,
     }),
-    sectionTimetable(tenantId, workspace.academicYear.id, sectionId, deps),
+    sectionTimetable(tenantId, workspace.academicYear.id, selected.campusId, sectionId, deps),
     repo(deps).listFollowUps(tenantId, workspace.teacher.id, workspace.academicYear.id, sectionId),
   ]);
   const submittedAttendance = attendance.filter((item) => item.status === "SUBMITTED");
