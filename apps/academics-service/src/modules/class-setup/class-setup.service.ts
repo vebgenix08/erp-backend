@@ -14,7 +14,10 @@ import {
   type PlanningStore,
 } from "../planning-store/planning-store.repository";
 import { programRepository, type ProgramRepository } from "../programs/programs.repository";
-import { subjectCatalogueRepository } from "../subject-catalogue/subject-catalogue.repository";
+import {
+  subjectCatalogueRepository,
+  type SubjectCatalogueRepository,
+} from "../subject-catalogue/subject-catalogue.repository";
 import {
   createTimetableVersion,
   generateTimetable,
@@ -24,6 +27,7 @@ import {
 export interface ClassSetupDependencies {
   store?: PlanningStore;
   programs?: ProgramRepository;
+  catalogue?: Pick<SubjectCatalogueRepository, "list">;
 }
 const tenant = (ctx: RequestContext) => {
   const value = ctx.tenantContext?.tenantId?.trim();
@@ -125,6 +129,7 @@ async function classSetupData(
     versions,
     catalogue,
     curriculumSubjects,
+    subjectComponents,
   ] = await Promise.all([
     store.list("academics_sections", tenantId, { campusId, classId, status: "ACTIVE" }),
     store.list("academic_year_subject_plans", tenantId, {
@@ -145,8 +150,9 @@ async function classSetupData(
       academicYearId,
       academicLevelId: classId,
     }),
-    subjectCatalogueRepository.list(tenantId, {}),
+    (deps?.catalogue ?? subjectCatalogueRepository).list(tenantId, {}),
     store.list("curriculum_subjects", tenantId),
+    store.list("subject_components", tenantId, { status: "ACTIVE" }),
   ]);
   const planIds = new Set(plans.map((item) => String(item.id)));
   const activeSectionIds = new Set(sections.map((item) => String(item.id)));
@@ -157,6 +163,7 @@ async function classSetupData(
   );
   const curriculumById = new Map(curriculumSubjects.map((item) => [String(item.id), item]));
   const catalogueById = new Map(catalogue.map((item) => [item.id, item]));
+  const componentsById = new Map(subjectComponents.map((item) => [String(item.id), item]));
   const chosenPlans = [
     ...new Map(plans.map((plan) => [String(plan.curriculumSubjectId), plan])).values(),
   ].map(
@@ -172,21 +179,79 @@ async function classSetupData(
   const rows = chosenPlans.map((plan) => {
     const curriculum = curriculumById.get(String(plan.curriculumSubjectId));
     const subject = catalogueById.get(String(curriculum?.subjectCatalogueId ?? ""));
-    const planOfferings = [
-      ...new Map(
-        scopedOfferings
-          .filter((item) => item.subjectPlanId === plan.id && item.sectionId)
-          .map((item) => [
-            String(item.sectionId ?? item.subjectBatchId ?? item.teachingGroupId),
-            item,
-          ]),
-      ).values(),
-    ];
-    const primaryAssignments = planOfferings.flatMap((offering) =>
-      assignments.filter(
-        (item) => item.subjectOfferingId === offering.id && item.assignmentRole === "PRIMARY",
+    const configuredComponents = Array.isArray(plan.componentPlans) ? plan.componentPlans : [];
+    const componentIds = [
+      ...new Set(
+        [
+          ...configuredComponents.map((item) => String(object(item).subjectComponentId ?? "")),
+          ...scopedOfferings
+            .filter((item) => item.subjectPlanId === plan.id && item.sectionId)
+            .map((item) => String(item.subjectComponentId ?? "")),
+        ].filter(Boolean),
       ),
-    );
+    ];
+    const componentRows = componentIds.map((subjectComponentId) => {
+      const componentPlan = configuredComponents.find(
+        (item) => String(object(item).subjectComponentId) === subjectComponentId,
+      );
+      const component = componentsById.get(subjectComponentId);
+      const componentOfferings = sections.map((section) => {
+        const matches = scopedOfferings.filter(
+          (item) =>
+            item.subjectPlanId === plan.id &&
+            item.subjectComponentId === subjectComponentId &&
+            item.sectionId === section.id,
+        );
+        return {
+          matches,
+          primaryAssignments: matches.flatMap((offering) =>
+            assignments.filter(
+              (item) => item.subjectOfferingId === offering.id && item.assignmentRole === "PRIMARY",
+            ),
+          ),
+        };
+      });
+      const primaryAssignments = componentOfferings.flatMap((item) => item.primaryAssignments);
+      return {
+        subjectComponentId,
+        componentType: String(component?.componentType ?? "OTHER"),
+        periodsPerWeek: Number(
+          object(componentPlan).plannedPeriodsPerWeek ??
+            componentOfferings.reduce(
+              (sum, item) =>
+                sum +
+                item.matches.reduce(
+                  (periods, offering) => periods + Number(offering.requiredPeriodsPerWeek ?? 0),
+                  0,
+                ),
+              0,
+            ) / Math.max(sections.length, 1),
+        ),
+        offeringCount: componentOfferings.filter((item) => item.matches.length > 0).length,
+        sectionCount: sections.length,
+        primaryTeacherIds: [...new Set(primaryAssignments.map((item) => String(item.employeeId)))],
+        status:
+          sections.length > 0 &&
+          componentOfferings.every(
+            (item) => item.matches.length === 1 && item.primaryAssignments.length === 1,
+          )
+            ? "READY"
+            : "NEEDS_SETUP",
+      };
+    });
+    const primaryTeacherIds = [...new Set(componentRows.flatMap((item) => item.primaryTeacherIds))];
+    const offeringCount = sections.filter(
+      (section) =>
+        componentRows.length > 0 &&
+        componentRows.every((component) =>
+          scopedOfferings.some(
+            (item) =>
+              item.subjectPlanId === plan.id &&
+              item.subjectComponentId === component.subjectComponentId &&
+              item.sectionId === section.id,
+          ),
+        ),
+    ).length;
     return {
       subjectPlanId: String(plan.id),
       subjectName: subject?.name ?? "Subject",
@@ -200,12 +265,12 @@ async function classSetupData(
             0,
           )
         : 0,
-      offeringCount: planOfferings.length,
+      offeringCount,
       sectionCount: sections.length,
-      primaryTeacherIds: [...new Set(primaryAssignments.map((item) => String(item.employeeId)))],
+      primaryTeacherIds,
+      components: componentRows,
       status:
-        planOfferings.length === sections.length &&
-        primaryAssignments.length === planOfferings.length
+        componentRows.length > 0 && componentRows.every((item) => item.status === "READY")
           ? "READY"
           : "NEEDS_SETUP",
     };
@@ -675,8 +740,45 @@ export async function generateClassTimetable(
       planningStore: repository(deps),
     });
   workspace = await classSetupData(classId, campusId, academicYearId, ctx, deps);
-  const incomplete = workspace.subjects.filter((item) => item.status !== "READY");
-  if (incomplete.length)
+  const incompleteIssues = workspace.subjects.flatMap((subject) => {
+    if (!subject.components.length)
+      return subject.status === "READY"
+        ? []
+        : [`${subject.subjectName}: configure a teaching component`];
+    return subject.components.flatMap((component) =>
+      workspace.sections.flatMap((section) => {
+        const offerings = workspace.offerings.filter((item) => {
+          const offering = item as Record<string, unknown>;
+          return (
+            offering.subjectPlanId === subject.subjectPlanId &&
+            offering.subjectComponentId === component.subjectComponentId &&
+            offering.sectionId === section.id &&
+            offering.status === "ACTIVE"
+          );
+        });
+        if (!offerings.length)
+          return [
+            `${subject.subjectName} (${component.componentType}) · ${section.name}: set up this component`,
+          ];
+        if (offerings.length > 1)
+          return [
+            `${subject.subjectName} (${component.componentType}) · ${section.name}: resolve duplicate offerings`,
+          ];
+        const primaryCount = workspace.assignments.filter(
+          (item) =>
+            item.subjectOfferingId === offerings[0]!.id &&
+            item.assignmentRole === "PRIMARY" &&
+            item.status === "ACTIVE",
+        ).length;
+        if (primaryCount !== 1)
+          return [
+            `${subject.subjectName} (${component.componentType}) · ${section.name}: assign exactly one primary teacher`,
+          ];
+        return [];
+      }),
+    );
+  });
+  if (incompleteIssues.length)
     return {
       ...workspace,
       generation: {
@@ -684,9 +786,7 @@ export async function generateClassTimetable(
         requiredLessons: 0,
         placedLessons: 0,
         remainingLessons: 0,
-        issues: incomplete.map(
-          (item) => `${item.subjectName}: assign a primary teacher for every section`,
-        ),
+        issues: incompleteIssues,
       },
       validation: null,
     };

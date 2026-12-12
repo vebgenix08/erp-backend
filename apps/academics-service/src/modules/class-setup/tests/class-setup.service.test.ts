@@ -3,6 +3,7 @@ import test from "node:test";
 import type { RequestContext } from "@school-erp/api";
 import { InMemoryPlanningStore } from "../../planning-store/planning-store.repository";
 import { InMemoryProgramRepository } from "../../programs/programs.repository";
+import { InMemorySubjectCatalogueRepository } from "../../subject-catalogue/subject-catalogue.repository";
 import {
   getClassSetupWorkspace,
   removeClassSetupSubject,
@@ -121,6 +122,133 @@ test("Class Setup isolates sections and timing configuration by class academic u
     result.slots.map((item) => item.id),
     ["period-one"],
   );
+});
+
+test("Class Setup readiness requires one primary teacher per section and subject component", async () => {
+  const store = new InMemoryPlanningStore();
+  const programs = new InMemoryProgramRepository();
+  const catalogue = new InMemorySubjectCatalogueRepository();
+  const program = await programs.create("tenant-one", {
+    campusId: "campus-one",
+    academicUnitId: "college-unit",
+    code: "PROG-PHY",
+    name: "B.Sc Physics",
+  });
+  const physics = await catalogue.create("tenant-one", "admin-one", { name: "Physics" });
+  const seed = (
+    collection: Parameters<typeof store.insert>[0],
+    id: string,
+    values: Record<string, unknown>,
+  ) =>
+    store.insert(collection, "tenant-one", {
+      _id: id,
+      id,
+      tenantId: "tenant-one",
+      status: "ACTIVE",
+      version: 1,
+      createdAt: new Date("2026-06-01"),
+      updatedAt: new Date("2026-06-01"),
+      ...values,
+    });
+
+  await seed("academics_classes", "physics-semester-one", {
+    campusId: "campus-one",
+    programId: program.id,
+    name: "Semester 1",
+  });
+  await seed("academics_sections", "physics-section-a", {
+    campusId: "campus-one",
+    programId: program.id,
+    classId: "physics-semester-one",
+    name: "Section A",
+  });
+  await seed("curriculum_subjects", "physics-curriculum-subject", {
+    subjectCatalogueId: physics.id,
+    subjectCategory: "CORE",
+    isMandatory: true,
+  });
+  await seed("subject_components", "physics-theory", {
+    curriculumSubjectId: "physics-curriculum-subject",
+    componentType: "THEORY",
+  });
+  await seed("subject_components", "physics-lab", {
+    curriculumSubjectId: "physics-curriculum-subject",
+    componentType: "LAB",
+  });
+  await seed("academic_year_subject_plans", "physics-plan", {
+    campusId: "campus-one",
+    academicYearId: "year-one",
+    academicUnitId: "college-unit",
+    curriculumId: "curriculum-one",
+    programId: program.id,
+    academicLevelId: "physics-semester-one",
+    curriculumSubjectId: "physics-curriculum-subject",
+    appliesToAllSections: true,
+    componentPlans: [
+      { subjectComponentId: "physics-theory", plannedPeriodsPerWeek: 4 },
+      { subjectComponentId: "physics-lab", plannedPeriodsPerWeek: 2 },
+    ],
+  });
+  await seed("subject_offerings", "physics-theory-offering", {
+    campusId: "campus-one",
+    academicYearId: "year-one",
+    subjectPlanId: "physics-plan",
+    curriculumSubjectId: "physics-curriculum-subject",
+    subjectComponentId: "physics-theory",
+    sectionId: "physics-section-a",
+    requiredPeriodsPerWeek: 4,
+  });
+  await seed("subject_offerings", "physics-lab-offering", {
+    campusId: "campus-one",
+    academicYearId: "year-one",
+    subjectPlanId: "physics-plan",
+    curriculumSubjectId: "physics-curriculum-subject",
+    subjectComponentId: "physics-lab",
+    sectionId: "physics-section-a",
+    requiredPeriodsPerWeek: 2,
+  });
+  await seed("teaching_assignments_v2", "physics-theory-primary", {
+    subjectOfferingId: "physics-theory-offering",
+    employeeId: "teacher-theory",
+    assignmentRole: "PRIMARY",
+  });
+
+  const input = {
+    campusId: "campus-one",
+    academicYearId: "year-one",
+    classId: "physics-semester-one",
+  };
+  const dependencies = { store, programs, catalogue };
+  const incomplete = await getClassSetupWorkspace(input, context, dependencies);
+  assert.equal(incomplete.subjects[0]?.status, "NEEDS_SETUP");
+  assert.deepEqual(
+    incomplete.subjects[0]?.components.map((item) => [item.componentType, item.status]),
+    [
+      ["THEORY", "READY"],
+      ["LAB", "NEEDS_SETUP"],
+    ],
+  );
+
+  await seed("teaching_assignments_v2", "physics-lab-primary", {
+    subjectOfferingId: "physics-lab-offering",
+    employeeId: "teacher-lab",
+    assignmentRole: "PRIMARY",
+  });
+  const ready = await getClassSetupWorkspace(input, context, dependencies);
+  assert.equal(ready.subjects[0]?.status, "READY");
+  assert.deepEqual(
+    ready.subjects[0]?.components.map((item) => item.primaryTeacherIds),
+    [["teacher-theory"], ["teacher-lab"]],
+  );
+
+  await seed("teaching_assignments_v2", "physics-lab-primary-duplicate", {
+    subjectOfferingId: "physics-lab-offering",
+    employeeId: "teacher-lab-two",
+    assignmentRole: "PRIMARY",
+  });
+  const duplicate = await getClassSetupWorkspace(input, context, dependencies);
+  assert.equal(duplicate.subjects[0]?.components[1]?.status, "NEEDS_SETUP");
+  assert.equal(duplicate.subjects[0]?.status, "NEEDS_SETUP");
 });
 
 test("Class Setup updates and removes an academic-year subject without leaving active delivery records", async () => {

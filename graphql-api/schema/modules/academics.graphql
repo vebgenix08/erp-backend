@@ -4007,6 +4007,16 @@ type ClassSetupSubjectRow {
   offeringCount: Int!
   sectionCount: Int!
   primaryTeacherIds: [ID!]!
+  components: [ClassSetupComponentRow!]!
+  status: String!
+}
+type ClassSetupComponentRow {
+  subjectComponentId: ID!
+  componentType: String!
+  periodsPerWeek: Int!
+  offeringCount: Int!
+  sectionCount: Int!
+  primaryTeacherIds: [ID!]!
   status: String!
 }
 type ClassSetupWorkspace {
