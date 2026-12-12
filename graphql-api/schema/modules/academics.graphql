@@ -1111,6 +1111,8 @@ type TeacherClassAttendanceSummary {
 }
 input TeacherHistoryPageInput {
   academicYearId: ID
+  classId: ID
+  sectionId: ID
   subjectOfferingId: ID
   status: String
   page: Int

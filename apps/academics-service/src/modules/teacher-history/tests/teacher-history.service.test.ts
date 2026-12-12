@@ -89,6 +89,24 @@ const workspace: TeacherWorkloadWorkspace = {
       unscheduledPeriods: 0,
       status: "COMPLETE",
     },
+    {
+      id: "assignment-two",
+      campusId: "campus-one",
+      campusName: "Main Campus",
+      classId: "class-two",
+      className: "Class 9",
+      sectionId: "section-two",
+      sectionName: "Section B",
+      subjectOfferingId: "offering-two",
+      subjectComponentId: "component-two",
+      subjectName: "Science",
+      componentType: "THEORY",
+      assignmentRole: "PRIMARY",
+      requiredPeriods: 1,
+      scheduledPeriods: 1,
+      unscheduledPeriods: 0,
+      status: "COMPLETE",
+    },
   ],
   timetableEntries: [],
   availabilityExceptions: [],
@@ -139,6 +157,40 @@ async function dependencies() {
     updatedAt: "2026-08-14T09:50:00.000Z",
     submittedBy: "teacher-user",
     submittedAt: "2026-08-14T09:50:00.000Z",
+  });
+  await attendance.save({
+    id: "attendance-two",
+    tenantId,
+    employeeId: "employee-one",
+    academicYearId: "year-one",
+    campusId: "campus-one",
+    date: "2026-08-15",
+    lessonId: "lesson-two",
+    timetableEntryId: "entry-two",
+    timetableVersionId: "version-one",
+    subjectOfferingId: "offering-two",
+    sectionId: "section-two",
+    subjectName: "Science",
+    className: "Class 9",
+    sectionName: "Section B",
+    startTime: "10:00",
+    endTime: "10:45",
+    status: "SUBMITTED",
+    students: [
+      {
+        studentId: "student-three",
+        enrollmentId: "enrollment-three",
+        studentName: "Ira Sharma",
+        status: "PRESENT",
+      },
+    ],
+    version: 1,
+    createdBy: "teacher-user",
+    createdAt: "2026-08-15T10:50:00.000Z",
+    updatedBy: "teacher-user",
+    updatedAt: "2026-08-15T10:50:00.000Z",
+    submittedBy: "teacher-user",
+    submittedAt: "2026-08-15T10:50:00.000Z",
   });
   await assessments.saveDefinition({
     id: "assessment-one",
@@ -223,6 +275,29 @@ test("attendance history returns scoped submitted totals", async () => {
   assert.equal(result.total, 1);
   assert.equal(result.items[0]?.presentCount, 1);
   assert.equal(result.items[0]?.absentCount, 1);
+});
+
+test("attendance history filters by class and section separately", async () => {
+  const result = await listTeacherAttendanceHistory(
+    { classId: "class-two", sectionId: "section-two", page: 1, pageSize: 10 },
+    context(),
+    await dependencies(),
+  );
+  assert.equal(result.total, 1);
+  assert.equal(result.items[0]?.className, "Class 9");
+  assert.equal(result.items[0]?.sectionName, "Section B");
+  assert.equal(result.items[0]?.subjectName, "Science");
+});
+
+test("teacher history rejects filters outside the assigned class and section scope", async () => {
+  await assert.rejects(
+    listTeacherAttendanceHistory(
+      { classId: "class-one", sectionId: "section-two", page: 1, pageSize: 10 },
+      context(),
+      await dependencies(),
+    ),
+    /assigned subject offering was not found/,
+  );
 });
 
 test("marks history joins the assessment definition and result totals", async () => {

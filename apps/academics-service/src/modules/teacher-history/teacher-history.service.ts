@@ -53,15 +53,23 @@ async function scope(value: unknown, context: RequestContext, deps: TeacherHisto
     context,
     deps,
   );
-  if (
-    input.subjectOfferingId &&
-    !workspace.assignments.some(
-      (assignment) => assignment.subjectOfferingId === input.subjectOfferingId,
-    )
-  ) {
+  const assignments = workspace.assignments.filter((assignment) => {
+    const classId = assignment.classId ?? assignment.programId;
+    const sectionId = assignment.sectionId ?? assignment.subjectBatchId;
+    return (
+      (!input.classId || classId === input.classId) &&
+      (!input.sectionId || sectionId === input.sectionId) &&
+      (!input.subjectOfferingId || assignment.subjectOfferingId === input.subjectOfferingId)
+    );
+  });
+  if ((input.classId || input.sectionId || input.subjectOfferingId) && assignments.length === 0) {
     throw new NotFoundError("assigned subject offering was not found");
   }
-  return { input, workspace };
+  return {
+    input,
+    workspace,
+    subjectOfferingIds: new Set(assignments.map((assignment) => assignment.subjectOfferingId)),
+  };
 }
 
 export async function listTeacherAttendanceHistory(
@@ -69,7 +77,7 @@ export async function listTeacherAttendanceHistory(
   context: RequestContext,
   deps: TeacherHistoryDependencies = {},
 ) {
-  const { input, workspace } = await scope(value, context, deps);
+  const { input, workspace, subjectOfferingIds } = await scope(value, context, deps);
   const records = await (deps.attendance ?? attendanceRepository()).listByTeacher(
     tenant(context),
     workspace.teacher.id,
@@ -78,7 +86,7 @@ export async function listTeacherAttendanceHistory(
   const items: TeacherAttendanceHistoryItem[] = records
     .filter(
       (record) =>
-        (!input.subjectOfferingId || record.subjectOfferingId === input.subjectOfferingId) &&
+        subjectOfferingIds.has(record.subjectOfferingId) &&
         (!input.status || record.status === input.status),
     )
     .map((record) => ({
@@ -104,7 +112,7 @@ export async function listTeacherMarksHistory(
   context: RequestContext,
   deps: TeacherHistoryDependencies = {},
 ) {
-  const { input, workspace } = await scope(value, context, deps);
+  const { input, workspace, subjectOfferingIds } = await scope(value, context, deps);
   const repository = deps.assessments ?? assessmentRepository();
   const [records, definitions] = await Promise.all([
     repository.listSheets(tenant(context), workspace.teacher.id, workspace.academicYear.id),
@@ -114,7 +122,7 @@ export async function listTeacherMarksHistory(
   const items: TeacherMarksHistoryItem[] = records
     .filter(
       (record) =>
-        (!input.subjectOfferingId || record.subjectOfferingId === input.subjectOfferingId) &&
+        subjectOfferingIds.has(record.subjectOfferingId) &&
         (!input.status || record.status === input.status),
     )
     .map((record) => {

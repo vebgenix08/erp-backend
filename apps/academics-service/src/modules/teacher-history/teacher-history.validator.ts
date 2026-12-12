@@ -20,6 +20,12 @@ export function validateTeacherHistoryPageInput(value: unknown): TeacherHistoryP
     typeof input.academicYearId === "string" && input.academicYearId.trim()
       ? input.academicYearId.trim()
       : undefined;
+  const classId =
+    typeof input.classId === "string" && input.classId.trim() ? input.classId.trim() : undefined;
+  const sectionId =
+    typeof input.sectionId === "string" && input.sectionId.trim()
+      ? input.sectionId.trim()
+      : undefined;
   const subjectOfferingId =
     typeof input.subjectOfferingId === "string" && input.subjectOfferingId.trim()
       ? input.subjectOfferingId.trim()
@@ -30,6 +36,8 @@ export function validateTeacherHistoryPageInput(value: unknown): TeacherHistoryP
     page,
     pageSize,
     ...(academicYearId ? { academicYearId } : {}),
+    ...(classId ? { classId } : {}),
+    ...(sectionId ? { sectionId } : {}),
     ...(subjectOfferingId ? { subjectOfferingId } : {}),
     ...(status ? { status } : {}),
   };

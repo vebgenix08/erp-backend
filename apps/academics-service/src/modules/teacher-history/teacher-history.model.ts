@@ -1,5 +1,7 @@
 export interface TeacherHistoryPageInput {
   academicYearId?: string;
+  classId?: string;
+  sectionId?: string;
   subjectOfferingId?: string;
   status?: string;
   page: number;
