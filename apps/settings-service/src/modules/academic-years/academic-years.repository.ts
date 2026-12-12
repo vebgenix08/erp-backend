@@ -241,15 +241,50 @@ export class MongoAcademicYearRepository implements AcademicYearRepository {
     if (!existing) return null;
     const rows = await this.list(tenantId);
     const timestamp = now();
-    for (const row of rows) {
-      const updated: AcademicYearRecord = {
-        ...row,
-        status: row.id === id ? "ACTIVE" : row.status === "ACTIVE" ? "CLOSED" : row.status,
-        activatedAt: row.id === id ? timestamp : row.activatedAt,
-        closedAt: row.id === id ? undefined : row.status === "ACTIVE" ? timestamp : row.closedAt,
-        updatedAt: timestamp,
-      };
-      await this.collection.replaceOne({ _id: row.id, tenantId }, this.doc(updated));
+    const activeYear = rows.find((row) => row.status === "ACTIVE" && row.id !== id);
+    const targetYear = rows.find((row) => row.id === id);
+    if (!targetYear) return null;
+
+    // The partial unique index allows only one ACTIVE year per tenant. Close
+    // the current year before activating the target; otherwise moving backward
+    // in the year list attempts to create two ACTIVE records in one write.
+    if (activeYear) {
+      await this.collection.replaceOne(
+        { _id: activeYear.id, tenantId },
+        this.doc({
+          ...activeYear,
+          status: "CLOSED",
+          closedAt: timestamp,
+          updatedAt: timestamp,
+        }),
+      );
+    }
+
+    try {
+      await this.collection.replaceOne(
+        { _id: targetYear.id, tenantId },
+        this.doc({
+          ...targetYear,
+          status: "ACTIVE",
+          activatedAt: timestamp,
+          closedAt: undefined,
+          updatedAt: timestamp,
+        }),
+      );
+    } catch (error) {
+      // A timeout can happen after the target write reached Mongo. Treat that
+      // as success if it is now active, and do not roll back over a concurrent
+      // activation that already selected another year.
+      const activeNow = await this.collection.findOne({ tenantId, status: "ACTIVE" });
+      if (activeNow?._id === targetYear.id) return this.from(activeNow);
+
+      // Restore the previous year only when no activation won concurrently.
+      // The partial unique index would reject restoration if another request
+      // has already activated a different year.
+      if (activeYear && !activeNow) {
+        await this.collection.replaceOne({ _id: activeYear.id, tenantId }, this.doc(activeYear));
+      }
+      throw error;
     }
     return this.getById(tenantId, id);
   }
