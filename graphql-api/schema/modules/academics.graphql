@@ -1626,6 +1626,7 @@ type TeacherDepartmentWorkspace {
 enum StudentAttendanceValue {
   PRESENT
   ABSENT
+  UNMARKED
 }
 enum AttendanceSessionStatus {
   DRAFT

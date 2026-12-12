@@ -39,6 +39,7 @@ test("student progress aggregates submitted attendance and hides draft grade she
   for (const [id, date, status] of [
     ["attendance-present", "2026-09-01", "PRESENT"],
     ["attendance-absent", "2026-09-02", "ABSENT"],
+    ["attendance-unmarked", "2026-09-03", "UNMARKED"],
   ] as const) {
     await store.insert("attendance_sessions", tenantId, {
       _id: id,

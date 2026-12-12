@@ -1,4 +1,4 @@
-export type StudentAttendanceStatus = "PRESENT" | "ABSENT";
+export type StudentAttendanceStatus = "PRESENT" | "ABSENT" | "UNMARKED";
 export type AttendanceSessionStatus = "DRAFT" | "SUBMITTED";
 
 export interface AttendanceStudentEntry {

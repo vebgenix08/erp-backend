@@ -125,7 +125,8 @@ export async function getStudentAcademicProgress(
           (row) =>
             row &&
             typeof row === "object" &&
-            (row as Record<string, unknown>).studentId === studentId,
+            (row as Record<string, unknown>).studentId === studentId &&
+            ["PRESENT", "ABSENT"].includes(String((row as Record<string, unknown>).status ?? "")),
         );
       }
       return false;

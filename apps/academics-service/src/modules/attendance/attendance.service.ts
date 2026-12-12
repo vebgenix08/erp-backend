@@ -45,6 +45,25 @@ function actor(context: RequestContext) {
   return value;
 }
 
+function localCalendarDate(value: Date) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function rejectFutureAttendanceDate(date: string, now: Date) {
+  if (date > localCalendarDate(now)) {
+    throw new ValidationError([
+      { field: "date", message: "attendance cannot be recorded for a future date" },
+    ]);
+  }
+}
+
 function tenant(context: RequestContext) {
   const value = context.tenantContext?.tenantId?.trim();
   if (!value) throw new BadRequestError("tenantId is required");
@@ -114,7 +133,7 @@ async function roster(
 
 function mapRoster(
   rows: Awaited<ReturnType<StudentRepository["list"]>>,
-  existing: Map<string, "PRESENT" | "ABSENT">,
+  existing: Map<string, "PRESENT" | "ABSENT" | "UNMARKED">,
 ): AttendanceStudentEntry[] {
   return rows
     .map(({ student, enrollment }) => ({
@@ -122,7 +141,7 @@ function mapRoster(
       enrollmentId: enrollment.id,
       studentName: student.name,
       ...(enrollment.rollNumber ? { rollNumber: enrollment.rollNumber } : {}),
-      status: existing.get(student.id) ?? ("PRESENT" as const),
+      status: existing.get(student.id) ?? ("UNMARKED" as const),
     }))
     .sort(
       (left, right) =>
@@ -260,6 +279,8 @@ export async function createTeacherAttendanceSession(
 ) {
   const input: CreateTeacherAttendanceSessionInput =
     validateCreateTeacherAttendanceSessionInput(value);
+  const now = (deps.now ?? (() => new Date()))();
+  rejectFutureAttendanceDate(input.date, now);
   const tenantId = tenant(context);
   const readWorkspace = deps.workspaceReader ?? getTeacherWorkloadWorkspace;
   const store = deps.store ?? planningStore();
@@ -344,7 +365,7 @@ export async function createTeacherAttendanceSession(
     await (deps.students ?? studentRepository()),
     { store },
   );
-  const timestamp = (deps.now ?? (() => new Date()))().toISOString();
+  const timestamp = now.toISOString();
   const userId = actor(context);
   try {
     await repository.create({
@@ -393,6 +414,8 @@ export async function saveTeacherAttendance(
   deps: AttendanceServiceDependencies = {},
 ) {
   const input: SaveTeacherAttendanceInput = validateSaveTeacherAttendanceInput(value);
+  const now = (deps.now ?? (() => new Date()))();
+  rejectFutureAttendanceDate(input.date, now);
   const currentWorkspace = await workspace(input, context, deps);
   const session = currentWorkspace.selectedSession;
   if (!session) throw new NotFoundError("assigned attendance session was not found");
@@ -416,7 +439,7 @@ export async function saveTeacherAttendance(
     ]);
   }
   const statuses = new Map(input.students.map((item) => [item.studentId, item.status]));
-  const timestamp = (deps.now ?? (() => new Date()))().toISOString();
+  const timestamp = now.toISOString();
   const userId = actor(context);
   const record = {
     id: existing?.id ?? `attendance_${crypto.randomUUID()}`,

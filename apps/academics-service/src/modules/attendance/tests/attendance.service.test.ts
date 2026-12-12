@@ -178,7 +178,7 @@ test("teacher attendance workspace uses the active section roster", async () => 
   assert.equal(result.students.length, 2);
   assert.deepEqual(
     result.students.map((item) => item.status),
-    ["PRESENT", "PRESENT"],
+    ["UNMARKED", "UNMARKED"],
   );
 });
 
@@ -236,7 +236,102 @@ test("teacher can add an extra session for an assigned class and see it in atten
   assert.equal(workspace.selectedSession?.id, created.id);
   assert.equal(workspace.selectedSession?.state, "EXTRA");
   assert.equal(workspace.students.length, 2);
+  assert.deepEqual(
+    workspace.students.map((item) => item.status),
+    ["UNMARKED", "UNMARKED"],
+  );
   assert.equal(workspace.attendance?.status, "DRAFT");
+});
+
+test("attendance drafts can keep unmarked rows, but submission cannot", async () => {
+  const deps = await dependencies();
+  const roster = await getTeacherAttendanceWorkspace({ date }, context(), deps);
+  const saved = await saveTeacherAttendance(
+    {
+      date,
+      lessonId: "lesson-one",
+      submit: false,
+      students: roster.students.map((student, index) => ({
+        studentId: student.studentId,
+        status: index === 0 ? ("PRESENT" as const) : ("UNMARKED" as const),
+      })),
+    },
+    context(),
+    deps,
+  );
+  assert.equal(saved.status, "DRAFT");
+  assert.deepEqual(
+    saved.students.map((student) => student.status),
+    ["PRESENT", "UNMARKED"],
+  );
+  await assert.rejects(
+    saveTeacherAttendance(
+      {
+        date,
+        lessonId: "lesson-one",
+        submit: true,
+        students: saved.students.map(({ studentId, status }) => ({ studentId, status })),
+      },
+      context(),
+      deps,
+    ),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.name === "ValidationError" &&
+      JSON.stringify((error as Error & { details?: unknown }).details).includes(
+        "every student must be marked Present or Absent",
+      ),
+  );
+});
+
+test("teacher attendance rejects future dates before creating or saving records", async () => {
+  const deps = await dependencies();
+  await assert.rejects(
+    createTeacherAttendanceSession(
+      {
+        date: "2026-08-18",
+        academicYearId: "year-2026",
+        campusId: "campus-main",
+        subjectOfferingId: "offering-one",
+        startTime: "10:00",
+        endTime: "10:45",
+        reason: "Syllabus revision",
+      },
+      context(),
+      deps,
+    ),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.name === "ValidationError" &&
+      JSON.stringify((error as Error & { details?: unknown }).details).includes(
+        "attendance cannot be recorded for a future date",
+      ),
+  );
+  await assert.rejects(
+    saveTeacherAttendance(
+      {
+        date: "2026-08-18",
+        lessonId: "lesson-one",
+        submit: true,
+        students: [
+          { studentId: "student-one", status: "PRESENT" },
+          { studentId: "student-two", status: "PRESENT" },
+        ],
+      },
+      context(),
+      deps,
+    ),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.name === "ValidationError" &&
+      JSON.stringify((error as Error & { details?: unknown }).details).includes(
+        "attendance cannot be recorded for a future date",
+      ),
+  );
+  assert.deepEqual(
+    await deps.repository.listByTeacher(tenantId, "employee-teacher", "year-2026"),
+    [],
+  );
 });
 
 test("teacher cannot add extra sessions outside their assignment or over timetable time", async () => {

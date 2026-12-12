@@ -91,6 +91,7 @@ export function validateSaveTeacherAttendanceInput(value: unknown): SaveTeacherA
   if (!Array.isArray(input.students)) {
     throw new ValidationError([{ field: "students", message: "students is required" }]);
   }
+  const submit = input.submit === true;
   const seen = new Set<string>();
   const students = input.students.map((value, index) => {
     const row =
@@ -107,9 +108,20 @@ export function validateSaveTeacherAttendanceInput(value: unknown): SaveTeacherA
       throw new ValidationError([
         { field: `students.${index}.studentId`, message: "studentId must be unique" },
       ]);
-    if (status !== "PRESENT" && status !== "ABSENT") {
+    if (status !== "PRESENT" && status !== "ABSENT" && status !== "UNMARKED") {
       throw new ValidationError([
-        { field: `students.${index}.status`, message: "status must be PRESENT or ABSENT" },
+        {
+          field: `students.${index}.status`,
+          message: "status must be PRESENT, ABSENT, or UNMARKED",
+        },
+      ]);
+    }
+    if (submit && status === "UNMARKED") {
+      throw new ValidationError([
+        {
+          field: `students.${index}.status`,
+          message: "every student must be marked Present or Absent before submission",
+        },
       ]);
     }
     seen.add(studentId);
@@ -118,7 +130,7 @@ export function validateSaveTeacherAttendanceInput(value: unknown): SaveTeacherA
   return {
     ...base,
     lessonId,
-    submit: input.submit === true,
+    submit,
     students,
     ...(Number.isInteger(input.expectedVersion) && Number(input.expectedVersion) >= 1
       ? { expectedVersion: Number(input.expectedVersion) }
