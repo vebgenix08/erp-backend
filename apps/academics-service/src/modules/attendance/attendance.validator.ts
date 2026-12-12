@@ -1,5 +1,6 @@
 import { ValidationError } from "@school-erp/errors";
 import type {
+  CorrectTeacherAttendanceInput,
   SaveTeacherAttendanceInput,
   CreateTeacherAttendanceSessionInput,
   StudentAttendanceStatus,
@@ -135,5 +136,65 @@ export function validateSaveTeacherAttendanceInput(value: unknown): SaveTeacherA
     ...(Number.isInteger(input.expectedVersion) && Number(input.expectedVersion) >= 1
       ? { expectedVersion: Number(input.expectedVersion) }
       : {}),
+  };
+}
+
+export function validateCorrectTeacherAttendanceInput(
+  value: unknown,
+): CorrectTeacherAttendanceInput {
+  const input =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const base = validateTeacherAttendanceWorkspaceInput(input);
+  const lessonId = optionalId(input.lessonId);
+  const expectedVersion = input.expectedVersion;
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  const issues: Array<{ field: string; message: string }> = [];
+  if (!lessonId) issues.push({ field: "lessonId", message: "lessonId is required" });
+  if (!Number.isInteger(expectedVersion) || Number(expectedVersion) < 1) {
+    issues.push({ field: "expectedVersion", message: "expectedVersion is required" });
+  }
+  if (reason.length < 3 || reason.length > 500) {
+    issues.push({ field: "reason", message: "reason must contain 3 to 500 characters" });
+  }
+  if (!Array.isArray(input.students)) {
+    issues.push({ field: "students", message: "students is required" });
+    throw new ValidationError(issues);
+  }
+
+  const seen = new Set<string>();
+  const students = input.students.map((value, index) => {
+    const row =
+      value && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : {};
+    const studentId = optionalId(row.studentId);
+    const status = row.status;
+    if (!studentId) {
+      issues.push({ field: `students.${index}.studentId`, message: "studentId is required" });
+    } else if (seen.has(studentId)) {
+      issues.push({ field: `students.${index}.studentId`, message: "studentId must be unique" });
+    } else {
+      seen.add(studentId);
+    }
+    if (status !== "PRESENT" && status !== "ABSENT") {
+      issues.push({
+        field: `students.${index}.status`,
+        message: "corrected status must be PRESENT or ABSENT",
+      });
+    }
+    return {
+      studentId: studentId ?? "",
+      status: status === "ABSENT" ? ("ABSENT" as const) : ("PRESENT" as const),
+    };
+  });
+  if (issues.length) throw new ValidationError(issues);
+  return {
+    ...base,
+    lessonId: lessonId!,
+    expectedVersion: Number(expectedVersion),
+    reason,
+    students,
   };
 }

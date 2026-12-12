@@ -6,6 +6,7 @@ import { InMemoryStudentRepository } from "../../students/students.repository";
 import type { TeacherWorkloadWorkspace } from "../../teacher-workload/teacher-workload.model";
 import { PlanningAttendanceRepository } from "../attendance.repository";
 import {
+  correctTeacherAttendance,
   createTeacherAttendanceSession,
   getTeacherAttendanceWorkspace,
   saveTeacherAttendance,
@@ -14,7 +15,7 @@ import {
 const tenantId = "tenant-attendance";
 const date = "2026-08-17";
 
-function context(): RequestContext {
+function context(permissions: string[] = []): RequestContext {
   return {
     requestId: "request-attendance",
     path: "graphql:teacherAttendanceWorkspace",
@@ -32,7 +33,7 @@ function context(): RequestContext {
         email: "teacher@example.com",
         role: "TEACHER",
         source: "jwt-claims",
-        permissions: [],
+        permissions: permissions as never,
       },
     },
   } as RequestContext;
@@ -436,5 +437,134 @@ test("attendance repository never returns another tenant record", async () => {
   assert.equal(
     await deps.repository.findByLesson("another-tenant", "employee-teacher", date, "lesson-one"),
     null,
+  );
+});
+
+test("submitted attendance can only be corrected with permission, a reason, and the current version", async () => {
+  const deps = await dependencies();
+  const roster = await getTeacherAttendanceWorkspace({ date }, context(), deps);
+  const submitted = await saveTeacherAttendance(
+    {
+      date,
+      lessonId: "lesson-one",
+      submit: true,
+      students: roster.students.map((student) => ({
+        studentId: student.studentId,
+        status: "PRESENT" as const,
+      })),
+    },
+    context(),
+    deps,
+  );
+
+  const correction = {
+    date,
+    lessonId: "lesson-one",
+    expectedVersion: submitted.version,
+    reason: "Attendance was marked incorrectly",
+    students: submitted.students.map((student, index) => ({
+      studentId: student.studentId,
+      status: index === 0 ? ("ABSENT" as const) : ("PRESENT" as const),
+    })),
+  };
+
+  await assert.rejects(
+    correctTeacherAttendance(correction, context(), deps),
+    (error: unknown) => error instanceof Error && error.name === "ForbiddenError",
+  );
+
+  const corrected = await correctTeacherAttendance(
+    correction,
+    context(["academics.attendance.correct"]),
+    deps,
+  );
+  assert.equal(corrected.status, "SUBMITTED");
+  assert.equal(corrected.version, submitted.version + 1);
+  assert.deepEqual(
+    corrected.students.map((student) => student.status),
+    ["ABSENT", "PRESENT"],
+  );
+  assert.deepEqual(corrected.correctionHistory?.[0], {
+    versionFrom: submitted.version,
+    versionTo: submitted.version + 1,
+    reason: "Attendance was marked incorrectly",
+    correctedBy: "cognito-teacher",
+    correctedByEmail: "teacher@example.com",
+    correctedAt: `${date}T10:00:00.000Z`,
+    changes: [
+      {
+        studentId: submitted.students[0]!.studentId,
+        studentName: "Aarav Sharma",
+        fromStatus: "PRESENT",
+        toStatus: "ABSENT",
+      },
+    ],
+  });
+  const updatedWorkspace = await getTeacherAttendanceWorkspace(
+    { date, lessonId: "lesson-one" },
+    context(["academics.attendance.correct"]),
+    deps,
+  );
+  assert.equal(updatedWorkspace.canCorrect, true);
+  assert.deepEqual(
+    updatedWorkspace.students.map((student) => student.status),
+    ["ABSENT", "PRESENT"],
+  );
+});
+
+test("attendance correction requires a reason, current version, and an actual marked change", async () => {
+  const deps = await dependencies();
+  const roster = await getTeacherAttendanceWorkspace({ date }, context(), deps);
+  const submitted = await saveTeacherAttendance(
+    {
+      date,
+      lessonId: "lesson-one",
+      submit: true,
+      students: roster.students.map((student) => ({
+        studentId: student.studentId,
+        status: "PRESENT" as const,
+      })),
+    },
+    context(),
+    deps,
+  );
+  const permissionContext = context(["academics.attendance.correct"]);
+  const rows = submitted.students.map((student) => ({
+    studentId: student.studentId,
+    status: "ABSENT" as const,
+  }));
+  const base = {
+    date,
+    lessonId: "lesson-one",
+    expectedVersion: submitted.version,
+    reason: "Correct attendance status",
+    students: rows,
+  };
+
+  await assert.rejects(
+    correctTeacherAttendance({ ...base, reason: " " }, permissionContext, deps),
+    (error: unknown) => error instanceof Error && error.name === "ValidationError",
+  );
+  await assert.rejects(
+    correctTeacherAttendance(
+      { ...base, expectedVersion: submitted.version + 1 },
+      permissionContext,
+      deps,
+    ),
+    /attendance version is stale/i,
+  );
+  await assert.rejects(
+    correctTeacherAttendance(
+      {
+        ...base,
+        students: submitted.students.map((student) => ({
+          studentId: student.studentId,
+          status: student.status,
+        })),
+      },
+      permissionContext,
+      deps,
+    ),
+    (error: unknown) => error instanceof Error && error.name === "ValidationError",
   );
 });

@@ -2930,6 +2930,15 @@ input SaveTeacherAttendanceInput {
   submit: Boolean!
   students: [TeacherAttendanceStudentInput!]!
 }
+input CorrectTeacherAttendanceInput {
+  date: AWSDate!
+  academicYearId: ID
+  campusId: ID
+  lessonId: ID!
+  expectedVersion: Int!
+  reason: String!
+  students: [TeacherAttendanceStudentInput!]!
+}
 input CreateTeacherAttendanceSessionInput {
   date: AWSDate!
   academicYearId: ID!
@@ -2945,6 +2954,19 @@ type TeacherAttendanceStudent {
   studentName: String!
   rollNumber: String
   status: StudentAttendanceValue!
+}
+type AttendanceCorrectionStatusChange {
+  studentName: String!
+  fromStatus: StudentAttendanceValue!
+  toStatus: StudentAttendanceValue!
+}
+type AttendanceCorrectionHistoryEntry {
+  versionFrom: Int!
+  versionTo: Int!
+  reason: String!
+  correctedByEmail: AWSEmail
+  correctedAt: AWSDateTime!
+  changes: [AttendanceCorrectionStatusChange!]!
 }
 type TeacherAttendanceSession {
   id: ID!
@@ -2992,6 +3014,7 @@ type AttendanceSession {
   updatedAt: AWSDateTime!
   submittedBy: ID
   submittedAt: AWSDateTime
+  correctionHistory: [AttendanceCorrectionHistoryEntry!]
 }
 type TeacherAttendanceWorkspace {
   date: AWSDate!
@@ -3003,6 +3026,7 @@ type TeacherAttendanceWorkspace {
   attendance: AttendanceSession
   students: [TeacherAttendanceStudent!]!
   canEdit: Boolean!
+  canCorrect: Boolean!
 }
 input StudentAcademicProgressInput {
   studentId: ID!
@@ -6967,6 +6991,7 @@ type Mutation {
   setTeacherAvailability(input: SetTeacherAvailabilityInput!): TeacherAvailability!
   saveTeacherWorkloadPolicy(input: SaveTeacherWorkloadPolicyInput!): TeacherWorkloadPolicy!
   saveTeacherAttendance(input: SaveTeacherAttendanceInput!): AttendanceSession!
+  correctTeacherAttendance(input: CorrectTeacherAttendanceInput!): AttendanceSession!
   createTeacherAttendanceSession(
     input: CreateTeacherAttendanceSessionInput!
   ): TeacherAttendanceSession!

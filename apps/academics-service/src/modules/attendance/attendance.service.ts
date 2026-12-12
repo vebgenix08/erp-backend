@@ -1,4 +1,5 @@
 import type { RequestContext } from "@school-erp/api";
+import { hasPermission, requirePermission } from "@school-erp/auth";
 import { BadRequestError, ConflictError, NotFoundError, ValidationError } from "@school-erp/errors";
 import { studentRepository, type StudentRepository } from "../students/students.repository";
 import { planningStore } from "../planning-store/planning-store.repository";
@@ -11,12 +12,14 @@ import type { TeacherWorkloadWorkspace } from "../teacher-workload/teacher-workl
 import { attendanceRepository, type AttendanceRepository } from "./attendance.repository";
 import type {
   AttendanceStudentEntry,
+  CorrectTeacherAttendanceInput,
   CreateTeacherAttendanceSessionInput,
   SaveTeacherAttendanceInput,
   TeacherAttendanceSessionView,
   TeacherAttendanceWorkspace,
 } from "./attendance.model";
 import {
+  validateCorrectTeacherAttendanceInput,
   validateSaveTeacherAttendanceInput,
   validateCreateTeacherAttendanceSessionInput,
   validateTeacherAttendanceWorkspaceInput,
@@ -236,6 +239,7 @@ async function workspace(
       sessions,
       students: [],
       canEdit: false,
+      canCorrect: false,
     };
   }
   const attendance = await repository.findByLesson(
@@ -251,6 +255,7 @@ async function workspace(
     { store },
   );
   const statuses = new Map(attendance?.students.map((item) => [item.studentId, item.status]));
+  const isSubmitted = attendance?.status === "SUBMITTED";
   return {
     date: input.date,
     teacherId: workload.teacher.id,
@@ -259,8 +264,9 @@ async function workspace(
     sessions,
     selectedSession,
     ...(attendance ? { attendance } : {}),
-    students: mapRoster(studentRows, statuses),
+    students: isSubmitted ? structuredClone(attendance.students) : mapRoster(studentRows, statuses),
     canEdit: attendance?.status !== "SUBMITTED",
+    canCorrect: isSubmitted && hasPermission(context.authContext, "academics.attendance.correct"),
   };
 }
 
@@ -475,4 +481,92 @@ export async function saveTeacherAttendance(
     ...(input.submit ? { submittedBy: userId, submittedAt: timestamp } : {}),
   };
   return (deps.repository ?? attendanceRepository()).save(record, existing?.version);
+}
+
+export async function correctTeacherAttendance(
+  value: unknown,
+  context: RequestContext,
+  deps: AttendanceServiceDependencies = {},
+) {
+  requirePermission(context.authContext, "academics.attendance.correct");
+  const input: CorrectTeacherAttendanceInput = validateCorrectTeacherAttendanceInput(value);
+  const now = (deps.now ?? (() => new Date()))();
+  rejectFutureAttendanceDate(input.date, now);
+  const currentWorkspace = await workspace(input, context, deps);
+  const existing = currentWorkspace.attendance;
+  if (!currentWorkspace.selectedSession || !existing) {
+    throw new NotFoundError("submitted attendance session was not found");
+  }
+  if (existing.status !== "SUBMITTED") {
+    throw new ConflictError("only submitted attendance can be corrected");
+  }
+  if (existing.version !== input.expectedVersion) {
+    throw new ConflictError("attendance version is stale; reload before correcting it");
+  }
+
+  const originalStudents = existing.students;
+  if (
+    input.students.length !== originalStudents.length ||
+    input.students.some(
+      (item) => !originalStudents.some((student) => student.studentId === item.studentId),
+    )
+  ) {
+    throw new ValidationError([
+      {
+        field: "students",
+        message: "correction must include every student in the submitted attendance record",
+      },
+    ]);
+  }
+  const proposedStatus = new Map(input.students.map((item) => [item.studentId, item.status]));
+  const changes = originalStudents.flatMap((student) => {
+    const toStatus = proposedStatus.get(student.studentId);
+    if (!toStatus || student.status === toStatus) return [];
+    if (student.status === "UNMARKED") {
+      throw new ConflictError(
+        "submitted attendance contains an unmarked student and cannot be corrected",
+      );
+    }
+    return [
+      {
+        studentId: student.studentId,
+        studentName: student.studentName,
+        fromStatus: student.status,
+        toStatus,
+      },
+    ];
+  });
+  if (!changes.length) {
+    throw new ValidationError([
+      { field: "students", message: "change at least one student's attendance status" },
+    ]);
+  }
+
+  const timestamp = now.toISOString();
+  const user = context.authContext?.user;
+  const userId = actor(context);
+  const statuses = new Map(input.students.map((item) => [item.studentId, item.status]));
+  const corrected = {
+    ...existing,
+    students: originalStudents.map((student) => ({
+      ...student,
+      status: statuses.get(student.studentId)!,
+    })),
+    version: existing.version + 1,
+    updatedBy: userId,
+    updatedAt: timestamp,
+    correctionHistory: [
+      ...(existing.correctionHistory ?? []),
+      {
+        versionFrom: existing.version,
+        versionTo: existing.version + 1,
+        reason: input.reason,
+        correctedBy: userId,
+        ...(user?.email ? { correctedByEmail: user.email } : {}),
+        correctedAt: timestamp,
+        changes,
+      },
+    ],
+  };
+  return (deps.repository ?? attendanceRepository()).save(corrected, input.expectedVersion);
 }

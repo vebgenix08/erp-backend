@@ -9,6 +9,23 @@ export interface AttendanceStudentEntry {
   status: StudentAttendanceStatus;
 }
 
+export interface AttendanceCorrectionChange {
+  studentId: string;
+  studentName: string;
+  fromStatus: Exclude<StudentAttendanceStatus, "UNMARKED">;
+  toStatus: Exclude<StudentAttendanceStatus, "UNMARKED">;
+}
+
+export interface AttendanceCorrectionHistoryEntry {
+  versionFrom: number;
+  versionTo: number;
+  reason: string;
+  correctedBy: string;
+  correctedByEmail?: string;
+  correctedAt: string;
+  changes: AttendanceCorrectionChange[];
+}
+
 export interface AttendanceSessionRecord {
   id: string;
   tenantId: string;
@@ -33,6 +50,7 @@ export interface AttendanceSessionRecord {
   source?: "TIMETABLE" | "EXTRA_CLASS";
   extraClassReason?: string;
   students: AttendanceStudentEntry[];
+  correctionHistory?: AttendanceCorrectionHistoryEntry[];
   version: number;
   createdBy: string;
   createdAt: string;
@@ -66,6 +84,16 @@ export interface SaveTeacherAttendanceInput extends TeacherAttendanceWorkspaceIn
   students: Array<{ studentId: string; status: StudentAttendanceStatus }>;
 }
 
+export interface CorrectTeacherAttendanceInput extends TeacherAttendanceWorkspaceInput {
+  lessonId: string;
+  expectedVersion: number;
+  reason: string;
+  students: Array<{
+    studentId: string;
+    status: Exclude<StudentAttendanceStatus, "UNMARKED">;
+  }>;
+}
+
 export interface TeacherAttendanceSessionView {
   id: string;
   timetableEntryId: string;
@@ -96,4 +124,5 @@ export interface TeacherAttendanceWorkspace {
   attendance?: AttendanceSessionRecord;
   students: AttendanceStudentEntry[];
   canEdit: boolean;
+  canCorrect: boolean;
 }
