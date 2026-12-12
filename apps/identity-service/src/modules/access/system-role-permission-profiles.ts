@@ -266,6 +266,7 @@ export const SYSTEM_ROLE_PERMISSION_PROFILES: Readonly<Record<string, readonly s
     "storage.files.read",
   ],
   ACCOUNTANT: [
+    "identity.student-access.read",
     "settings.institution.read",
     "settings.campuses.read",
     "settings.academicYears.read",

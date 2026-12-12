@@ -89,9 +89,12 @@ test("HR Manager recommendation is limited to staff records, not account or role
   assert.ok(!hrManager.some((permission) => permission.startsWith("identity.user.")));
 });
 
-test("accountant recommendation supports assigned finance and admissions operations only", () => {
+test("accountant recommendation supports assigned finance, admissions, and read-only student access", () => {
   const accountant = SYSTEM_ROLE_PERMISSION_PROFILES.ACCOUNTANT ?? [];
 
+  assert.ok(accountant.includes("identity.student-access.read"));
+  assert.ok(!accountant.includes("identity.student-access.manage"));
+  assert.ok(!accountant.includes("identity.student-access.reset-password"));
   assert.ok(accountant.includes("finance.payment.collect"));
   assert.ok(accountant.includes("finance.reconciliation.manage"));
   assert.ok(accountant.includes("settings.templates.read"));
