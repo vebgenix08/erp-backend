@@ -50,6 +50,36 @@ function phone(value?: string) {
 function escaped(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+export function buildApplicationDuplicateClauses(
+  source: Pick<ApplicationRecord, "studentName" | "phone" | "email" | "dateOfBirth">,
+): Array<Record<string, unknown>> {
+  const clauses: Array<Record<string, unknown>> = [];
+  const sourcePhone = phone(source.phone);
+  const sourceEmail = normalized(source.email);
+  if (sourcePhone) {
+    clauses.push({
+      phone: {
+        $regex: `${sourcePhone.split("").map(escaped).join("\\D*")}$`,
+      },
+    });
+  }
+  if (sourceEmail) {
+    clauses.push({
+      email: {
+        $regex: `^${escaped(sourceEmail)}$`,
+        $options: "i",
+      },
+    });
+  }
+  if (source.dateOfBirth) {
+    clauses.push({
+      studentName: source.studentName,
+      dateOfBirth: source.dateOfBirth,
+    });
+  }
+  return clauses;
+}
+
 function duplicateOf(candidate: ApplicationRecord, source: ApplicationRecord) {
   if (candidate.id === source.id || candidate.status === "CANCELLED") return false;
   if (phone(source.phone) && phone(candidate.phone) === phone(source.phone)) return true;
@@ -337,40 +367,13 @@ class MongoApplicationRepository implements ApplicationRepository {
   async findPotentialDuplicates(tenantId: string, applicationId: string) {
     const source = await this.getById(tenantId, applicationId);
     if (!source) return [];
-    const sourcePhone = phone(source.phone);
+    const duplicateClauses = buildApplicationDuplicateClauses(source);
+    if (!duplicateClauses.length) return [];
     const candidates = await this.collection.findMany({
       tenantId: tenant(tenantId),
       _id: { $ne: applicationId },
       status: { $ne: "CANCELLED" },
-      $or: [
-        ...(sourcePhone
-          ? [
-              {
-                phone: {
-                  $regex: `${sourcePhone.split("").map(escaped).join("\\D*")}$`,
-                },
-              },
-            ]
-          : []),
-        ...(source.email
-          ? [
-              {
-                email: {
-                  $regex: `^${escaped(source.email.trim())}$`,
-                  $options: "i",
-                },
-              },
-            ]
-          : []),
-        ...(source.dateOfBirth
-          ? [
-              {
-                studentName: source.studentName,
-                dateOfBirth: source.dateOfBirth,
-              },
-            ]
-          : []),
-      ],
+      $or: duplicateClauses,
     });
     return candidates
       .map(fromDocument)

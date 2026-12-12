@@ -1,6 +1,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { removeLegacyApplicationNumberIndex } from "../application.repository";
+import {
+  buildApplicationDuplicateClauses,
+  removeLegacyApplicationNumberIndex,
+} from "../application.repository";
+
+test("application duplicate matching omits all-empty identity clauses", () => {
+  const clauses = buildApplicationDuplicateClauses({
+    studentName: "QA Queue Student",
+    phone: "",
+  });
+
+  assert.deepEqual(clauses, []);
+});
+
+test("application duplicate matching uses only populated identity fields", () => {
+  const clauses = buildApplicationDuplicateClauses({
+    studentName: "QA Queue Student",
+    phone: "",
+    email: "  qa.student@example.com  ",
+  });
+
+  assert.deepEqual(clauses, [{ email: { $regex: "^qa\\.student@example\\.com$", $options: "i" } }]);
+});
 
 test("application repository initialization tolerates a not-yet-created collection", async () => {
   const dropped: string[] = [];
