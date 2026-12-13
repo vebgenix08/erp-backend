@@ -2,6 +2,12 @@ import type { PaymentRecord, ReceiptView } from "./payments.model";
 import type { ReceiptTemplateRecord } from "../receipt-template/receipt-template.model";
 import type { FeeOrderRecord } from "../fee-orders/fee-orders.model";
 import type { ReceiptBranding } from "./receipt-branding.repository";
+import {
+  gatewayTransactionId as getGatewayTransactionId,
+  officePaymentReference,
+  paymentChannelLabel,
+  paymentReceivedBy,
+} from "./gateway-payment-display";
 export function toPaymentView(record: PaymentRecord) {
   return {
     ...record,
@@ -93,29 +99,10 @@ export function toReceiptView(
   branding: ReceiptBranding,
 ): ReceiptView {
   const isGatewayPayment = record.method === "ONLINE";
-  const gatewayTransactionId = isGatewayPayment
-    ? (record.gatewayTransactionId ?? record.reference)
-    : undefined;
-  const officeReference = isGatewayPayment ? undefined : record.reference;
-  const receivedBy = isGatewayPayment
-    ? "System – Razorpay"
-    : (branding.collectedByName ?? "Institution payment desk");
-  const gatewayMethod = record.gatewayMethod?.trim().toLowerCase();
-  const channelLabel = isGatewayPayment
-    ? gatewayMethod === "netbanking"
-      ? `Net Banking${record.gatewayBank ? ` · ${record.gatewayBank}` : ""}`
-      : gatewayMethod === "upi"
-        ? "UPI"
-        : gatewayMethod === "card"
-          ? "Card"
-          : gatewayMethod === "wallet"
-            ? "Wallet"
-            : gatewayMethod === "emi"
-              ? "EMI"
-              : gatewayMethod === "paylater"
-                ? "Pay Later"
-                : "Razorpay"
-    : record.method.replaceAll("_", " ");
+  const gatewayId = getGatewayTransactionId(record);
+  const officeReference = officePaymentReference(record);
+  const receivedBy = paymentReceivedBy(record, branding.collectedByName);
+  const channelLabel = paymentChannelLabel(record);
   const allocatedByCharge = new Map(
     record.allocations.flatMap((allocation) =>
       (allocation.chargeAllocations ?? []).map(
@@ -193,8 +180,7 @@ export function toReceiptView(
       bankOrUpi: channelLabel,
       receivedBy,
       reference: template.showPaymentReference ? (officeReference ?? "-") : "Hidden",
-      gatewayTransactionId:
-        template.showPaymentReference && gatewayTransactionId ? gatewayTransactionId : "-",
+      gatewayTransactionId: template.showPaymentReference && gatewayId ? gatewayId : "-",
       referenceLabel: isGatewayPayment ? "Payment Gateway Transaction ID" : "Reference / UTR",
       note: record.note ?? "-",
     },
@@ -228,10 +214,8 @@ export function toReceiptView(
   const balanceMinor = orders.reduce((sum, order) => sum + order.balanceMinor, 0);
   const methodLabel = record.method.replaceAll("_", " ");
   const reference = template.showPaymentReference ? escapeHtml(officeReference ?? "—") : "Hidden";
-  const gatewayId =
-    template.showPaymentReference && gatewayTransactionId
-      ? escapeHtml(gatewayTransactionId)
-      : "Hidden";
+  const escapedGatewayId =
+    template.showPaymentReference && gatewayId ? escapeHtml(gatewayId) : "Hidden";
   const method = template.showPaymentMethod ? escapeHtml(methodLabel) : "Hidden";
   const bankOrUpi = escapeHtml(channelLabel);
   const note = record.note ? `<p><strong>Note:</strong> ${escapeHtml(record.note)}</p>` : "";
@@ -277,7 +261,7 @@ export function toReceiptView(
       <p class="summary">Paid now: ${escapeHtml(money(record.amountMinor))} · Total paid: ${escapeHtml(money(paidToDateMinor))} · Balance: ${escapeHtml(money(balanceMinor))}</p>
       <p>Amount in words: ${escapeHtml(amountInWords(record.amountMinor))}</p>
       <p>Mode: ${method} · Bank / UPI: ${bankOrUpi} · Received by: ${escapeHtml(receivedBy)}</p>
-      <p>${isGatewayPayment ? "Payment Gateway Transaction ID" : "Reference / UTR"}: ${isGatewayPayment ? gatewayId : reference}</p>
+      <p>${isGatewayPayment ? "Payment Gateway Transaction ID" : "Reference / UTR"}: ${isGatewayPayment ? escapedGatewayId : reference}</p>
       ${note}
       <p class="footer">${escapeHtml(template.footerText ?? "Computer-generated receipt")} · ${escapeHtml(template.signatureLabel)}</p>
     </main>
@@ -306,7 +290,7 @@ export function toReceiptView(
     templateData,
     paperSize: template.paperSize,
   };
-  if (gatewayTransactionId) receipt.gatewayTransactionId = gatewayTransactionId;
+  if (gatewayId) receipt.gatewayTransactionId = gatewayId;
   if (officeReference) receipt.reference = officeReference;
   if (record.note) receipt.note = record.note;
   return receipt;

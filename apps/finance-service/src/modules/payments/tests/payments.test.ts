@@ -23,6 +23,34 @@ import {
   wrapReceiptText,
 } from "../receipt-pdf.renderer";
 import { receiptAcademicYearLabel } from "../receipt-branding.repository";
+import {
+  gatewayTransactionId,
+  officePaymentReference,
+  paymentChannelLabel,
+  paymentReceivedBy,
+} from "../gateway-payment-display";
+
+test("online receipt display keeps gateway IDs out of method and office reference fields", () => {
+  const legacyGatewayPayment = {
+    method: "ONLINE" as const,
+    reference: "pay_gateway_123456",
+    gatewayMethod: "pay_gateway_123456",
+    gatewayBank: "pay_gateway_123456",
+  };
+
+  assert.equal(gatewayTransactionId(legacyGatewayPayment), "pay_gateway_123456");
+  assert.equal(officePaymentReference(legacyGatewayPayment), undefined);
+  assert.equal(paymentChannelLabel(legacyGatewayPayment), "Razorpay");
+  assert.equal(paymentReceivedBy(legacyGatewayPayment), "System – Razorpay");
+  assert.equal(
+    paymentChannelLabel({
+      ...legacyGatewayPayment,
+      gatewayMethod: "net banking",
+      gatewayBank: "HDFC",
+    }),
+    "Net Banking · HDFC",
+  );
+});
 
 test("receipt allocator retries only the receipt number unique-index collision", () => {
   assert.equal(
@@ -81,6 +109,13 @@ test("receipt header wraps long addresses without dropping the final location", 
   assert.ok(lines.length > 1);
   assert.equal(lines.join(" "), address);
   assert.ok(lines.at(-1)?.endsWith("India"));
+});
+
+test("receipt PDF text keeps the automated payment label readable in standard PDF fonts", async () => {
+  const document = await PDFDocument.create();
+  const font = await document.embedFont(StandardFonts.Helvetica);
+
+  assert.equal(wrapReceiptText("System – Razorpay", font, 6.5, 120).join(" "), "System - Razorpay");
 });
 
 test("receipt logo PNGs are downsampled to a print-suitable size", () => {
@@ -768,6 +803,43 @@ test("Razorpay receipts separate gateway details from office reference fields", 
   });
   const renderedPdf = await PDFDocument.load(pdf.bytes);
   assert.equal(renderedPdf.getPageCount(), 1);
+});
+
+test("legacy Razorpay IDs never appear as Bank / UPI or as an office UTR", async () => {
+  const { orders, order, payments } = await repositories();
+  const payment = await payments.collect("tenant_one", "parent_actor_1", {
+    studentId: order.studentId,
+    method: "ONLINE",
+    reference: "pay_gateway_legacy_123",
+    gatewayMethod: "pay_gateway_legacy_123",
+    gatewayBank: "pay_gateway_legacy_123",
+    allocations: [{ feeOrderId: order.id, amountMinor: 100_000 }],
+    idempotencyKey: "legacy-razorpay-receipt-1",
+  });
+  const receipt = await getReceipt(payment.id, context(), {
+    repository: payments,
+    feeOrderRepository: orders,
+    receiptTemplateRepository: new InMemoryReceiptTemplateRepository(),
+    receiptBranding,
+  });
+  const paymentDetails = (
+    receipt.templateData as {
+      payment: {
+        bankOrUpi: string;
+        receivedBy: string;
+        reference: string;
+        gatewayTransactionId: string;
+      };
+    }
+  ).payment;
+
+  assert.equal(paymentDetails.bankOrUpi, "Razorpay");
+  assert.equal(paymentDetails.receivedBy, "System – Razorpay");
+  assert.equal(paymentDetails.reference, "-");
+  assert.equal(paymentDetails.gatewayTransactionId, "pay_gateway_legacy_123");
+  assert.equal(receipt.documentHtml.includes("Bank / UPI: pay_gateway_legacy_123"), false);
+  assert.equal(receipt.documentHtml.includes("Reference / UTR: pay_gateway_legacy_123"), false);
+  assert.equal(receipt.documentHtml.match(/pay_gateway_legacy_123/g)?.length, 1);
 });
 
 test("full-only collection policy rejects a partial payment", async () => {

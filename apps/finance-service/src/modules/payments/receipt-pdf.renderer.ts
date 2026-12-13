@@ -12,6 +12,12 @@ import type { ReceiptTemplateRecord } from "../receipt-template/receipt-template
 import type { PaymentRecord } from "./payments.model";
 import type { ReceiptBranding } from "./receipt-branding.repository";
 import { PNG } from "pngjs";
+import {
+  gatewayTransactionId as getGatewayTransactionId,
+  officePaymentReference,
+  paymentChannelLabel,
+  paymentReceivedBy,
+} from "./gateway-payment-display";
 
 export type ReceiptCopyMode = "STUDENT" | "BOTH";
 export type ReceiptPageLayout = "SHEET" | "FULL_PAGE";
@@ -23,7 +29,10 @@ interface ReceiptSource {
   branding: ReceiptBranding;
 }
 
-const ascii = (value: unknown) => String(value ?? "-").replace(/[^\x20-\x7E]/g, " ");
+const ascii = (value: unknown) =>
+  String(value ?? "-")
+    .replace(/[–—]/g, "-")
+    .replace(/[^\x20-\x7E]/g, " ");
 const fit = (value: unknown, max: number) => {
   const text = ascii(value);
   return text.length <= max ? text : `${text.slice(0, Math.max(1, max - 3))}...`;
@@ -308,17 +317,17 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   const innerX = x + pad;
   const innerWidth = width - pad * 2;
 
-  page.drawRectangle({ x, y, width, height, borderWidth: 0.75, borderColor: accent });
+  const top = y + height;
   page.drawRectangle({
     x: x + width - u(86),
-    y: y + height - u(9),
+    y: y + height - u(18),
     width: u(72),
     height: u(18),
     color: badge,
   });
   page.drawText(layout.label, {
     x: x + width - u(78),
-    y: y + height - u(3),
+    y: y + height - u(13),
     size: u(7.5),
     font: bold,
     color: rgb(1, 1, 1),
@@ -704,29 +713,10 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     true,
   );
   const isGatewayPayment = payment.method === "ONLINE";
-  const gatewayTransactionId = isGatewayPayment
-    ? (payment.gatewayTransactionId ?? payment.reference)
-    : undefined;
-  const officeReference = isGatewayPayment ? undefined : payment.reference;
-  const gatewayMethod = payment.gatewayMethod?.trim().toLowerCase();
-  const bankOrUpi = isGatewayPayment
-    ? gatewayMethod === "netbanking"
-      ? `Net Banking${payment.gatewayBank ? ` · ${payment.gatewayBank}` : ""}`
-      : gatewayMethod === "upi"
-        ? "UPI"
-        : gatewayMethod === "card"
-          ? "Card"
-          : gatewayMethod === "wallet"
-            ? "Wallet"
-            : gatewayMethod === "emi"
-              ? "EMI"
-              : gatewayMethod === "paylater"
-                ? "Pay Later"
-                : "Razorpay"
-    : payment.method.replaceAll("_", " ");
-  const paymentReferenceValue = isGatewayPayment
-    ? (gatewayTransactionId ?? "-")
-    : (officeReference ?? "-");
+  const gatewayId = getGatewayTransactionId(payment);
+  const officeReference = officePaymentReference(payment);
+  const bankOrUpi = paymentChannelLabel(payment);
+  const paymentReferenceValue = isGatewayPayment ? (gatewayId ?? "-") : (officeReference ?? "-");
   const detailColumns = [innerX, innerX + innerWidth / 3, innerX + (innerWidth * 2) / 3];
   const detailValues: Array<[string, string]> = [
     ["Mode", template.showPaymentMethod ? payment.method.replaceAll("_", " ") : "Hidden"],
@@ -736,12 +726,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       payment.paidAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }),
     ],
     ["Paid Amount", money(payment.amountMinor)],
-    [
-      "Received By",
-      isGatewayPayment
-        ? "System - Razorpay"
-        : (branding.collectedByName ?? "Institution payment desk"),
-    ],
+    ["Received By", paymentReceivedBy(payment, branding.collectedByName)],
     [
       isGatewayPayment ? "Payment Gateway Transaction ID" : "Reference / UTR",
       template.showPaymentReference ? paymentReferenceValue : "Hidden",
@@ -807,7 +792,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     font: regular,
   });
 
-  const footerY = Math.max(y + u(8), Math.min(noteRowY - u(28), y + u(18)));
+  const footerY = Math.max(y + u(8), noteRowY - u(28));
   page.drawText(
     fit(
       template.footerText ||
@@ -835,8 +820,15 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     color: accent,
   });
 
-  const top = y + height;
-  const bottom = y;
+  const bottom = Math.max(y + u(5), footerY - u(8));
+  page.drawRectangle({
+    x,
+    y: bottom,
+    width,
+    height: top - bottom,
+    borderWidth: 0.75,
+    borderColor: accent,
+  });
   if (logo && template.showInstitutionLogo) {
     const watermarkEdge = Math.min(u(150), width * 0.35, (top - bottom) * 0.42);
     const watermarkScale = Math.min(watermarkEdge / logo.width, watermarkEdge / logo.height);
