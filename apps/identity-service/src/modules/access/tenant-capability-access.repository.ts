@@ -1,9 +1,5 @@
-import {
-  createPlatformMongoCollectionAdapter,
-  getCollection,
-  type MongoEnvLike,
-  type PlatformCollectionAdapter,
-} from "@school-erp/mongodb";
+import { internalServiceInvoker, type InternalServiceInvoker } from "@school-erp/service-client";
+import type { MongoEnvLike } from "@school-erp/mongodb";
 import type { TenantCapabilityCode } from "@school-erp/types";
 
 export const TENANT_CAPABILITY_CODES: readonly TenantCapabilityCode[] = [
@@ -20,13 +16,6 @@ export const TENANT_CAPABILITY_CODES: readonly TenantCapabilityCode[] = [
   "REPORTING",
   "PARENT_STUDENT_PORTAL",
 ];
-
-interface TenantEntitlementDocument {
-  _id: string;
-  tenantId: string;
-  featureCode: TenantCapabilityCode;
-  status: "ENABLED" | "DISABLED";
-}
 
 export interface TenantCapabilityAccessRepository {
   listDisabled(tenantId: string): Promise<TenantCapabilityCode[]>;
@@ -45,12 +34,33 @@ export class InMemoryTenantCapabilityAccessRepository implements TenantCapabilit
   }
 }
 
-class MongoTenantCapabilityAccessRepository implements TenantCapabilityAccessRepository {
-  constructor(private readonly collection: PlatformCollectionAdapter<TenantEntitlementDocument>) {}
+export class PlatformServiceTenantCapabilityAccessRepository
+  implements TenantCapabilityAccessRepository
+{
+  private readonly validCodes = new Set<string>(TENANT_CAPABILITY_CODES);
+
+  constructor(
+    private readonly platformFunctionName: string,
+    private readonly invoker: InternalServiceInvoker = internalServiceInvoker(),
+  ) {
+    if (!platformFunctionName.trim()) throw new Error("PLATFORM_FUNCTION_NAME is required");
+  }
 
   async listDisabled(tenantId: string) {
-    const records = await this.collection.findMany({ tenantId, status: "DISABLED" });
-    return records.map((record) => record.featureCode);
+    if (!tenantId.trim()) throw new Error("tenantId is required for entitlement lookup");
+    const codes = await this.invoker.invoke<{ tenantId: string }, unknown>(
+      this.platformFunctionName,
+      {
+        operation: "LIST_DISABLED_TENANT_CAPABILITIES",
+        payload: { tenantId: tenantId.trim() },
+      },
+    );
+    if (!Array.isArray(codes) || codes.some((code) => typeof code !== "string")) {
+      throw new Error("platform service returned an invalid tenant capability response");
+    }
+    return [
+      ...new Set(codes.filter((code): code is TenantCapabilityCode => this.validCodes.has(code))),
+    ];
   }
 }
 
@@ -64,13 +74,11 @@ async function createRepository(
   if (!env.MONGODB_URI && !env.MONGODB_URI_DEV && !env.MONGODB_URI_PROD) {
     return new InMemoryTenantCapabilityAccessRepository();
   }
-  const collection = await getCollection<TenantEntitlementDocument>(
-    "platform_tenant_entitlements",
-    env,
-  );
-  return new MongoTenantCapabilityAccessRepository(
-    createPlatformMongoCollectionAdapter(collection),
-  );
+  const platformFunctionName = env.PLATFORM_FUNCTION_NAME?.trim();
+  if (!platformFunctionName) {
+    throw new Error("PLATFORM_FUNCTION_NAME is required to resolve tenant capabilities");
+  }
+  return new PlatformServiceTenantCapabilityAccessRepository(platformFunctionName);
 }
 
 let singleton: Promise<TenantCapabilityAccessRepository> | undefined;

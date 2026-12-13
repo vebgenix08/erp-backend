@@ -4,13 +4,23 @@ import { platformPermissions } from "../../permissions";
 import type { TenantEntitlementRepository } from "./entitlements.repository";
 import { createTenantEntitlementRepository } from "./entitlements.repository";
 import { validateTenantEntitlementInput } from "./entitlements.validator";
-import { ConflictError } from "@school-erp/errors";
+import { ConflictError, ValidationError } from "@school-erp/errors";
 import {
   getTenantCapabilityDefinition,
   isTenantCapabilityCode,
 } from "../capability-catalog/capability-catalog.service";
 export interface EntitlementDeps {
   repository?: TenantEntitlementRepository | Promise<TenantEntitlementRepository>;
+}
+export async function listDisabledTenantCapabilities(tenantId: string, deps: EntitlementDeps = {}) {
+  if (!tenantId.trim()) {
+    throw new ValidationError([{ field: "tenantId", message: "tenantId is required" }]);
+  }
+  const repository = await (deps.repository ?? createTenantEntitlementRepository());
+  return (await repository.list(tenantId.trim()))
+    .filter((record) => record.status === "DISABLED" && isTenantCapabilityCode(record.featureCode))
+    .map((record) => record.featureCode)
+    .sort();
 }
 const view = (record: Awaited<ReturnType<TenantEntitlementRepository["upsert"]>>) => ({
   ...record,

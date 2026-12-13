@@ -1221,6 +1221,11 @@ export class LambdaServicesStack extends Stack {
     );
     addInternalTarget(
       this.identityGraphqlFunction,
+      "PLATFORM_FUNCTION_NAME",
+      functionName("platform-service-graphql"),
+    );
+    addInternalTarget(
+      this.identityGraphqlFunction,
       "ACADEMICS_FUNCTION_NAME",
       functionName("academics-service-graphql"),
     );

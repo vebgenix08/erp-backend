@@ -42,6 +42,7 @@ import {
 } from "../modules/provisioning/provisioning.service";
 import {
   listTenantEntitlements,
+  listDisabledTenantCapabilities,
   setTenantEntitlement,
   type EntitlementDeps,
 } from "../modules/entitlements/entitlements.service";
@@ -58,6 +59,19 @@ export interface PlatformGraphqlEvent {
   identity?: AppSyncIdentity | null;
   request?: { headers?: Record<string, string> };
   stash?: Record<string, unknown>;
+}
+
+export interface PlatformInternalEvent {
+  source: "erp.internal";
+  operation: string;
+  payload?: Record<string, unknown>;
+  request?: { headers?: Record<string, string> };
+}
+
+function isPlatformInternalEvent(
+  event: PlatformGraphqlEvent | PlatformInternalEvent,
+): event is PlatformInternalEvent {
+  return "source" in event && event.source === "erp.internal";
 }
 
 function stringClaim(claims: Record<string, unknown>, ...names: string[]): string | undefined {
@@ -404,9 +418,33 @@ export async function handlePlatformGraphql(
   return result;
 }
 
-export async function handler(event: PlatformGraphqlEvent): Promise<unknown> {
+export async function handlePlatformInternalRequest(
+  event: PlatformInternalEvent,
+  deps: Pick<PlatformGraphqlDeps, "entitlements"> = {},
+): Promise<unknown> {
+  if (event.source !== "erp.internal") {
+    throw new ForbiddenError("trusted internal service request is required");
+  }
+  if (event.operation !== "LIST_DISABLED_TENANT_CAPABILITIES") {
+    throw new NotFoundError(`unsupported internal platform operation: ${event.operation}`);
+  }
+  const tenantId = event.payload?.tenantId;
+  if (typeof tenantId !== "string" || !tenantId.trim()) {
+    throw new ValidationError([{ field: "tenantId", message: "tenantId is required" }]);
+  }
+  return {
+    result: await listDisabledTenantCapabilities(tenantId.trim(), deps.entitlements),
+  };
+}
+
+export async function handler(
+  event: PlatformGraphqlEvent | PlatformInternalEvent,
+): Promise<unknown> {
   try {
     await hydratePlatformRuntimeConfig();
+    if (isPlatformInternalEvent(event)) {
+      return await handlePlatformInternalRequest(event);
+    }
     return await handlePlatformGraphql(event);
   } catch (error) {
     throw toGraphqlError(error, event.request?.headers?.["x-amzn-trace-id"]);

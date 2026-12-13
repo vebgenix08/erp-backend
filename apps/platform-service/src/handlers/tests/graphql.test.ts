@@ -4,8 +4,10 @@ import { InMemoryTenantRepository } from "../../modules/tenants/tenants.reposito
 import {
   firstAdminInviteAuditAction,
   handlePlatformGraphql,
+  handlePlatformInternalRequest,
   type PlatformGraphqlEvent,
 } from "../graphql";
+import { InMemoryTenantEntitlementRepository } from "../../modules/entitlements/entitlements.repository";
 
 function event(
   fieldName: string,
@@ -128,4 +130,50 @@ test("platform GraphQL exposes real dashboard and feature module services", asyn
 test("invite audit action distinguishes failed delivery from resend success", () => {
   assert.equal(firstAdminInviteAuditAction("FAILED"), "TENANT_ADMIN_INVITE_FAILED");
   assert.equal(firstAdminInviteAuditAction("INVITED"), "TENANT_ADMIN_INVITE_RESENT");
+});
+
+test("internal capability lookup returns only disabled capabilities for its tenant", async () => {
+  const repository = new InMemoryTenantEntitlementRepository();
+  await repository.upsert({
+    tenantId: "tenant-a",
+    featureCode: "COMMUNICATIONS",
+    status: "DISABLED",
+  });
+  await repository.upsert({
+    tenantId: "tenant-b",
+    featureCode: "FINANCE",
+    status: "DISABLED",
+  });
+
+  const response = await handlePlatformInternalRequest(
+    {
+      source: "erp.internal",
+      operation: "LIST_DISABLED_TENANT_CAPABILITIES",
+      payload: { tenantId: " tenant-a " },
+    },
+    { entitlements: { repository } },
+  );
+
+  assert.equal(JSON.stringify(response), JSON.stringify({ result: ["COMMUNICATIONS"] }));
+});
+
+test("internal capability lookup rejects missing tenant and unsupported operations", async () => {
+  await assert.rejects(
+    () =>
+      handlePlatformInternalRequest({
+        source: "erp.internal",
+        operation: "LIST_DISABLED_TENANT_CAPABILITIES",
+        payload: {},
+      }),
+    /Validation failed/,
+  );
+  await assert.rejects(
+    () =>
+      handlePlatformInternalRequest({
+        source: "erp.internal",
+        operation: "LIST_ALL_TENANTS",
+        payload: { tenantId: "tenant-a" },
+      }),
+    /unsupported internal platform operation/,
+  );
 });
