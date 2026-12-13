@@ -38,6 +38,12 @@ interface StudentFinanceContext {
   sectionName?: string;
 }
 
+export function receiptAcademicYearLabel(academicYear: { name: string; code: string }) {
+  const code = academicYear.code.trim();
+  if (code) return code;
+  return academicYear.name.trim().replace(/^academic\s+year\b\s*:?\s*/i, "");
+}
+
 interface FileMetadata {
   id: string;
   bucket: string;
@@ -113,7 +119,7 @@ export async function getReceiptBranding(
   const branding: ReceiptBranding = {
     institutionName: profile?.name ?? "Institution",
     campusName: institution.campus.name,
-    academicYearName: institution.academicYear.name || institution.academicYear.code,
+    academicYearName: receiptAcademicYearLabel(institution.academicYear),
     ...(profile?.shortName ? { shortName: profile.shortName } : {}),
     ...(profile?.address ? { address: profile.address } : {}),
     ...(profile?.contactEmail ? { contactEmail: profile.contactEmail } : {}),

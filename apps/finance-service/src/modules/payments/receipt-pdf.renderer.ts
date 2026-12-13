@@ -42,6 +42,18 @@ function fitTextToWidth(value: unknown, font: PDFFont, size: number, maxWidth: n
   return `${text.slice(0, end)}...`;
 }
 
+export function fitReceiptInstitutionName(
+  value: unknown,
+  font: PDFFont,
+  maxSize: number,
+  maxWidth: number,
+) {
+  const text = ascii(value);
+  const measuredWidth = font.widthOfTextAtSize(text, maxSize);
+  const size = measuredWidth > maxWidth ? (maxSize * maxWidth * 0.98) / measuredWidth : maxSize;
+  return { text, size };
+}
+
 function centeredTextX(text: string, font: PDFFont, size: number, x: number, width: number) {
   return x + Math.max(0, (width - font.widthOfTextAtSize(text, size)) / 2);
 }
@@ -279,11 +291,10 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   // against the receipt border instead of centering it in the space after the logo.
   const headerX = innerX + logoReservedWidth;
   const headerWidth = innerWidth - logoReservedWidth * 2;
-  const institutionSize = u(15);
-  const institutionName = fitTextToWidth(
+  const { text: institutionName, size: institutionSize } = fitReceiptInstitutionName(
     branding.institutionName,
     bold,
-    institutionSize,
+    u(15),
     headerWidth,
   );
   page.drawText(institutionName, {
@@ -377,7 +388,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     [
       "Class / Section",
       [branding.className, branding.sectionName].filter(Boolean).join(" - ") || "-",
-      "Year",
+      "Academic Year",
       branding.academicYearName,
     ],
   ];

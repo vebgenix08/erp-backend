@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { PNG } from "pngjs";
 import type { RequestContext } from "@school-erp/api";
 import type { AuthAccessScope, Permission } from "@school-erp/auth";
@@ -17,7 +17,8 @@ import {
   listPaymentPage,
 } from "../payments.service";
 import { InMemoryReceiptTemplateRepository } from "../../receipt-template/receipt-template.repository";
-import { downsamplePngLogo } from "../receipt-pdf.renderer";
+import { downsamplePngLogo, fitReceiptInstitutionName } from "../receipt-pdf.renderer";
+import { receiptAcademicYearLabel } from "../receipt-branding.repository";
 
 test("receipt allocator retries only the receipt number unique-index collision", () => {
   assert.equal(
@@ -42,6 +43,29 @@ test("receipt collision retries use a fresh numbering idempotency key", () => {
   const second = createReceiptCollisionKey("payment-request-1", 1);
   assert.notEqual(first, second);
   assert.match(first, /^payment-request-1:receipt-collision:1:/);
+});
+
+test("receipt academic year uses the code without repeating the Academic Year label", () => {
+  assert.equal(
+    receiptAcademicYearLabel({ name: "Academic Year 2026-2027", code: "2026-27" }),
+    "2026-27",
+  );
+  assert.equal(
+    receiptAcademicYearLabel({ name: "Academic Year 2026-2027", code: "" }),
+    "2026-2027",
+  );
+});
+
+test("receipt institution name shrinks to fit without truncating the text", async () => {
+  const document = await PDFDocument.create();
+  const bold = await document.embedFont(StandardFonts.HelveticaBold);
+  const name = "Taata Education Trust (R). Bannigola";
+  const availableWidth = 150;
+  const fitted = fitReceiptInstitutionName(name, bold, 15, availableWidth);
+
+  assert.equal(fitted.text, name);
+  assert.ok(fitted.size < 15);
+  assert.ok(bold.widthOfTextAtSize(fitted.text, fitted.size) <= availableWidth);
 });
 
 test("receipt logo PNGs are downsampled to a print-suitable size", () => {
