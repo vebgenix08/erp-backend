@@ -364,15 +364,8 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   const studentRows = [
     ["Student Name", payment.studentName, "Receipt No.", payment.receiptNumber],
     [
-      "Date of Birth",
-      branding.dateOfBirth
-        ? new Date(branding.dateOfBirth).toLocaleDateString("en-IN", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-            timeZone: "Asia/Kolkata",
-          })
-        : "-",
+      "Admission No.",
+      branding.admissionNumber ?? "-",
       "Payment Date",
       payment.paidAt.toLocaleDateString("en-IN", {
         day: "2-digit",
@@ -381,11 +374,10 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
         timeZone: "Asia/Kolkata",
       }),
     ],
-    ["Collected By", branding.collectedByName ?? "User unavailable", "", ""],
     [
       "Class / Section",
       [branding.className, branding.sectionName].filter(Boolean).join(" - ") || "-",
-      "Academic Year",
+      "Year",
       branding.academicYearName,
     ],
   ];
@@ -631,7 +623,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       payment.paidAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }),
     ],
     ["Paid Amount", money(payment.amountMinor)],
-    ["Received By", branding.collectedByName ?? "User unavailable"],
+    ["Received By", branding.collectedByName ?? "Institution payment desk"],
     ["Reference / UTR", template.showPaymentReference ? (payment.reference ?? "-") : "Hidden"],
   ];
   detailValues.forEach(([label, value], index) => {

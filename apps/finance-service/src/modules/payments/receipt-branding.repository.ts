@@ -11,6 +11,7 @@ export interface ReceiptBranding {
   academicYearName: string;
   className?: string;
   sectionName?: string;
+  admissionNumber?: string;
   dateOfBirth?: string;
   collectedByName?: string;
   logoBytes?: Uint8Array;
@@ -31,6 +32,7 @@ interface InstitutionContext {
 }
 
 interface StudentFinanceContext {
+  admissionNumber?: string;
   dateOfBirth?: string;
   className?: string;
   sectionName?: string;
@@ -118,6 +120,7 @@ export async function getReceiptBranding(
     ...(profile?.contactPhone ? { contactPhone: profile.contactPhone } : {}),
     ...(student?.className ? { className: student.className } : {}),
     ...(student?.sectionName ? { sectionName: student.sectionName } : {}),
+    ...(student?.admissionNumber ? { admissionNumber: student.admissionNumber } : {}),
     ...(student?.dateOfBirth ? { dateOfBirth: student.dateOfBirth } : {}),
     ...(collector?.trim() ? { collectedByName: collector.trim() } : {}),
   };

@@ -79,7 +79,19 @@ async function loadReceipt(paymentId: string, context: RequestContext, deps?: Pa
       payment.studentId,
       payment.collectedBy,
     ));
-  return { payment, template: template ?? defaultReceiptTemplate(tenant), receiptOrders, branding };
+  const receiptBranding = branding.collectedByName?.trim()
+    ? branding
+    : {
+        ...branding,
+        collectedByName:
+          payment.method === "ONLINE" ? "Online payment" : "Institution payment desk",
+      };
+  return {
+    payment,
+    template: template ?? defaultReceiptTemplate(tenant),
+    receiptOrders,
+    branding: receiptBranding,
+  };
 }
 
 export async function collectPayment(

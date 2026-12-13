@@ -123,6 +123,7 @@ const receiptBranding = {
   institutionName: "Vebgenix Academy",
   campusName: "Central Campus",
   academicYearName: "2026 - 2027",
+  admissionNumber: "ADM/2026-27/000101",
   className: "Class 10",
   collectedByName: "Finance Officer",
 };
@@ -652,6 +653,7 @@ test("finance receipt exposes authoritative data for the shared HTML print templ
     institution: { name: string };
     receipt: { number: string; titleBanner: string; date: string; collectedBy: string };
     student: Record<string, unknown>;
+    payment: { receivedBy: string };
     feeItems: Array<{ feeHead: string; paidNow: number }>;
     summary: { paidNow: number };
   };
@@ -659,14 +661,39 @@ test("finance receipt exposes authoritative data for the shared HTML print templ
   assert.equal(data.receipt.number, payment.receiptNumber);
   assert.equal(data.receipt.titleBanner, "Fee payment receipt");
   assert.equal(data.receipt.collectedBy, receiptBranding.collectedByName);
-  assert.equal("admissionNumber" in data.student, false);
-  assert.equal(receipt.documentHtml.includes("Admission No."), false);
+  assert.equal(data.student.admissionNumber, receiptBranding.admissionNumber);
+  assert.equal(receipt.student.admissionNumber, receiptBranding.admissionNumber);
+  assert.equal(receipt.documentHtml.includes("Admission No."), true);
+  assert.equal(receipt.documentHtml.includes(receiptBranding.admissionNumber), true);
+  assert.equal(data.payment.receivedBy, receiptBranding.collectedByName);
+  assert.equal(receipt.documentHtml.includes("Academic Year"), false);
   assert.equal(/\b\d{1,2}:\d{2}\b/.test(data.receipt.date), false);
   assert.equal(/Date: [^<]*\b\d{1,2}:\d{2}\b/.test(receipt.documentHtml), false);
   assert.ok(receipt.documentHtml.includes(receiptBranding.collectedByName));
   assert.equal(receipt.documentHtml.includes("cashier_1"), false);
   assert.ok(data.feeItems.some((item) => item.feeHead.includes("Tuition") && item.paidNow > 0));
   assert.equal(data.summary.paidNow, payment.amountMinor / 100);
+});
+
+test("online self-service receipts show an online payment receiver label", async () => {
+  const { orders, order, payments } = await repositories();
+  const payment = await payments.collect("tenant_one", "parent_actor_1", {
+    studentId: order.studentId,
+    method: "ONLINE",
+    allocations: [{ feeOrderId: order.id, amountMinor: 100_000 }],
+    idempotencyKey: "parent-online-payment-1",
+  });
+  const { collectedByName: _collectedByName, ...brandingWithoutCollector } = receiptBranding;
+  const receipt = await getReceipt(payment.id, context(), {
+    repository: payments,
+    feeOrderRepository: orders,
+    receiptTemplateRepository: new InMemoryReceiptTemplateRepository(),
+    receiptBranding: brandingWithoutCollector,
+  });
+  const templateData = receipt.templateData as { payment: { receivedBy: string } };
+
+  assert.equal(templateData.payment.receivedBy, "Online payment");
+  assert.equal(receipt.documentHtml.includes("Online payment"), true);
 });
 
 test("full-only collection policy rejects a partial payment", async () => {

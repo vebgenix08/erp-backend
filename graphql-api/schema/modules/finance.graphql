@@ -343,6 +343,7 @@ type FinancePaymentPage {
 type ReceiptStudent {
   id: ID!
   name: String!
+  admissionNumber: String
 }
 type FinanceReceipt {
   receiptNumber: String!

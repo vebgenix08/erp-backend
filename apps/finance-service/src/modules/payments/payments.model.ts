@@ -93,7 +93,7 @@ export interface ReceiptView {
   receiptNumber: string;
   paymentId: string;
   status: PaymentStatus;
-  student: { id: string; name: string };
+  student: { id: string; name: string; admissionNumber?: string };
   campusId: string;
   academicYearId: string;
   currency: "INR";
