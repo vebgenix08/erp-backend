@@ -12,11 +12,17 @@ import {
 export interface EntitlementDeps {
   repository?: TenantEntitlementRepository | Promise<TenantEntitlementRepository>;
 }
+let tenantEntitlementRepository: Promise<TenantEntitlementRepository> | undefined;
+
+function repositoryFor(deps: EntitlementDeps) {
+  return deps.repository ?? (tenantEntitlementRepository ??= createTenantEntitlementRepository());
+}
+
 export async function listDisabledTenantCapabilities(tenantId: string, deps: EntitlementDeps = {}) {
   if (!tenantId.trim()) {
     throw new ValidationError([{ field: "tenantId", message: "tenantId is required" }]);
   }
-  const repository = await (deps.repository ?? createTenantEntitlementRepository());
+  const repository = await repositoryFor(deps);
   return (await repository.list(tenantId.trim()))
     .filter((record) => record.status === "DISABLED" && isTenantCapabilityCode(record.featureCode))
     .map((record) => record.featureCode)
@@ -33,7 +39,7 @@ export async function listTenantEntitlements(
   deps: EntitlementDeps = {},
 ) {
   requirePlatformPermission(context, platformPermissions.entitlements.read);
-  const repository = await (deps.repository ?? createTenantEntitlementRepository());
+  const repository = await repositoryFor(deps);
   return (await repository.list(tenantId))
     .filter((record) => isTenantCapabilityCode(record.featureCode))
     .map(view);
@@ -44,7 +50,7 @@ export async function setTenantEntitlement(
   deps: EntitlementDeps = {},
 ) {
   requirePlatformPermission(context, platformPermissions.entitlements.manage);
-  const repository = await (deps.repository ?? createTenantEntitlementRepository());
+  const repository = await repositoryFor(deps);
   const payload = validateTenantEntitlementInput(input);
   const current = await repository.list(payload.tenantId);
   const enabled = new Set(
