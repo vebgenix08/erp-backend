@@ -86,7 +86,7 @@ export function formatNumber(
 }
 
 function shortAcademicYear(value: string) {
-  const match = /^(\d{4})\D+(\d{4})$/.exec(value);
+  const match = /^(\d{4})\D+(\d{2}|\d{4})$/.exec(value);
   const startYear = match?.[1];
   const endYear = match?.[2];
   return startYear && endYear ? `${startYear.slice(-2)}-${endYear.slice(-2)}` : value;

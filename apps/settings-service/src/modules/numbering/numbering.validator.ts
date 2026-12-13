@@ -63,9 +63,15 @@ export function validateNumberingPolicy(input: unknown): NumberingPolicyInput {
     .map((m) => m[1])
     .filter(
       (token) =>
-        !["SEQUENCE", "YEAR", "MONTH", "ACADEMIC_YEAR", "CAMPUS_CODE", "CLASS_CODE"].includes(
-          token ?? "",
-        ),
+        ![
+          "SEQUENCE",
+          "YEAR",
+          "MONTH",
+          "ACADEMIC_YEAR",
+          "ACADEMIC_YEAR_SHORT",
+          "CAMPUS_CODE",
+          "CLASS_CODE",
+        ].includes(token ?? ""),
     );
   if (unknown.length) throw new BadRequestError(`unsupported numbering token: ${unknown[0]}`);
   if (stream === "STUDENT_REGISTRATION" && scope === "CLASS" && !format.includes("{CLASS_CODE}"))

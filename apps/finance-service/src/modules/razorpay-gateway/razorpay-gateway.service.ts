@@ -569,7 +569,6 @@ export async function createRazorpayOrder(
 async function settleOrder(
   order: RazorpayGatewayOrderRecord,
   gatewayPaymentId: string,
-  actor: string,
   repo: RazorpayGatewayRepository,
   paymentRepo: PaymentRepository,
   paidAt?: Date,
@@ -578,7 +577,9 @@ async function settleOrder(
     const current = await paymentRepo.getById(order.tenantId, order.financePaymentId);
     if (current) return current;
   }
-  const payment = await paymentRepo.collect(order.tenantId, actor, {
+  // Keep the human account that initiated the checkout as the receipt collector.
+  // The webhook/reconciliation actor is recorded separately in gateway audit history.
+  const payment = await paymentRepo.collect(order.tenantId, order.createdBy, {
     studentId: order.studentId,
     method: "ONLINE",
     reference: gatewayPaymentId,
@@ -649,7 +650,6 @@ export async function reconcileRazorpayOrders(
             await settleOrder(
               order,
               captured.id,
-              "razorpay-reconciliation",
               repo,
               await payments(deps),
               new Date(captured.created_at * 1000),
@@ -780,7 +780,6 @@ export async function verifyRazorpayPayment(
     payment = await settleOrder(
       order,
       validated.gatewayPaymentId,
-      actor,
       repo,
       await payments(deps),
       new Date(gatewayPayment.created_at * 1000),
@@ -930,7 +929,6 @@ export async function processRazorpayWebhook(
         await settleOrder(
           order,
           entity.id,
-          "razorpay-webhook",
           repo,
           await payments(deps),
           typeof entity.created_at === "number" ? new Date(entity.created_at * 1000) : undefined,

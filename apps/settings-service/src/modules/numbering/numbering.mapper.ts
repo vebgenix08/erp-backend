@@ -8,7 +8,8 @@ export function numberingSample(
     .replaceAll("{SEQUENCE}", String(record.nextNumber).padStart(record.padding, "0"))
     .replaceAll("{YEAR}", "2026")
     .replaceAll("{MONTH}", "07")
-    .replaceAll("{ACADEMIC_YEAR}", "26-27")
+    .replaceAll("{ACADEMIC_YEAR}", "2026-27")
+    .replaceAll("{ACADEMIC_YEAR_SHORT}", "26-27")
     .replaceAll("{CAMPUS_CODE}", "MAIN")
     .replaceAll("{CLASS_CODE}", "C10");
 }

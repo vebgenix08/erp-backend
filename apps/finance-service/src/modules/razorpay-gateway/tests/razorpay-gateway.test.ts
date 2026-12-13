@@ -517,6 +517,7 @@ test("deduplicates a valid payment.captured webhook", async () => {
   assert.deepEqual(first, { accepted: true, duplicate: false });
   assert.deepEqual(second, { accepted: true, duplicate: true });
   assert.equal((await state.payments.list("tenant_one")).length, 1);
+  assert.equal((await state.payments.list("tenant_one"))[0]?.collectedBy, "admin_1");
   assert.equal(
     (await state.payments.list("tenant_one"))[0]?.paidAt.toISOString(),
     new Date(1_800_000_000_000).toISOString(),

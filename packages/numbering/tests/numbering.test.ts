@@ -28,4 +28,10 @@ test("formats short academic year receipt numbers in the established format", ()
     }),
     "RCP/26-27/000004",
   );
+  assert.equal(
+    formatNumber({ format: "RCP/{ACADEMIC_YEAR_SHORT}/{SEQUENCE}", padding: 6 }, 5, {
+      academicYearCode: "2026-27",
+    }),
+    "RCP/26-27/000005",
+  );
 });
