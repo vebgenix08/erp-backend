@@ -426,35 +426,41 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       rgb(0.39, 0.45, 0.55),
     );
   }
-  // Keep the branded header compact so long, wrapped addresses do not force
-  // the payment note and footer into the same vertical space.
-  let cursor = headerEndY - 14;
+  // Reserve space below the last wrapped header line before the title banner.
+  // The title previously crossed the header baseline whenever the address
+  // wrapped, making the campus email look clipped by the banner.
+  const receiptTitle = ascii(template.title.toUpperCase());
+  const receiptTitleSize = Math.min(
+    12,
+    (innerWidth - u(22)) / bold.widthOfTextAtSize(receiptTitle, 1),
+  );
+  const receiptTitleWidth = bold.widthOfTextAtSize(receiptTitle, receiptTitleSize);
+  const receiptTitleHeight = u(21);
+  const receiptTitleBottom = headerEndY - u(9) - receiptTitleHeight;
+  const titleLineY = receiptTitleBottom + receiptTitleHeight / 2;
   page.drawLine({
-    start: { x: innerX, y: cursor },
-    end: { x: innerX + innerWidth, y: cursor },
+    start: { x: innerX, y: titleLineY },
+    end: { x: innerX + innerWidth, y: titleLineY },
     thickness: 0.8,
     color: accent,
   });
-  const receiptTitle = fit(template.title.toUpperCase(), 28);
-  const receiptTitleSize = receiptTitle.length > 18 ? 9 : 12;
-  const receiptTitleWidth = bold.widthOfTextAtSize(receiptTitle, receiptTitleSize);
   const receiptTitleBoxWidth = Math.min(innerWidth, receiptTitleWidth + u(22));
   page.drawRectangle({
     x: x + (width - receiptTitleBoxWidth) / 2,
-    y: cursor - u(11),
+    y: receiptTitleBottom,
     width: receiptTitleBoxWidth,
-    height: u(21),
+    height: receiptTitleHeight,
     color: accent,
   });
   page.drawText(receiptTitle, {
     x: x + (width - receiptTitleWidth) / 2,
-    y: cursor - u(4),
+    y: receiptTitleBottom + u(7),
     size: receiptTitleSize,
     font: bold,
     color: rgb(1, 1, 1),
   });
 
-  cursor -= u(27);
+  let cursor = receiptTitleBottom - u(8);
   const studentRows = [
     ["Student Name", payment.studentName, "Receipt No.", payment.receiptNumber],
     [
@@ -794,7 +800,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     font: regular,
   });
 
-  const footerY = Math.max(y + u(8), noteRowY - u(28));
+  const footerY = Math.max(y + u(8), noteRowY - u(32));
   page.drawText(
     fit(
       template.footerText ||
