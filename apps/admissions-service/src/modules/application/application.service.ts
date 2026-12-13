@@ -456,6 +456,8 @@ export async function confirmApplication(
   }
   if (!existing.academicTargetId.trim())
     throw new ConflictError("assign a class before confirming admission");
+  if (!existing.sectionId?.trim())
+    throw new ConflictError("assign an active section before confirming admission");
 
   const confirmation = validateAdmissionConfirmationInput(input);
   if (existing.status === "APPROVED") {

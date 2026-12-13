@@ -7,7 +7,7 @@ import { InMemorySectionRepository } from "../../sections/sections.repository";
 import { InMemoryStudentRepository } from "../students.repository";
 import {
   changeStudentEnrollment,
-  createStudentFromAdmission,
+  createStudentFromAdmission as createStudentFromAdmissionUseCase,
   generateClassRegistrationNumbers,
   generateSectionRollNumbers,
   getStudent,
@@ -18,6 +18,7 @@ import {
   setClassRepresentative,
   updateStudent,
 } from "../students.service";
+import type { StudentServiceDependencies } from "../students.service";
 const input = {
   admissionApplicationId: "application_1",
   admissionNumber: "ADM/26-27/0001",
@@ -55,6 +56,14 @@ async function dependencies() {
     code: "SEC-001",
   });
   const section = await sections.getByCode("tenant_one", "campus_1", "SEC-001");
+  await sections.create("tenant_one", {
+    campusId: "campus_1",
+    programId: "program_1",
+    classId: academicClass!.id,
+    name: "Section A",
+    code: "SEC-002",
+  });
+  const primarySection = await sections.getByCode("tenant_one", "campus_1", "SEC-002");
   return {
     repository: new InMemoryStudentRepository(),
     classes,
@@ -62,7 +71,27 @@ async function dependencies() {
     academicClass,
     nextClass,
     section,
+    primarySection,
   };
+}
+async function createStudentFromAdmission(
+  command: unknown,
+  tenantId: string,
+  deps: StudentServiceDependencies,
+) {
+  const value = command as Record<string, unknown>;
+  if (!value.sectionId && typeof value.campusId === "string" && typeof value.classId === "string") {
+    const sectionRepository = await deps.sections;
+    const matchingSections = await sectionRepository?.list(tenantId, {
+      campusId: value.campusId as string,
+      classId: value.classId as string,
+      status: "ACTIVE",
+    });
+    const sectionId = matchingSections?.[0]?.id;
+    if (sectionId)
+      return createStudentFromAdmissionUseCase({ ...value, sectionId }, tenantId, deps);
+  }
+  return createStudentFromAdmissionUseCase(value, tenantId, deps);
 }
 const context = (tenantId = "tenant_one"): RequestContext => ({
   requestId: "request_1",
@@ -110,6 +139,21 @@ test("creates one authoritative student and enrollment from admission", async ()
   assert.equal(result.name, "Aarav Sharma");
   assert.equal(result.enrollment.programId, "program_1");
   assert.equal(result.enrollment.classId, deps.academicClass!.id);
+  assert.equal(result.enrollment.sectionId, deps.primarySection!.id);
+});
+
+test("does not create an admitted student without a confirmed section", async () => {
+  const deps = await dependencies();
+  await assert.rejects(
+    () =>
+      createStudentFromAdmissionUseCase(
+        { ...input, classId: deps.academicClass!.id },
+        "tenant_one",
+        deps,
+      ),
+    /an active section is required before creating an admitted student/,
+  );
+  assert.equal((await deps.repository.list("tenant_one", { campusId: "campus_1" })).length, 0);
 });
 
 test("student list and detail reads honor the campus scope attached to the read permission", async () => {
@@ -206,9 +250,16 @@ test("service student lookup requires its dedicated permission and returns limit
     id: student.id,
     name: "Aarav Sharma",
     className: "Class 10",
+    sectionName: "Section A",
     status: "ACTIVE",
   });
-  assert.deepEqual(Object.keys(page.items[0] ?? {}).sort(), ["className", "id", "name", "status"]);
+  assert.deepEqual(Object.keys(page.items[0] ?? {}).sort(), [
+    "className",
+    "id",
+    "name",
+    "sectionName",
+    "status",
+  ]);
 
   const privateContactSearch = await listStudentLookupPage(
     scopedContext,
@@ -277,7 +328,8 @@ test("reissues a collided registration number before creating an admitted studen
     "tenant_one",
     {
       ...deps,
-      numberIssuer: async () => issued.shift()!,
+      numberIssuer: async (numberingContext) =>
+        numberingContext.stream === "ROLL_NUMBER" ? "ROLL/001" : issued.shift()!,
       numberCanceller: async ({ idempotencyKey }) => {
         cancelled.push(idempotencyKey);
         return existing.registrationNumber!;
@@ -301,7 +353,12 @@ test("class confirmation enrolls the already-migrated student instead of creatin
   storedEnrollments.get(original.enrollment.id)!.status = "COMPLETED";
 
   const placed = await createStudentFromAdmission(
-    { ...command, classId: deps.nextClass!.id, confirmedAt: "2026-10-13T10:00:00.000Z" },
+    {
+      ...command,
+      classId: deps.nextClass!.id,
+      sectionId: deps.section!.id,
+      confirmedAt: "2026-10-13T10:00:00.000Z",
+    },
     "tenant_one",
     deps,
   );
@@ -516,7 +573,7 @@ test("student page returns server metadata and deterministic sorting", async () 
     total: 4,
     active: 4,
     inactive: 0,
-    missingSection: 4,
+    missingSection: 0,
   });
   const inactivePage = await deps.repository.listPage("tenant_one", {
     campusId: "campus_1",

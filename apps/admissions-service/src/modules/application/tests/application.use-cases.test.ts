@@ -71,6 +71,7 @@ function input(overrides: Record<string, unknown> = {}) {
     campusId: "campus_main",
     academicYearId: "2026-2027",
     academicTargetId: "class_10",
+    sectionId: "section_a",
     studentName: "Aarav Sharma",
     phone: "+919876543210",
     parentName: "Meera Sharma",
@@ -385,6 +386,27 @@ test("pending applications can receive a class before confirmation, but confirme
       updateApplication(created.id, { academicTargetId: "class_12" }, context(), { repository }),
     ConflictError,
   );
+});
+
+test("admission cannot be confirmed until both a class and section are assigned", async () => {
+  const repository = new InMemoryApplicationRepository();
+  const created = await createApplication(input({ sectionId: "" }), context(), { repository });
+  await submitApplication(created.id, context(), { repository });
+  await approveApplication(created.id, {}, context(), { repository });
+  const publisher = new InMemoryEventPublisher();
+
+  await assert.rejects(
+    () =>
+      confirmApplication(created.id, {}, context(), {
+        repository,
+        eventPublisher: publisher,
+      }),
+    /assign an active section before confirming admission/,
+  );
+
+  const stored = await repository.getById("tenant_alpha", created.id);
+  assert.equal(stored?.status, "APPROVED");
+  assert.equal(publisher.events.length, 0);
 });
 
 test("rejection requires a reason and records immutable review history", async () => {
