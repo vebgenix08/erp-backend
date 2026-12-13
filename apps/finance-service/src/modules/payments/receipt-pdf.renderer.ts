@@ -426,7 +426,9 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       rgb(0.39, 0.45, 0.55),
     );
   }
-  let cursor = headerEndY - 22;
+  // Keep the branded header compact so long, wrapped addresses do not force
+  // the payment note and footer into the same vertical space.
+  let cursor = headerEndY - 14;
   page.drawLine({
     start: { x: innerX, y: cursor },
     end: { x: innerX + innerWidth, y: cursor },
@@ -452,7 +454,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     color: rgb(1, 1, 1),
   });
 
-  cursor -= u(31);
+  cursor -= u(27);
   const studentRows = [
     ["Student Name", payment.studentName, "Receipt No.", payment.receiptNumber],
     [
@@ -484,7 +486,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     pale,
     scale,
   );
-  cursor -= u(55);
+  cursor -= u(47);
 
   cursor = drawSectionTitle(
     page,
