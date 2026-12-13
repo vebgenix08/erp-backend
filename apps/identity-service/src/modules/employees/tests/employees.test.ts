@@ -65,6 +65,43 @@ function context(): RequestContext {
     },
   } as RequestContext;
 }
+function contextWithDisableLogin(): RequestContext {
+  const value = context();
+  const user = value.authContext!.user!;
+  const permission = "identity.employee.disablelogin" as const;
+  const scopedPermission = "identity.employee.disableLogin" as const;
+  user.permissions = [...(user.permissions ?? []), permission];
+  user.scopes = (user.scopes ?? []).map((scope) => ({
+    ...scope,
+    permissions: [...(scope.permissions ?? []), scopedPermission],
+  }));
+  return value;
+}
+function contextWithDisableLoginForAnotherCampus(): RequestContext {
+  const value = context();
+  const user = value.authContext!.user!;
+  const updatePermission = "identity.employee.update" as const;
+  const disableLoginPermission = "identity.employee.disablelogin" as const;
+  const scopedDisableLoginPermission = "identity.employee.disableLogin" as const;
+  user.permissions = [...(user.permissions ?? []), disableLoginPermission];
+  user.scopes = [
+    {
+      assignmentId: "tenant-update-assignment",
+      roleId: "tenant-admin-role",
+      roleCode: "TENANT_ADMIN",
+      scope: { scopeType: "TENANT" },
+      permissions: [updatePermission],
+    },
+    {
+      assignmentId: "other-campus-disable-login-assignment",
+      roleId: "campus-admin-role",
+      roleCode: "CAMPUS_ADMIN",
+      scope: { scopeType: "CAMPUS", campusIds: ["campus-east"] },
+      permissions: [scopedDisableLoginPermission],
+    },
+  ];
+  return value;
+}
 const base = {
   fullName: "Ananya Rao",
   email: "ananya.rao@example.com",
@@ -408,6 +445,102 @@ test("employee directory applies filters and pagination in the repository", asyn
   assert.equal(page.summary.teaching, 5);
 });
 
+test("employee without a login can be deactivated and reactivated with employee update access", async () => {
+  const repository = new InMemoryEmployeeRepository();
+  const created = await createEmployee(base, context(), { repository });
+  const inactive = await deactivateEmployee(created.id, context(), { repository });
+  assert.equal(inactive.status, "INACTIVE");
+  assert.equal(inactive.loginStatus, "NONE");
+  const active = await reactivateEmployee(created.id, context(), { repository });
+  assert.equal(active.status, "ACTIVE");
+  assert.equal(active.loginStatus, "NONE");
+});
+
+test("employee login cannot be disabled without the dedicated disable-login permission", async () => {
+  const repository = new InMemoryEmployeeRepository();
+  const created = await createEmployee(base, context(), { repository });
+  await repository.update("employee-test-tenant", created.id, {
+    loginStatus: "ACTIVE",
+    email: "ananya.rao@example.com",
+  });
+  let disabled = false;
+  const gateway: StaffIdentityGateway = {
+    invite: async () => ({ username: "staff" }),
+    resend: async () => {},
+    get: async () => ({ username: "staff" }),
+    disable: async () => {
+      disabled = true;
+    },
+    enable: async () => {},
+  };
+  await assert.rejects(
+    deactivateEmployee(created.id, context(), { repository, identityGateway: gateway }),
+    { name: "ForbiddenError" },
+  );
+  const persisted = await repository.get("employee-test-tenant", created.id);
+  assert.equal(persisted?.status, "ACTIVE");
+  assert.equal(persisted?.loginStatus, "ACTIVE");
+  assert.equal(disabled, false);
+});
+
+test("disabled employee login cannot be restored without the dedicated disable-login permission", async () => {
+  const repository = new InMemoryEmployeeRepository();
+  const created = await createEmployee(base, context(), { repository });
+  await repository.update("employee-test-tenant", created.id, {
+    status: "INACTIVE",
+    loginStatus: "DISABLED",
+    email: "ananya.rao@example.com",
+  });
+  let enabled = false;
+  const gateway: StaffIdentityGateway = {
+    invite: async () => ({ username: "staff" }),
+    resend: async () => {},
+    get: async () => ({ username: "staff" }),
+    disable: async () => {},
+    enable: async () => {
+      enabled = true;
+    },
+  };
+  await assert.rejects(
+    reactivateEmployee(created.id, context(), { repository, identityGateway: gateway }),
+    { name: "ForbiddenError" },
+  );
+  const persisted = await repository.get("employee-test-tenant", created.id);
+  assert.equal(persisted?.status, "INACTIVE");
+  assert.equal(persisted?.loginStatus, "DISABLED");
+  assert.equal(enabled, false);
+});
+
+test("employee login cannot be disabled outside the disable-login permission campus scope", async () => {
+  const repository = new InMemoryEmployeeRepository();
+  const created = await createEmployee(base, context(), { repository });
+  await repository.update("employee-test-tenant", created.id, {
+    loginStatus: "ACTIVE",
+    email: "ananya.rao@example.com",
+  });
+  let disabled = false;
+  const gateway: StaffIdentityGateway = {
+    invite: async () => ({ username: "staff" }),
+    resend: async () => {},
+    get: async () => ({ username: "staff" }),
+    disable: async () => {
+      disabled = true;
+    },
+    enable: async () => {},
+  };
+  await assert.rejects(
+    deactivateEmployee(created.id, contextWithDisableLoginForAnotherCampus(), {
+      repository,
+      identityGateway: gateway,
+    }),
+    /outside the user's campus scope/,
+  );
+  const persisted = await repository.get("employee-test-tenant", created.id);
+  assert.equal(persisted?.status, "ACTIVE");
+  assert.equal(persisted?.loginStatus, "ACTIVE");
+  assert.equal(disabled, false);
+});
+
 test("employee can be deactivated and reactivated with Cognito login state", async () => {
   const repository = new InMemoryEmployeeRepository();
   const created = await createEmployee(base, context(), { repository });
@@ -428,14 +561,15 @@ test("employee can be deactivated and reactivated with Cognito login state", asy
       enabled = true;
     },
   };
-  const inactive = await deactivateEmployee(created.id, context(), {
+  const permissionedContext = contextWithDisableLogin();
+  const inactive = await deactivateEmployee(created.id, permissionedContext, {
     repository,
     identityGateway: gateway,
   });
   assert.equal(inactive.status, "INACTIVE");
   assert.equal(inactive.loginStatus, "DISABLED");
   assert.equal(disabled, true);
-  const active = await reactivateEmployee(created.id, context(), {
+  const active = await reactivateEmployee(created.id, permissionedContext, {
     repository,
     identityGateway: gateway,
   });

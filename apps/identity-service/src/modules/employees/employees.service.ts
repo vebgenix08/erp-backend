@@ -639,6 +639,12 @@ export async function deactivateEmployee(
     throw new ConflictError("ended employment cannot be deactivated");
   if (employee.status === "INACTIVE") return toEmployeeView(employee);
   if (employee.email && employee.loginStatus !== "NONE") {
+    requirePermission(context.authContext, employeePermissions.disableLogin);
+    assertEmployeeCampusScope(
+      context,
+      employeePermissions.disableLogin as Permission,
+      employee.campusIds,
+    );
     if (!deps.identityGateway)
       throw new Error("staff identity gateway is required to disable employee login");
     await deps.identityGateway.disable(employee.email);
@@ -671,6 +677,12 @@ export async function reactivateEmployee(
     throw new ConflictError("ended employment cannot be reactivated");
   if (employee.status === "ACTIVE") return toEmployeeView(employee);
   if (employee.email && employee.loginStatus === "DISABLED") {
+    requirePermission(context.authContext, employeePermissions.disableLogin);
+    assertEmployeeCampusScope(
+      context,
+      employeePermissions.disableLogin as Permission,
+      employee.campusIds,
+    );
     if (!deps.identityGateway?.enable)
       throw new Error("staff identity gateway is required to enable employee login");
     await deps.identityGateway.enable(employee.email);
