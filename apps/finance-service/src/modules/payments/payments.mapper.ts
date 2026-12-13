@@ -92,6 +92,30 @@ export function toReceiptView(
   orders: FeeOrderRecord[] = [],
   branding: ReceiptBranding,
 ): ReceiptView {
+  const isGatewayPayment = record.method === "ONLINE";
+  const gatewayTransactionId = isGatewayPayment
+    ? (record.gatewayTransactionId ?? record.reference)
+    : undefined;
+  const officeReference = isGatewayPayment ? undefined : record.reference;
+  const receivedBy = isGatewayPayment
+    ? "System – Razorpay"
+    : (branding.collectedByName ?? "Institution payment desk");
+  const gatewayMethod = record.gatewayMethod?.trim().toLowerCase();
+  const channelLabel = isGatewayPayment
+    ? gatewayMethod === "netbanking"
+      ? `Net Banking${record.gatewayBank ? ` · ${record.gatewayBank}` : ""}`
+      : gatewayMethod === "upi"
+        ? "UPI"
+        : gatewayMethod === "card"
+          ? "Card"
+          : gatewayMethod === "wallet"
+            ? "Wallet"
+            : gatewayMethod === "emi"
+              ? "EMI"
+              : gatewayMethod === "paylater"
+                ? "Pay Later"
+                : "Razorpay"
+    : record.method.replaceAll("_", " ");
   const allocatedByCharge = new Map(
     record.allocations.flatMap((allocation) =>
       (allocation.chargeAllocations ?? []).map(
@@ -145,8 +169,8 @@ export function toReceiptView(
       number: record.receiptNumber,
       date: displayDate(record.paidAt),
       mode: template.showPaymentMethod ? record.method.replaceAll("_", " ") : "Hidden",
-      reference: template.showPaymentReference ? (record.reference ?? "-") : "Hidden",
-      collectedBy: branding.collectedByName ?? "Institution payment desk",
+      reference: template.showPaymentReference ? (officeReference ?? "-") : "Hidden",
+      collectedBy: receivedBy,
     },
     student: {
       name: record.studentName,
@@ -166,8 +190,12 @@ export function toReceiptView(
       campusName: branding.campusName,
     },
     payment: {
-      bankOrUpi: record.reference ?? "-",
-      receivedBy: branding.collectedByName ?? "Institution payment desk",
+      bankOrUpi: channelLabel,
+      receivedBy,
+      reference: template.showPaymentReference ? (officeReference ?? "-") : "Hidden",
+      gatewayTransactionId:
+        template.showPaymentReference && gatewayTransactionId ? gatewayTransactionId : "-",
+      referenceLabel: isGatewayPayment ? "Payment Gateway Transaction ID" : "Reference / UTR",
       note: record.note ?? "-",
     },
     feeItems,
@@ -199,8 +227,13 @@ export function toReceiptView(
     orders.reduce((sum, order) => sum + order.paidMinor, 0) || record.amountMinor;
   const balanceMinor = orders.reduce((sum, order) => sum + order.balanceMinor, 0);
   const methodLabel = record.method.replaceAll("_", " ");
-  const reference = template.showPaymentReference ? escapeHtml(record.reference ?? "—") : "Hidden";
+  const reference = template.showPaymentReference ? escapeHtml(officeReference ?? "—") : "Hidden";
+  const gatewayId =
+    template.showPaymentReference && gatewayTransactionId
+      ? escapeHtml(gatewayTransactionId)
+      : "Hidden";
   const method = template.showPaymentMethod ? escapeHtml(methodLabel) : "Hidden";
+  const bankOrUpi = escapeHtml(channelLabel);
   const note = record.note ? `<p><strong>Note:</strong> ${escapeHtml(record.note)}</p>` : "";
   const institutionName = escapeHtml(branding.institutionName);
   const institutionAddress = template.showInstitutionAddress
@@ -226,24 +259,25 @@ export function toReceiptView(
       .watermark { position: absolute; inset: 45% 0 auto; text-align: center; font-size: 48px; font-weight: bold; color: #0f766e; opacity: .06; transform: rotate(-25deg); }
       .institution { text-align: center; border-bottom: 2px solid ${template.accentColor}; padding-bottom: 10px; }
       .institution strong { display: block; font-size: 19px; }
-      .institution p { margin: 4px; }
+      .institution p { margin: 4px; white-space: normal; overflow-wrap: anywhere; word-break: normal; }
       .particulars { width: 100%; border-collapse: collapse; margin-top: 12px; }
       .particulars th, .particulars td { border: 1px solid #94a3b8; padding: 7px; }
       .amount { text-align: right; }
       .summary { margin-top: 12px; font-weight: bold; }
-      .footer { text-align: center; margin-top: 30px; }
+      .footer { text-align: center; margin-top: 8px; }
     </style>
   </head>
   <body>
     <main class="receipt">
       ${watermark}
-      <header class="institution"><strong>${institutionName}</strong><p>${institutionAddress}</p></header>
+      <header class="institution"><strong>${institutionName}</strong><p>${escapeHtml(branding.campusName)}</p><p>${institutionAddress}</p></header>
       <h1>${escapeHtml(template.title)}</h1>
       <p>Receipt: <strong>${escapeHtml(record.receiptNumber)}</strong> · Student: <strong>${escapeHtml(record.studentName)}</strong> · Admission No.: <strong>${escapeHtml(branding.admissionNumber ?? "-")}</strong> · Date: ${escapeHtml(displayDate(record.paidAt))}</p>
       <table class="particulars"><thead><tr><th>Particulars</th><th class="amount">Amount</th></tr></thead><tbody>${lines}</tbody></table>
       <p class="summary">Paid now: ${escapeHtml(money(record.amountMinor))} · Total paid: ${escapeHtml(money(paidToDateMinor))} · Balance: ${escapeHtml(money(balanceMinor))}</p>
       <p>Amount in words: ${escapeHtml(amountInWords(record.amountMinor))}</p>
-      <p>Mode: ${method} · Reference: ${reference} · Received by: ${escapeHtml(branding.collectedByName ?? "Institution payment desk")}</p>
+      <p>Mode: ${method} · Bank / UPI: ${bankOrUpi} · Received by: ${escapeHtml(receivedBy)}</p>
+      <p>${isGatewayPayment ? "Payment Gateway Transaction ID" : "Reference / UTR"}: ${isGatewayPayment ? gatewayId : reference}</p>
       ${note}
       <p class="footer">${escapeHtml(template.footerText ?? "Computer-generated receipt")} · ${escapeHtml(template.signatureLabel)}</p>
     </main>
@@ -272,7 +306,8 @@ export function toReceiptView(
     templateData,
     paperSize: template.paperSize,
   };
-  if (record.reference) receipt.reference = record.reference;
+  if (gatewayTransactionId) receipt.gatewayTransactionId = gatewayTransactionId;
+  if (officeReference) receipt.reference = officeReference;
   if (record.note) receipt.note = record.note;
   return receipt;
 }

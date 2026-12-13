@@ -17,7 +17,11 @@ import {
   listPaymentPage,
 } from "../payments.service";
 import { InMemoryReceiptTemplateRepository } from "../../receipt-template/receipt-template.repository";
-import { downsamplePngLogo, fitReceiptInstitutionName } from "../receipt-pdf.renderer";
+import {
+  downsamplePngLogo,
+  fitReceiptInstitutionName,
+  wrapReceiptText,
+} from "../receipt-pdf.renderer";
 import { receiptAcademicYearLabel } from "../receipt-branding.repository";
 
 test("receipt allocator retries only the receipt number unique-index collision", () => {
@@ -66,6 +70,17 @@ test("receipt institution name shrinks to fit without truncating the text", asyn
   assert.equal(fitted.text, name);
   assert.ok(fitted.size < 15);
   assert.ok(bold.widthOfTextAtSize(fitted.text, fitted.size) <= availableWidth);
+});
+
+test("receipt header wraps long addresses without dropping the final location", async () => {
+  const document = await PDFDocument.create();
+  const font = await document.embedFont(StandardFonts.Helvetica);
+  const address = "No 41, Main Road, Bannigola, Karnataka 583120, India";
+  const lines = wrapReceiptText(address, font, 9.5, 115);
+
+  assert.ok(lines.length > 1);
+  assert.equal(lines.join(" "), address);
+  assert.ok(lines.at(-1)?.endsWith("India"));
 });
 
 test("receipt logo PNGs are downsampled to a print-suitable size", () => {
@@ -677,7 +692,7 @@ test("finance receipt exposes authoritative data for the shared HTML print templ
     institution: { name: string };
     receipt: { number: string; titleBanner: string; date: string; collectedBy: string };
     student: Record<string, unknown>;
-    payment: { receivedBy: string };
+    payment: { receivedBy: string; bankOrUpi: string; referenceLabel: string; reference: string };
     feeItems: Array<{ feeHead: string; paidNow: number }>;
     summary: { paidNow: number };
   };
@@ -690,6 +705,9 @@ test("finance receipt exposes authoritative data for the shared HTML print templ
   assert.equal(receipt.documentHtml.includes("Admission No."), true);
   assert.equal(receipt.documentHtml.includes(receiptBranding.admissionNumber), true);
   assert.equal(data.payment.receivedBy, receiptBranding.collectedByName);
+  assert.equal(data.payment.bankOrUpi, "UPI");
+  assert.equal(data.payment.referenceLabel, "Reference / UTR");
+  assert.equal(data.payment.reference, "UPI-2026-001");
   assert.equal(receipt.documentHtml.includes("Academic Year"), false);
   assert.equal(/\b\d{1,2}:\d{2}\b/.test(data.receipt.date), false);
   assert.equal(/Date: [^<]*\b\d{1,2}:\d{2}\b/.test(receipt.documentHtml), false);
@@ -699,11 +717,14 @@ test("finance receipt exposes authoritative data for the shared HTML print templ
   assert.equal(data.summary.paidNow, payment.amountMinor / 100);
 });
 
-test("online self-service receipts show an online payment receiver label", async () => {
+test("Razorpay receipts separate gateway details from office reference fields", async () => {
   const { orders, order, payments } = await repositories();
   const payment = await payments.collect("tenant_one", "parent_actor_1", {
     studentId: order.studentId,
     method: "ONLINE",
+    gatewayTransactionId: "pay_gateway_123456",
+    gatewayMethod: "netbanking",
+    gatewayBank: "HDFC",
     allocations: [{ feeOrderId: order.id, amountMinor: 100_000 }],
     idempotencyKey: "parent-online-payment-1",
   });
@@ -714,10 +735,39 @@ test("online self-service receipts show an online payment receiver label", async
     receiptTemplateRepository: new InMemoryReceiptTemplateRepository(),
     receiptBranding: brandingWithoutCollector,
   });
-  const templateData = receipt.templateData as { payment: { receivedBy: string } };
+  const templateData = receipt.templateData as {
+    payment: {
+      receivedBy: string;
+      bankOrUpi: string;
+      gatewayTransactionId: string;
+      reference: string;
+      referenceLabel: string;
+    };
+  };
 
-  assert.equal(templateData.payment.receivedBy, "Online payment");
-  assert.equal(receipt.documentHtml.includes("Online payment"), true);
+  assert.equal(templateData.payment.receivedBy, "System – Razorpay");
+  assert.equal(templateData.payment.bankOrUpi, "Net Banking · HDFC");
+  assert.equal(templateData.payment.referenceLabel, "Payment Gateway Transaction ID");
+  assert.equal(templateData.payment.gatewayTransactionId, "pay_gateway_123456");
+  assert.equal(templateData.payment.reference, "-");
+  assert.equal(receipt.gatewayTransactionId, "pay_gateway_123456");
+  assert.equal(receipt.reference, undefined);
+  assert.equal(receipt.documentHtml.includes("System – Razorpay"), true);
+  assert.equal(receipt.documentHtml.includes("Bank / UPI: Net Banking"), true);
+  assert.equal(receipt.documentHtml.includes("Reference / UTR: pay_gateway_123456"), false);
+  assert.equal(
+    receipt.documentHtml.includes("Payment Gateway Transaction ID: pay_gateway_123456"),
+    true,
+  );
+
+  const pdf = await getReceiptDocument(payment.id, context(), {
+    repository: payments,
+    feeOrderRepository: orders,
+    receiptTemplateRepository: new InMemoryReceiptTemplateRepository(),
+    receiptBranding: brandingWithoutCollector,
+  });
+  const renderedPdf = await PDFDocument.load(pdf.bytes);
+  assert.equal(renderedPdf.getPageCount(), 1);
 });
 
 test("full-only collection policy rejects a partial payment", async () => {

@@ -19,6 +19,7 @@ export interface RazorpayPaymentResponse {
   captured: boolean;
   created_at: number;
   method?: string;
+  bank?: string | null;
   error_code?: string;
   error_description?: string;
   error_source?: string;

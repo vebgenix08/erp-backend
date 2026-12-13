@@ -126,6 +126,8 @@ async function fixture() {
         status: "captured",
         captured: true,
         created_at: 1,
+        method: "netbanking",
+        bank: "HDFC",
       };
     },
     async fetchOrderPayments() {
@@ -473,7 +475,10 @@ test("rejects a forged checkout response and records only a captured payment", a
     state.deps,
   );
   assert.equal(payment.method, "ONLINE");
-  assert.equal(payment.reference, "payment_1");
+  assert.equal(payment.gatewayTransactionId, "payment_1");
+  assert.equal(payment.gatewayMethod, "netbanking");
+  assert.equal(payment.gatewayBank, "HDFC");
+  assert.equal(payment.reference, undefined);
   assert.equal(payment.paidAt, new Date(1_000).toISOString());
   assert.equal((await state.payments.list("tenant_one")).length, 1);
 });
@@ -495,6 +500,7 @@ test("deduplicates a valid payment.captured webhook", async () => {
           status: "captured",
           captured: true,
           created_at: 1_800_000_000,
+          method: "upi",
         },
       },
     },
@@ -516,10 +522,14 @@ test("deduplicates a valid payment.captured webhook", async () => {
   );
   assert.deepEqual(first, { accepted: true, duplicate: false });
   assert.deepEqual(second, { accepted: true, duplicate: true });
-  assert.equal((await state.payments.list("tenant_one")).length, 1);
-  assert.equal((await state.payments.list("tenant_one"))[0]?.collectedBy, "admin_1");
+  const recordedPayments = await state.payments.list("tenant_one");
+  assert.equal(recordedPayments.length, 1);
+  assert.equal(recordedPayments[0]?.collectedBy, "admin_1");
+  assert.equal(recordedPayments[0]?.gatewayTransactionId, "payment_webhook_1");
+  assert.equal(recordedPayments[0]?.gatewayMethod, "upi");
+  assert.equal(recordedPayments[0]?.reference, undefined);
   assert.equal(
-    (await state.payments.list("tenant_one"))[0]?.paidAt.toISOString(),
+    recordedPayments[0]?.paidAt.toISOString(),
     new Date(1_800_000_000_000).toISOString(),
   );
   assert.equal(

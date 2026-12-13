@@ -243,6 +243,9 @@ export class InMemoryPaymentRepository implements PaymentRepository {
       reversedMinor: 0,
       currency: "INR",
       method: input.method,
+      ...(input.gatewayTransactionId ? { gatewayTransactionId: input.gatewayTransactionId } : {}),
+      ...(input.gatewayMethod ? { gatewayMethod: input.gatewayMethod } : {}),
+      ...(input.gatewayBank ? { gatewayBank: input.gatewayBank } : {}),
       allocations,
       status: "SUCCESS",
       idempotencyKey: input.idempotencyKey,
@@ -461,6 +464,11 @@ class MongoPaymentRepository implements PaymentRepository {
                 reversedMinor: 0,
                 currency: "INR",
                 method: input.method,
+                ...(input.gatewayTransactionId
+                  ? { gatewayTransactionId: input.gatewayTransactionId }
+                  : {}),
+                ...(input.gatewayMethod ? { gatewayMethod: input.gatewayMethod } : {}),
+                ...(input.gatewayBank ? { gatewayBank: input.gatewayBank } : {}),
                 allocations,
                 status: "SUCCESS",
                 idempotencyKey: input.idempotencyKey,

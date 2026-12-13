@@ -26,6 +26,11 @@ export interface PaymentRecord {
   reversedMinor: number;
   currency: "INR";
   method: PaymentMethod;
+  /** Payment-provider transaction ID; separate from office-entered reference/UTR. */
+  gatewayTransactionId?: string;
+  /** Normalized payment channel returned by the gateway (for example, upi or netbanking). */
+  gatewayMethod?: string;
+  gatewayBank?: string;
   reference?: string;
   note?: string;
   allocations: PaymentAllocation[];
@@ -48,6 +53,10 @@ export interface PaymentChargeAllocationInput {
 export interface CollectPaymentInput {
   studentId: string;
   method: PaymentMethod;
+  /** Trusted internal metadata supplied only after Razorpay payment verification. */
+  gatewayTransactionId?: string;
+  gatewayMethod?: string;
+  gatewayBank?: string;
   reference?: string;
   note?: string;
   allocations: PaymentAllocationInput[];
@@ -99,6 +108,7 @@ export interface ReceiptView {
   currency: "INR";
   amountMinor: number;
   method: PaymentMethod;
+  gatewayTransactionId?: string;
   reference?: string;
   note?: string;
   allocations: PaymentAllocation[];

@@ -84,7 +84,7 @@ async function loadReceipt(paymentId: string, context: RequestContext, deps?: Pa
     : {
         ...branding,
         collectedByName:
-          payment.method === "ONLINE" ? "Online payment" : "Institution payment desk",
+          payment.method === "ONLINE" ? "System – Razorpay" : "Institution payment desk",
       };
   return {
     payment,

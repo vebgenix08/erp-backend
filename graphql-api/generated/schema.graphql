@@ -6245,6 +6245,7 @@ type FinanceReceipt {
   currency: String!
   amountMinor: Int!
   method: PaymentMethod!
+  gatewayTransactionId: String
   reference: String
   note: String
   allocations: [PaymentAllocation!]!

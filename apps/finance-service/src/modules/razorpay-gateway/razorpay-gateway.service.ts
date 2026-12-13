@@ -572,6 +572,7 @@ async function settleOrder(
   repo: RazorpayGatewayRepository,
   paymentRepo: PaymentRepository,
   paidAt?: Date,
+  gatewayDetails?: { method?: string; bank?: string | null },
 ) {
   if (order.status === "PAID" && order.financePaymentId) {
     const current = await paymentRepo.getById(order.tenantId, order.financePaymentId);
@@ -582,7 +583,9 @@ async function settleOrder(
   const payment = await paymentRepo.collect(order.tenantId, order.createdBy, {
     studentId: order.studentId,
     method: "ONLINE",
-    reference: gatewayPaymentId,
+    gatewayTransactionId: gatewayPaymentId,
+    ...(gatewayDetails?.method ? { gatewayMethod: gatewayDetails.method } : {}),
+    ...(gatewayDetails?.bank ? { gatewayBank: gatewayDetails.bank } : {}),
     note: order.note ? `${order.note} · Razorpay` : "Razorpay online payment",
     allocations: order.allocations,
     idempotencyKey: `razorpay:${gatewayPaymentId}`,
@@ -653,6 +656,7 @@ export async function reconcileRazorpayOrders(
               repo,
               await payments(deps),
               new Date(captured.created_at * 1000),
+              captured,
             );
           } catch (error) {
             if (!isFeeOrderNotPayable(error)) throw error;
@@ -783,6 +787,7 @@ export async function verifyRazorpayPayment(
       repo,
       await payments(deps),
       new Date(gatewayPayment.created_at * 1000),
+      gatewayPayment,
     );
   } catch (error) {
     if (!isFeeOrderNotPayable(error)) throw error;
@@ -879,6 +884,7 @@ interface RazorpayWebhookPayload {
         captured?: boolean;
         created_at?: number;
         method?: string;
+        bank?: string | null;
         error_code?: string;
         error_description?: string;
         error_source?: string;
@@ -932,6 +938,7 @@ export async function processRazorpayWebhook(
           repo,
           await payments(deps),
           typeof entity.created_at === "number" ? new Date(entity.created_at * 1000) : undefined,
+          entity,
         );
       } catch (error) {
         if (!isFeeOrderNotPayable(error)) throw error;
