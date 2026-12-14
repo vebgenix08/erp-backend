@@ -27,6 +27,30 @@ export interface AdmissionsClassScopeReader {
   ): Promise<AdmissionsClassReference[]>;
 }
 
+export interface AdmissionsPlacementReference {
+  academicClass: {
+    id: string;
+    campusId: string;
+    programId: string;
+    status: "ACTIVE" | "INACTIVE";
+  } | null;
+  section: {
+    id: string;
+    campusId: string;
+    programId: string;
+    classId: string;
+    status: "ACTIVE" | "INACTIVE";
+  } | null;
+}
+
+export interface AdmissionsPlacementReader {
+  getPlacement(
+    tenantId: string,
+    classId: string,
+    sectionId: string,
+  ): Promise<AdmissionsPlacementReference>;
+}
+
 export interface AdmissionResourceScope {
   campusId?: string | undefined;
   academicTargetId?: string | undefined;
@@ -38,6 +62,8 @@ type AdmissionResourceType = "ENQUIRY" | "APPLICATION";
 interface ScopeReferenceResponse {
   classes: AdmissionsClassReference[];
 }
+
+type PlacementReferenceResponse = AdmissionsPlacementReference;
 
 export class AcademicsAdmissionsClassScopeReader implements AdmissionsClassScopeReader {
   constructor(
@@ -57,6 +83,23 @@ export class AcademicsAdmissionsClassScopeReader implements AdmissionsClassScope
   }
 }
 
+export class AcademicsAdmissionsPlacementReader implements AdmissionsPlacementReader {
+  constructor(
+    private readonly functionName: string,
+    private readonly invoker: InternalServiceInvoker = internalServiceInvoker(),
+  ) {}
+
+  async getPlacement(tenantId: string, classId: string, sectionId: string) {
+    return this.invoker.invoke<
+      { tenantId: string; classId: string; sectionId: string },
+      PlacementReferenceResponse
+    >(this.functionName, {
+      operation: "GET_ADMISSIONS_PLACEMENT_REFERENCE",
+      payload: { tenantId, classId, sectionId },
+    });
+  }
+}
+
 function runtimeEnv() {
   return (
     (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process
@@ -65,12 +108,20 @@ function runtimeEnv() {
 }
 
 let defaultReader: AdmissionsClassScopeReader | undefined;
+let defaultPlacementReader: AdmissionsPlacementReader | undefined;
 
 function academicsClassScopeReader() {
   if (defaultReader) return defaultReader;
   const functionName = runtimeEnv().ACADEMICS_FUNCTION_NAME?.trim();
   if (!functionName) throw new ForbiddenError("academic scope validation is unavailable");
   return (defaultReader = new AcademicsAdmissionsClassScopeReader(functionName));
+}
+
+export function academicsAdmissionsPlacementReader() {
+  if (defaultPlacementReader) return defaultPlacementReader;
+  const functionName = runtimeEnv().ACADEMICS_FUNCTION_NAME?.trim();
+  if (!functionName) throw new ForbiddenError("academic placement validation is unavailable");
+  return (defaultPlacementReader = new AcademicsAdmissionsPlacementReader(functionName));
 }
 
 function ids(values: string[] | undefined) {

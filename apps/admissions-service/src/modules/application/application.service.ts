@@ -10,9 +10,11 @@ import type { NumberingContext, NumberingStream } from "@school-erp/numbering";
 import { issueConfiguredNumber } from "@school-erp/service-client";
 import { requireTenantId } from "@school-erp/tenancy";
 import {
+  academicsAdmissionsPlacementReader,
   assertAdmissionResourceAccess,
   resolveAdmissionsAccessScope,
   type AdmissionsClassScopeReader,
+  type AdmissionsPlacementReader,
 } from "../../admissions-scope";
 import { toApplicationView } from "./application.mapper";
 import type {
@@ -49,6 +51,7 @@ export interface ApplicationServiceDeps {
   eventPublisher?: EventPublisher | undefined;
   numberIssuer?: ((context: NumberingContext) => Promise<string>) | undefined;
   scopeReader?: AdmissionsClassScopeReader | undefined;
+  placementReader?: AdmissionsPlacementReader | undefined;
 }
 function repo(deps?: ApplicationServiceDeps) {
   return deps?.repository ?? applicationRepository;
@@ -126,6 +129,38 @@ function view(record: ApplicationRecord | null): ApplicationView {
 function persisted(record: ApplicationRecord | null): ApplicationRecord {
   if (!record) throw new ConflictError("application changed before the operation completed");
   return record;
+}
+
+async function assertActivePlacement(record: ApplicationRecord, deps?: ApplicationServiceDeps) {
+  const classId = record.academicTargetId.trim();
+  const sectionId = record.sectionId?.trim();
+  if (!classId) throw new ConflictError("assign a class before confirming admission");
+  if (!sectionId) throw new ConflictError("assign an active section before confirming admission");
+
+  const reference = await (
+    deps?.placementReader ?? academicsAdmissionsPlacementReader()
+  ).getPlacement(record.tenantId, classId, sectionId);
+  const academicClass = reference.academicClass;
+  if (
+    !academicClass ||
+    academicClass.id !== classId ||
+    academicClass.status !== "ACTIVE" ||
+    academicClass.campusId !== record.campusId
+  ) {
+    throw new ConflictError("select an active class from this campus before confirming admission");
+  }
+
+  const section = reference.section;
+  if (
+    !section ||
+    section.id !== sectionId ||
+    section.status !== "ACTIVE" ||
+    section.classId !== academicClass.id ||
+    section.campusId !== academicClass.campusId ||
+    section.programId !== academicClass.programId
+  ) {
+    throw new ConflictError("select an active section that belongs to the selected class");
+  }
 }
 function stage(
   record: ApplicationRecord,
@@ -454,10 +489,7 @@ export async function confirmApplication(
   if (existing.status !== "APPROVED" && existing.status !== "CONFIRMED") {
     throw new ConflictError("only approved applications can be confirmed");
   }
-  if (!existing.academicTargetId.trim())
-    throw new ConflictError("assign a class before confirming admission");
-  if (!existing.sectionId?.trim())
-    throw new ConflictError("assign an active section before confirming admission");
+  if (existing.status === "APPROVED") await assertActivePlacement(existing, deps);
 
   const confirmation = validateAdmissionConfirmationInput(input);
   if (existing.status === "APPROVED") {

@@ -1013,6 +1013,54 @@ export async function handler(event: Event): Promise<unknown> {
     }
     if (
       event.source === "erp.internal" &&
+      event.operation === "GET_ADMISSIONS_PLACEMENT_REFERENCE"
+    ) {
+      const tenantId = event.payload?.tenantId;
+      const classId = event.payload?.classId;
+      const sectionId = event.payload?.sectionId;
+      if (
+        typeof tenantId !== "string" ||
+        !tenantId.trim() ||
+        typeof classId !== "string" ||
+        !classId.trim() ||
+        typeof sectionId !== "string" ||
+        !sectionId.trim()
+      ) {
+        throw new ValidationError([
+          {
+            field: "placement",
+            message: "tenantId, classId, and sectionId are required",
+          },
+        ]);
+      }
+      const [academicClass, section] = await Promise.all([
+        classRepository.getById(tenantId.trim(), classId.trim()),
+        sectionRepository.getById(tenantId.trim(), sectionId.trim()),
+      ]);
+      return {
+        result: {
+          academicClass: academicClass
+            ? {
+                id: academicClass.id,
+                campusId: academicClass.campusId,
+                programId: academicClass.programId,
+                status: academicClass.status,
+              }
+            : null,
+          section: section
+            ? {
+                id: section.id,
+                campusId: section.campusId,
+                programId: section.programId,
+                classId: section.classId,
+                status: section.status,
+              }
+            : null,
+        },
+      };
+    }
+    if (
+      event.source === "erp.internal" &&
       event.operation === "GET_ADMISSIONS_CLASS_SCOPE_REFERENCES"
     ) {
       const tenantId = event.payload?.tenantId;

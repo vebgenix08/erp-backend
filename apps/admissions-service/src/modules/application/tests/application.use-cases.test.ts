@@ -9,7 +9,7 @@ import {
   approveApplication,
   cancelApplication,
   checkApplicationDuplicates,
-  confirmApplication,
+  confirmApplication as confirmApplicationUseCase,
   createApplication,
   getApplication,
   listApplicationPage,
@@ -80,6 +80,38 @@ function input(overrides: Record<string, unknown> = {}) {
     documents: [],
     ...overrides,
   };
+}
+
+const validPlacementReader = {
+  async getPlacement(_tenantId: string, classId: string, sectionId: string) {
+    return {
+      academicClass: {
+        id: classId,
+        campusId: "campus_main",
+        programId: "program_primary",
+        status: "ACTIVE" as const,
+      },
+      section: {
+        id: sectionId,
+        campusId: "campus_main",
+        programId: "program_primary",
+        classId,
+        status: "ACTIVE" as const,
+      },
+    };
+  },
+};
+
+function confirmApplication(
+  id: Parameters<typeof confirmApplicationUseCase>[0],
+  value: Parameters<typeof confirmApplicationUseCase>[1],
+  auth: Parameters<typeof confirmApplicationUseCase>[2],
+  deps?: Parameters<typeof confirmApplicationUseCase>[3],
+) {
+  return confirmApplicationUseCase(id, value, auth, {
+    ...(deps ?? {}),
+    placementReader: deps?.placementReader ?? validPlacementReader,
+  });
 }
 
 test("application remains an unnumbered tenant-scoped draft until submission", async () => {
@@ -409,6 +441,142 @@ test("admission cannot be confirmed until both a class and section are assigned"
   assert.equal(publisher.events.length, 0);
 });
 
+test("admission rejects inactive or mismatched class and section references", async () => {
+  const invalidPlacements = [
+    {
+      name: "inactive class",
+      academicClass: {
+        id: "class_10",
+        campusId: "campus_main",
+        programId: "program_primary",
+        status: "INACTIVE" as const,
+      },
+      section: {
+        id: "section_a",
+        campusId: "campus_main",
+        programId: "program_primary",
+        classId: "class_10",
+        status: "ACTIVE" as const,
+      },
+      message: /select an active class from this campus/,
+    },
+    {
+      name: "class from another campus",
+      academicClass: {
+        id: "class_10",
+        campusId: "campus_other",
+        programId: "program_primary",
+        status: "ACTIVE" as const,
+      },
+      section: {
+        id: "section_a",
+        campusId: "campus_other",
+        programId: "program_primary",
+        classId: "class_10",
+        status: "ACTIVE" as const,
+      },
+      message: /select an active class from this campus/,
+    },
+    {
+      name: "inactive section",
+      academicClass: {
+        id: "class_10",
+        campusId: "campus_main",
+        programId: "program_primary",
+        status: "ACTIVE" as const,
+      },
+      section: {
+        id: "section_a",
+        campusId: "campus_main",
+        programId: "program_primary",
+        classId: "class_10",
+        status: "INACTIVE" as const,
+      },
+      message: /select an active section that belongs to the selected class/,
+    },
+    {
+      name: "section from another campus",
+      academicClass: {
+        id: "class_10",
+        campusId: "campus_main",
+        programId: "program_primary",
+        status: "ACTIVE" as const,
+      },
+      section: {
+        id: "section_a",
+        campusId: "campus_other",
+        programId: "program_primary",
+        classId: "class_10",
+        status: "ACTIVE" as const,
+      },
+      message: /select an active section that belongs to the selected class/,
+    },
+    {
+      name: "section assigned to another class",
+      academicClass: {
+        id: "class_10",
+        campusId: "campus_main",
+        programId: "program_primary",
+        status: "ACTIVE" as const,
+      },
+      section: {
+        id: "section_a",
+        campusId: "campus_main",
+        programId: "program_primary",
+        classId: "class_9",
+        status: "ACTIVE" as const,
+      },
+      message: /select an active section that belongs to the selected class/,
+    },
+    {
+      name: "section assigned to another program",
+      academicClass: {
+        id: "class_10",
+        campusId: "campus_main",
+        programId: "program_primary",
+        status: "ACTIVE" as const,
+      },
+      section: {
+        id: "section_a",
+        campusId: "campus_main",
+        programId: "program_secondary",
+        classId: "class_10",
+        status: "ACTIVE" as const,
+      },
+      message: /select an active section that belongs to the selected class/,
+    },
+  ];
+
+  for (const invalid of invalidPlacements) {
+    const repository = new InMemoryApplicationRepository();
+    const publisher = new InMemoryEventPublisher();
+    const created = await createApplication(input(), context(), { repository });
+    await submitApplication(created.id, context(), { repository });
+    await approveApplication(created.id, {}, context(), { repository });
+
+    await assert.rejects(
+      () =>
+        confirmApplication(created.id, {}, context(), {
+          repository,
+          eventPublisher: publisher,
+          placementReader: {
+            async getPlacement() {
+              return {
+                academicClass: invalid.academicClass,
+                section: invalid.section,
+              };
+            },
+          },
+        }),
+      invalid.message,
+      invalid.name,
+    );
+
+    assert.equal((await repository.getById("tenant_alpha", created.id))?.status, "APPROVED");
+    assert.equal(publisher.events.length, 0);
+  }
+});
+
 test("rejection requires a reason and records immutable review history", async () => {
   const repository = new InMemoryApplicationRepository(),
     created = await createApplication(input(), context(), { repository });
@@ -536,6 +704,11 @@ test("a confirmed admission can safely replay student creation after a worker fa
   const retried = await confirmApplication(created.id, { retryStudentCreation: true }, context(), {
     repository,
     eventPublisher: publisher,
+    placementReader: {
+      async getPlacement() {
+        throw new Error("confirmed replay must not revalidate current placement");
+      },
+    },
   });
 
   assert.equal(retried.status, "CONFIRMED");
