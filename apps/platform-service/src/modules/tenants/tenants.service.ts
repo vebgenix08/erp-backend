@@ -156,12 +156,13 @@ export async function confirmTenantDeletion(
   if (existing.deletedAt) return toTenantView(existing);
   if (!existing.deletionRequestedAt)
     throw new ConflictError("tenant deletion must be requested before confirmation");
+  const deletedAt = new Date();
   return toTenantView(
     await repository.update(id, {
       status: "INACTIVE",
-      deletedAt: new Date(),
+      deletedAt,
       deletedBy: context.authContext?.user?.id,
-      purgeEligibleAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      purgeEligibleAt: new Date(deletedAt.getTime() + 30 * 24 * 60 * 60 * 1000),
     }),
   );
 }
