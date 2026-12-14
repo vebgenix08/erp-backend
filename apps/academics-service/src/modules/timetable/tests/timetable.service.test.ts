@@ -368,7 +368,7 @@ test("editable revision preserves sections and isolates entry changes", async ()
     periodSlotIds: ["slot-1"],
     subjectOfferingId: "offering-a",
     sectionId: "section-a",
-    teachingAssignmentIds: ["assignment-a"],
+    teachingAssignmentIds: ["ended-primary", "assistant-a"],
     entryType: "REGULAR",
   });
   await seed("timetable_entries", "entry-b", {
@@ -381,6 +381,24 @@ test("editable revision preserves sections and isolates entry changes", async ()
     entryType: "REGULAR",
   });
 
+  await seed("teaching_assignments_v2", "ended-primary", {
+    subjectOfferingId: "offering-a",
+    employeeId: "former-teacher",
+    status: "ENDED",
+    assignmentRole: "PRIMARY",
+  });
+  await seed("teaching_assignments_v2", "replacement-primary", {
+    subjectOfferingId: "offering-a",
+    employeeId: "new-teacher",
+    assignmentRole: "PRIMARY",
+  });
+  await seed("teaching_assignments_v2", "assistant-a", {
+    subjectOfferingId: "offering-a",
+    employeeId: "assistant",
+    assignmentRole: "ASSISTANT",
+  });
+  const check = await validateTimetable("published", ctx, { store });
+  assert.ok(check.conflicts.some((item) => item.conflictType === "INVALID_TEACHER_ASSIGNMENT"));
   const revision = await createTimetableRevision("published", ctx, { store });
   assert.equal(revision.versionNumber, 3);
   assert.equal(
@@ -395,6 +413,12 @@ test("editable revision preserves sections and isolates entry changes", async ()
   assert.equal(cloned.length, 2);
   const sectionA = cloned.find((entry) => entry.sectionId === "section-a")!;
   const sectionB = cloned.find((entry) => entry.sectionId === "section-b")!;
+  assert.deepEqual(sectionA.teachingAssignmentIds, ["replacement-primary", "assistant-a"]);
+  assert.deepEqual(sectionB.teachingAssignmentIds, ["assignment-b"]);
+  assert.deepEqual(
+    (await store.get("timetable_entries", "tenant", "entry-a"))?.teachingAssignmentIds,
+    ["ended-primary", "assistant-a"],
+  );
   await updateTimetableEntry(
     String(sectionA.id),
     {

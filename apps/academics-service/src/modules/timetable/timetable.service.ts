@@ -849,7 +849,35 @@ export async function createTimetableRevision(
     timetableVersionId: source.id,
     status: "ACTIVE",
   });
+  const offeringIds = [...new Set(sourceEntries.map((entry) => entry.subjectOfferingId))];
+  const assignments = offeringIds.length
+    ? await store.list("teaching_assignments_v2", tenantId, {
+        subjectOfferingId: { $in: offeringIds },
+      })
+    : [];
+  const assignmentById = new Map(assignments.map((assignment) => [assignment.id, assignment]));
+  const activePrimaries = new Map<unknown, string[]>();
+  for (const assignment of assignments) {
+    if (assignment.status !== "ACTIVE" || assignment.assignmentRole !== "PRIMARY") continue;
+    const ids = activePrimaries.get(assignment.subjectOfferingId) ?? [];
+    ids.push(assignment.id);
+    activePrimaries.set(assignment.subjectOfferingId, ids);
+  }
   for (const entry of sourceEntries) {
+    const replacements = activePrimaries.get(entry.subjectOfferingId);
+    const teachingAssignmentIds = Array.isArray(entry.teachingAssignmentIds)
+      ? entry.teachingAssignmentIds.map((id) => {
+          const original = assignmentById.get(id);
+          if (
+            original?.subjectOfferingId === entry.subjectOfferingId &&
+            original?.status === "ENDED" &&
+            original.assignmentRole === "PRIMARY" &&
+            replacements?.length === 1
+          )
+            return replacements[0];
+          return id;
+        })
+      : [];
     await create(store, "timetable_entries", tenantId, actorId, "timetable_entry", {
       timetableVersionId: revision.id,
       dayOfWeek: entry.dayOfWeek,
@@ -858,7 +886,7 @@ export async function createTimetableRevision(
       ...(entry.sectionId ? { sectionId: entry.sectionId } : {}),
       ...(entry.subjectBatchId ? { subjectBatchId: entry.subjectBatchId } : {}),
       ...(entry.teachingGroupId ? { teachingGroupId: entry.teachingGroupId } : {}),
-      teachingAssignmentIds: entry.teachingAssignmentIds,
+      teachingAssignmentIds: [...new Set(teachingAssignmentIds)],
       ...(entry.roomId ? { roomId: entry.roomId } : {}),
       ...(entry.parallelBlockId ? { parallelBlockId: entry.parallelBlockId } : {}),
       entryType: entry.entryType,
@@ -1099,12 +1127,32 @@ export async function validateTimetable(
     }))
       externalEntries.push({ entry, version: otherVersion, slots: otherSlots });
   }
+  const activeAssignmentById = new Map(assignments.map((item) => [item.id, item]));
+  for (const entry of entries) {
+    const ids = entry.teachingAssignmentIds;
+    if (
+      !Array.isArray(ids) ||
+      !ids.length ||
+      ids.some((id) => {
+        const assignment = activeAssignmentById.get(id);
+        return !assignment || assignment.subjectOfferingId !== entry.subjectOfferingId;
+      })
+    ) {
+      conflicts.push({
+        conflictType: "INVALID_TEACHER_ASSIGNMENT",
+        severity: "HARD",
+        subjectOfferingId: entry.subjectOfferingId,
+        timetableEntryIds: [entry.id],
+        message: "Select an active teacher for this lesson before publishing the timetable.",
+      });
+    }
+  }
   for (const entry of entries)
     for (const slotId of Array.isArray(entry.periodSlotIds) ? entry.periodSlotIds : []) {
       for (const assignmentId of Array.isArray(entry.teachingAssignmentIds)
         ? entry.teachingAssignmentIds
         : []) {
-        const assignment = assignments.find((item) => item.id === assignmentId),
+        const assignment = activeAssignmentById.get(assignmentId),
           employeeId = assignment?.employeeId;
         if (!employeeId) continue;
         const key = `${entry.dayOfWeek}|${slotId}|teacher|${employeeId}`;
