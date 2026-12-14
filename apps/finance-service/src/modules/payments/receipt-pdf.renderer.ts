@@ -460,7 +460,9 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     color: rgb(1, 1, 1),
   });
 
-  let cursor = receiptTitleBottom - u(8);
+  // Keep the body compact so wrapped campus details do not force the payment
+  // note into the footer area on the half-page copy.
+  let cursor = receiptTitleBottom - u(5);
   const studentRows = [
     ["Student Name", payment.studentName, "Receipt No.", payment.receiptNumber],
     [
@@ -492,7 +494,8 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     pale,
     scale,
   );
-  cursor -= u(47);
+  // The three student rows occupy 39 scaled units; avoid an extra 8-unit gap.
+  cursor -= u(39);
 
   cursor = drawSectionTitle(
     page,
@@ -649,7 +652,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       color: accent,
     });
   });
-  cursor = totalRowY - u(5);
+  cursor = totalRowY - u(3);
 
   const totals = [
     ["TOTAL FEE", totalOrder],
@@ -657,7 +660,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     ["PAID (NOW)", payment.amountMinor],
     ["BALANCE", totalBalance],
   ] as const;
-  const totalsTop = cursor - u(4);
+  const totalsTop = cursor - u(2);
   const totalsHeight = u(27);
   totals.forEach(([label, amount], index) => {
     const cellX = innerX + (innerWidth * index) / totals.length;
@@ -706,7 +709,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     font: italic,
   });
 
-  const paymentDetailsY = wordsY - u(19);
+  const paymentDetailsY = wordsY - u(15);
   drawSectionTitle(
     page,
     "PAYMENT DETAILS",
