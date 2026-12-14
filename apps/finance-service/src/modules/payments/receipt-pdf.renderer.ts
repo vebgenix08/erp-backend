@@ -117,6 +117,12 @@ export function fitReceiptInstitutionName(
   return { text, size };
 }
 
+export function receiptCopyScale(width: number, height: number) {
+  // Preserve the approved receipt size on both A4 half-sheet and full-page
+  // output. Do not auto-enlarge a copy to fill the selected paper size.
+  return Math.min(1.08, width / 390, height / 535);
+}
+
 function centeredTextX(text: string, font: PDFFont, size: number, x: number, width: number) {
   return x + Math.max(0, (width - font.widthOfTextAtSize(text, size)) / 2);
 }
@@ -311,7 +317,7 @@ interface CopyLayout {
 function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayout) {
   const { payment, template, orders, branding } = source;
   const { x, y, width, height, accent, badge, pale, regular, bold, italic, logo } = layout;
-  const scale = Math.min(width / 270, height / 400);
+  const scale = receiptCopyScale(width, height);
   const u = (value: number) => value * scale;
   const pad = u(8);
   const innerX = x + pad;
@@ -794,7 +800,8 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     font: regular,
   });
 
-  const footerY = Math.max(y + u(8), noteRowY - u(28));
+  // Keep the footer pinned to the copy's lower edge, as in the approved layout.
+  const footerY = y + u(18);
   page.drawText(
     fit(
       template.footerText ||
@@ -822,7 +829,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     color: accent,
   });
 
-  const bottom = Math.max(y + u(5), footerY - u(8));
+  const bottom = y;
   page.drawRectangle({
     x,
     y: bottom,

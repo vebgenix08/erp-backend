@@ -20,6 +20,7 @@ import { InMemoryReceiptTemplateRepository } from "../../receipt-template/receip
 import {
   downsamplePngLogo,
   fitReceiptInstitutionName,
+  receiptCopyScale,
   wrapReceiptText,
 } from "../receipt-pdf.renderer";
 import { receiptAcademicYearLabel } from "../receipt-branding.repository";
@@ -29,6 +30,11 @@ import {
   paymentChannelLabel,
   paymentReceivedBy,
 } from "../gateway-payment-display";
+
+test("receipt PDF preserves the approved scale for half-page and full-page copies", () => {
+  assert.equal(Math.round(receiptCopyScale(403, 571) * 1000) / 1000, 1.033);
+  assert.equal(receiptCopyScale(547, 794), 1.08);
+});
 
 test("online receipt display keeps gateway IDs out of method and office reference fields", () => {
   const legacyGatewayPayment = {
