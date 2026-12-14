@@ -23,10 +23,11 @@ import {
   receiptCopyScale,
   wrapReceiptText,
 } from "../receipt-pdf.renderer";
-import { receiptAcademicYearLabel } from "../receipt-branding.repository";
+import { receiptAcademicYearLabel, receiptAffiliationLine } from "../receipt-branding.repository";
 import {
   gatewayTransactionId,
   officePaymentReference,
+  paymentBankOrUpi,
   paymentChannelLabel,
   paymentReceivedBy,
 } from "../gateway-payment-display";
@@ -56,6 +57,34 @@ test("online receipt display keeps gateway IDs out of method and office referenc
     }),
     "Net Banking · HDFC",
   );
+});
+
+test("receipt does not repeat an office payment method as Bank / UPI", () => {
+  assert.equal(paymentBankOrUpi({ method: "UPI" }), "-");
+  assert.equal(
+    paymentBankOrUpi({
+      method: "ONLINE",
+      gatewayMethod: "netbanking",
+      gatewayBank: "HDFC",
+    }),
+    "Net Banking · HDFC",
+  );
+});
+
+test("receipt affiliation is campus academic-unit specific and includes its number", () => {
+  assert.equal(
+    receiptAffiliationLine({
+      curriculumOrAffiliationId: "CBSE",
+      affiliationName: "CBSE, New Delhi",
+      affiliationNumber: "830123",
+    }),
+    "Affiliated to CBSE, New Delhi | Affiliation No. 830123",
+  );
+  assert.equal(
+    receiptAffiliationLine({ curriculumOrAffiliationId: "STATE_BOARD" }),
+    "Affiliated to State Board",
+  );
+  assert.equal(receiptAffiliationLine({ curriculumOrAffiliationId: "UNSPECIFIED" }), undefined);
 });
 
 test("receipt allocator retries only the receipt number unique-index collision", () => {
@@ -746,7 +775,7 @@ test("finance receipt exposes authoritative data for the shared HTML print templ
   assert.equal(receipt.documentHtml.includes("Admission No."), true);
   assert.equal(receipt.documentHtml.includes(receiptBranding.admissionNumber), true);
   assert.equal(data.payment.receivedBy, receiptBranding.collectedByName);
-  assert.equal(data.payment.bankOrUpi, "UPI");
+  assert.equal(data.payment.bankOrUpi, "-");
   assert.equal(data.payment.referenceLabel, "Reference / UTR");
   assert.equal(data.payment.reference, "UPI-2026-001");
   assert.equal(receipt.documentHtml.includes("Academic Year"), false);
@@ -754,8 +783,46 @@ test("finance receipt exposes authoritative data for the shared HTML print templ
   assert.equal(/Date: [^<]*\b\d{1,2}:\d{2}\b/.test(receipt.documentHtml), false);
   assert.ok(receipt.documentHtml.includes(receiptBranding.collectedByName));
   assert.equal(receipt.documentHtml.includes("cashier_1"), false);
+  assert.ok(receipt.documentHtml.includes("Mode: UPI · Bank / UPI: -"));
   assert.ok(data.feeItems.some((item) => item.feeHead.includes("Tuition") && item.paidNow > 0));
   assert.equal(data.summary.paidNow, payment.amountMinor / 100);
+});
+
+test("receipt uses the student's academic-unit affiliation and does not repeat the campus", async () => {
+  const { orders, order, payments } = await repositories();
+  const payment = await collectPayment(input(order.id), context(), { repository: payments });
+  const templates = new InMemoryReceiptTemplateRepository();
+  await templates.save("tenant_one", "finance_admin", {
+    title: "Official Collection Receipt",
+    headerText: "Legacy institution-wide board line",
+    footerText: "Retain this receipt for institutional records.",
+    signatureLabel: "Finance Officer",
+    paperSize: "A4",
+    accentColor: "#1e293b",
+    showInstitutionLogo: true,
+    showInstitutionAddress: true,
+    showPaymentMethod: true,
+    showPaymentReference: true,
+  });
+  const receipt = await getReceipt(payment.id, context(), {
+    repository: payments,
+    feeOrderRepository: orders,
+    receiptTemplateRepository: templates,
+    receiptBranding: {
+      ...receiptBranding,
+      academicUnitResolved: true,
+      affiliationLine: "Affiliated to CBSE, New Delhi | Affiliation No. 830123",
+    },
+  });
+  const institution = (receipt.templateData as { institution: { affiliation: string } })
+    .institution;
+
+  assert.equal(institution.affiliation, "Affiliated to CBSE, New Delhi | Affiliation No. 830123");
+  assert.ok(
+    receipt.documentHtml.includes("Affiliated to CBSE, New Delhi | Affiliation No. 830123"),
+  );
+  assert.equal(receipt.documentHtml.includes("Legacy institution-wide board line"), false);
+  assert.equal(receipt.documentHtml.match(/Central Campus/g)?.length, 1);
 });
 
 test("Razorpay receipts separate gateway details from office reference fields", async () => {

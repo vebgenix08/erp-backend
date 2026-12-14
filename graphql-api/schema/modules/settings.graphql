@@ -72,6 +72,8 @@ type CampusAcademicUnit {
   name: String!
   type: AcademicUnitType!
   curriculumOrAffiliationId: ID!
+  affiliationName: String
+  affiliationNumber: String
   status: CampusStatus!
   createdAt: AWSDateTime!
   updatedAt: AWSDateTime!
@@ -246,10 +248,14 @@ input CreateCampusAcademicUnitInput {
   name: String!
   type: AcademicUnitType!
   curriculumOrAffiliationId: ID!
+  affiliationName: String
+  affiliationNumber: String
 }
 input UpdateCampusAcademicUnitInput {
   name: String
   curriculumOrAffiliationId: ID
+  affiliationName: String
+  affiliationNumber: String
   status: CampusStatus
 }
 input CreateCampusSetupInput {

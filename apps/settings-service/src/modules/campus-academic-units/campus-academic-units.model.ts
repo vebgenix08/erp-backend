@@ -9,6 +9,8 @@ export interface CampusAcademicUnitRecord {
   name: string;
   type: AcademicUnitType;
   curriculumOrAffiliationId: string;
+  affiliationName?: string | undefined;
+  affiliationNumber?: string | undefined;
   status: AcademicUnitStatus;
   createdAt: Date;
   updatedAt: Date;
@@ -19,11 +21,15 @@ export interface CampusAcademicUnitCreateInput {
   name: string;
   type: AcademicUnitType;
   curriculumOrAffiliationId: string;
+  affiliationName?: string | undefined;
+  affiliationNumber?: string | undefined;
 }
 
 export interface CampusAcademicUnitUpdateInput {
   name?: string | undefined;
   curriculumOrAffiliationId?: string | undefined;
+  affiliationName?: string | undefined;
+  affiliationNumber?: string | undefined;
   status?: AcademicUnitStatus | undefined;
 }
 

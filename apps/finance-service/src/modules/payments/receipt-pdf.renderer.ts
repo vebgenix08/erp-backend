@@ -15,7 +15,7 @@ import { PNG } from "pngjs";
 import {
   gatewayTransactionId as getGatewayTransactionId,
   officePaymentReference,
-  paymentChannelLabel,
+  paymentBankOrUpi,
   paymentReceivedBy,
 } from "./gateway-payment-display";
 
@@ -102,6 +102,7 @@ function drawCenteredLines(
       color,
     });
   });
+
   return lines.length ? firstY - (lines.length - 1) * lineHeight : firstY;
 }
 
@@ -128,8 +129,7 @@ function centeredTextX(text: string, font: PDFFont, size: number, x: number, wid
 
 const receiptAccent = rgb(30 / 255, 41 / 255, 59 / 255); // #1e293b from the supplied HTML
 const officeBadge = rgb(51 / 255, 65 / 255, 85 / 255); // #334155 from .copy--office
-const paymentGreen = rgb(22 / 255, 101 / 255, 52 / 255);
-const paymentGreenPale = rgb(240 / 255, 253 / 255, 244 / 255);
+const paymentGreen = rgb(21 / 255, 128 / 255, 61 / 255); // #15803d
 
 const numberWords = [
   "",
@@ -323,52 +323,64 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   const innerWidth = width - pad * 2;
 
   const top = y + height;
+  const badgeW = u(72);
+  const badgeH = u(15);
+  const badgeX = x + width - badgeW;
+  const badgeY = top - badgeH;
   page.drawRectangle({
-    x: x + width - u(86),
-    y: y + height - u(18),
-    width: u(72),
-    height: u(18),
+    x: badgeX,
+    y: badgeY,
+    width: badgeW,
+    height: badgeH,
     color: badge,
   });
+  const badgeFontSize = u(6.6);
   page.drawText(layout.label, {
-    x: x + width - u(78),
-    y: y + height - u(13),
-    size: u(7.5),
+    x: centeredTextX(layout.label, bold, badgeFontSize, badgeX, badgeW),
+    y: badgeY + (badgeH - badgeFontSize * 0.72) / 2,
+    size: badgeFontSize,
     font: bold,
     color: rgb(1, 1, 1),
   });
 
-  if (logo && template.showInstitutionLogo) {
-    const logoEdge = Math.min(70, innerWidth * 0.2, height * 0.16);
-    const headerScale = Math.min(logoEdge / logo.width, logoEdge / logo.height);
-    page.drawImage(logo, {
-      x: innerX + u(3),
-      y: y + height - logoEdge - u(4),
-      width: logo.width * headerScale,
-      height: logo.height * headerScale,
-    });
-  }
-
-  const logoReservedWidth = logo && template.showInstitutionLogo ? u(76) : 0;
-  // Reserve the logo width on both sides. This keeps branding text centered
-  // against the receipt border instead of centering it in the space after the logo.
+  const hasLogo = Boolean(logo && template.showInstitutionLogo);
+  const logoEdge = hasLogo ? Math.min(u(54), innerWidth * 0.16, height * 0.12) : 0;
+  const logoReservedWidth = hasLogo ? logoEdge + u(10) : 0;
+  // Reserve the logo width on both sides so branding text stays centered
+  // against the receipt border instead of shifting off-center.
   const headerX = innerX + logoReservedWidth;
   const headerWidth = innerWidth - logoReservedWidth * 2;
-  const { text: institutionName, size: institutionSize } = fitReceiptInstitutionName(
+
+  const instMaxSize = u(13.5);
+  const instMinSize = u(11.2);
+  const fittedInst = fitReceiptInstitutionName(
     branding.institutionName,
     bold,
-    18,
+    instMaxSize,
     headerWidth,
   );
-  page.drawText(institutionName, {
-    x: centeredTextX(institutionName, bold, institutionSize, headerX, headerWidth),
-    y: y + height - 42,
-    size: institutionSize,
-    font: bold,
-    color: accent,
-  });
-  const campusSize = 13;
+  const institutionSize = Math.max(instMinSize, fittedInst.size);
+  const institutionLines =
+    bold.widthOfTextAtSize(fittedInst.text, institutionSize) <= headerWidth
+      ? [fittedInst.text]
+      : wrapReceiptText(branding.institutionName, bold, institutionSize, headerWidth);
+  const instLineHeight = institutionSize * 1.18;
+  const headerTopY = top - u(34);
+  const instEndY = drawCenteredLines(
+    page,
+    institutionLines,
+    bold,
+    institutionSize,
+    headerX,
+    headerWidth,
+    headerTopY,
+    instLineHeight,
+    accent,
+  );
+
+  const campusSize = u(10);
   const campusLines = wrapReceiptText(branding.campusName, bold, campusSize, headerWidth);
+  const campusStartY = instEndY - u(14.5);
   const campusEndY = drawCenteredLines(
     page,
     campusLines,
@@ -376,64 +388,86 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     campusSize,
     headerX,
     headerWidth,
-    y + height - 61,
-    14,
+    campusStartY,
+    u(12),
+    rgb(0.06, 0.09, 0.16),
   );
   let headerEndY = campusEndY;
   if (template.showInstitutionAddress) {
-    const addressSize = 9.5;
+    const addressSize = u(7.6);
     const addressLines = wrapReceiptText(branding.address ?? "", regular, addressSize, headerWidth);
-    const addressStartY = campusEndY - 13;
-    const addressEndY = drawCenteredLines(
-      page,
-      addressLines,
-      regular,
-      addressSize,
-      headerX,
-      headerWidth,
-      addressStartY,
-      11,
-    );
-    const contactSize = 9;
+    const addressStartY = headerEndY - u(11);
+    const addressEndY = addressLines.length
+      ? drawCenteredLines(
+          page,
+          addressLines,
+          regular,
+          addressSize,
+          headerX,
+          headerWidth,
+          addressStartY,
+          u(9.6),
+          rgb(0.28, 0.33, 0.41),
+        )
+      : headerEndY;
+    const contactSize = u(7.3);
     const contactText = [branding.contactPhone, branding.contactEmail]
       .filter(Boolean)
       .join("  |  ");
     const contactLines = wrapReceiptText(contactText, regular, contactSize, headerWidth);
-    const contactStartY = addressEndY - (addressLines.length ? 12 : 0);
-    headerEndY = drawCenteredLines(
-      page,
-      contactLines,
-      regular,
-      contactSize,
-      headerX,
-      headerWidth,
-      contactStartY,
-      10.5,
-    );
+    const contactStartY = addressEndY - (addressLines.length ? u(10.5) : u(11));
+    headerEndY = contactLines.length
+      ? drawCenteredLines(
+          page,
+          contactLines,
+          regular,
+          contactSize,
+          headerX,
+          headerWidth,
+          contactStartY,
+          u(9.2),
+          rgb(0.28, 0.33, 0.41),
+        )
+      : addressEndY;
   }
-  if (template.headerText) {
-    const affiliationSize = 8;
-    const affiliationLines = wrapReceiptText(
-      template.headerText,
-      bold,
-      affiliationSize,
-      headerWidth,
-    );
-    headerEndY = drawCenteredLines(
-      page,
-      affiliationLines,
-      bold,
-      affiliationSize,
-      headerX,
-      headerWidth,
-      headerEndY - 10,
-      9,
-      rgb(0.39, 0.45, 0.55),
-    );
+  const affiliationHeader = branding.academicUnitResolved
+    ? branding.affiliationLine
+    : template.headerText;
+  if (affiliationHeader) {
+    const affiliationSize = u(6.8);
+    const affiliationLines = wrapReceiptText(affiliationHeader, bold, affiliationSize, headerWidth);
+    headerEndY = affiliationLines.length
+      ? drawCenteredLines(
+          page,
+          affiliationLines,
+          bold,
+          affiliationSize,
+          headerX,
+          headerWidth,
+          headerEndY - u(10),
+          u(8.6),
+          rgb(0.39, 0.45, 0.55),
+        )
+      : headerEndY;
   }
-  // Preserve the previously approved receipt geometry while anchoring it to
-  // the final wrapped header line so longer campus addresses remain visible.
-  const titleLineY = headerEndY - 22;
+
+  if (logo && hasLogo) {
+    const headerScale = Math.min(logoEdge / logo.width, logoEdge / logo.height);
+    const drawnWidth = logo.width * headerScale;
+    const drawnHeight = logo.height * headerScale;
+    const headerBlockTop = headerTopY + institutionSize * 0.85;
+    const headerBlockBottom = headerEndY - u(2);
+    const centeredLogoY =
+      headerBlockBottom + (headerBlockTop - headerBlockBottom - drawnHeight) / 2;
+    page.drawImage(logo, {
+      x: innerX + u(4) + (logoEdge - drawnWidth) / 2,
+      y: Math.min(top - drawnHeight - u(8), Math.max(headerEndY - u(4), centeredLogoY)),
+      width: drawnWidth,
+      height: drawnHeight,
+    });
+  }
+
+  const titleLineY = headerEndY - u(17);
   page.drawLine({
     start: { x: innerX, y: titleLineY },
     end: { x: innerX + innerWidth, y: titleLineY },
@@ -441,25 +475,27 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     color: accent,
   });
   const receiptTitle = fit(template.title.toUpperCase(), 28);
-  const receiptTitleSize = receiptTitle.length > 18 ? 9 : 12;
+  const receiptTitleSize = receiptTitle.length > 18 ? u(7.6) : u(9.2);
   const receiptTitleWidth = bold.widthOfTextAtSize(receiptTitle, receiptTitleSize);
   const receiptTitleBoxWidth = Math.min(innerWidth, receiptTitleWidth + u(22));
+  const titleBoxHeight = u(19);
+  const titleBoxY = titleLineY - titleBoxHeight / 2;
   page.drawRectangle({
     x: x + (width - receiptTitleBoxWidth) / 2,
-    y: titleLineY - u(11),
+    y: titleBoxY,
     width: receiptTitleBoxWidth,
-    height: u(21),
+    height: titleBoxHeight,
     color: accent,
   });
   page.drawText(receiptTitle, {
     x: x + (width - receiptTitleWidth) / 2,
-    y: titleLineY - u(4),
+    y: titleBoxY + (titleBoxHeight - receiptTitleSize * 0.72) / 2,
     size: receiptTitleSize,
     font: bold,
     color: rgb(1, 1, 1),
   });
 
-  let cursor = titleLineY - u(31);
+  let cursor = titleLineY - u(24);
   const studentRows = [
     ["Student Name", payment.studentName, "Receipt No.", payment.receiptNumber],
     [
@@ -599,7 +635,6 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
         y: cursor - rowHeight / 2 - size / 3,
         size,
         font,
-        ...(index === 4 ? { color: paymentGreen } : {}),
       });
     });
     cursor -= rowHeight;
@@ -661,6 +696,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   totals.forEach(([label, amount], index) => {
     const cellX = innerX + (innerWidth * index) / totals.length;
     const cellWidth = innerWidth / totals.length;
+    const isPaidNow = index === 2;
     page.drawRectangle({
       x: cellX,
       y: totalsTop - totalsHeight,
@@ -668,7 +704,6 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       height: totalsHeight,
       borderWidth: 0.45,
       borderColor: rgb(0.55, 0.59, 0.63),
-      ...(index === 2 ? { color: paymentGreenPale } : {}),
     });
     const labelSize = u(4.5);
     page.drawText(label, {
@@ -676,7 +711,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       y: totalsTop - u(9),
       size: labelSize,
       font: bold,
-      color: index === 2 ? paymentGreen : rgb(0.2, 0.25, 0.32),
+      color: isPaidNow ? paymentGreen : rgb(0.2, 0.25, 0.32),
     });
     const amountText = money(amount);
     const amountSize = u(8.2);
@@ -685,7 +720,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       y: totalsTop - u(21),
       size: amountSize,
       font: bold,
-      color: index === 2 ? paymentGreen : index === 3 ? rgb(0.7, 0.12, 0.1) : accent,
+      color: isPaidNow ? paymentGreen : index === 3 ? rgb(0.7, 0.12, 0.1) : accent,
     });
   });
   const wordsY = totalsTop - totalsHeight - u(3);
@@ -700,19 +735,20 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   });
   page.drawText(`AMOUNT IN WORDS: ${fit(amountInWords(payment.amountMinor), 88)}`, {
     x: innerX + u(4),
-    y: wordsY - u(9),
+    y: wordsY - u(9.5),
     size: u(5.5),
     font: italic,
   });
 
   const paymentDetailsY = wordsY - u(19);
+  const paymentSectionHeight = u(12);
   drawSectionTitle(
     page,
     "PAYMENT DETAILS",
     innerX,
     paymentDetailsY,
     innerWidth,
-    u(12),
+    paymentSectionHeight,
     accent,
     officeBadge,
     bold,
@@ -722,9 +758,18 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   const isGatewayPayment = payment.method === "ONLINE";
   const gatewayId = getGatewayTransactionId(payment);
   const officeReference = officePaymentReference(payment);
-  const bankOrUpi = paymentChannelLabel(payment);
+  // Office collection method is already shown in Mode. Only repeat a distinct
+  // gateway channel/bank here; legacy office payments do not store bank detail.
+  const bankOrUpi = paymentBankOrUpi(payment);
   const paymentReferenceValue = isGatewayPayment ? (gatewayId ?? "-") : (officeReference ?? "-");
-  const detailColumns = [innerX, innerX + innerWidth / 3, innerX + (innerWidth * 2) / 3];
+  const detailColRatios = [0.28, 0.36, 0.36];
+  const detailColWidths = detailColRatios.map((ratio) => innerWidth * ratio);
+  const detailColumns = [
+    innerX,
+    innerX + (detailColWidths[0] ?? 0),
+    innerX + (detailColWidths[0] ?? 0) + (detailColWidths[1] ?? 0),
+  ];
+  const detailRowHeight = u(24.5);
   const detailValues: Array<[string, string]> = [
     ["Mode", template.showPaymentMethod ? payment.method.replaceAll("_", " ") : "Hidden"],
     ["Bank / UPI", bankOrUpi],
@@ -743,60 +788,61 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     const column = index % 3;
     const row = Math.floor(index / 3);
     const cellX = detailColumns[column] ?? innerX;
-    const cellY = paymentDetailsY - u(12) - u(row * 23);
-    const cellWidth = innerWidth / 3;
+    const cellWidth = detailColWidths[column] ?? innerWidth / 3;
+    const cellTop = paymentDetailsY - paymentSectionHeight - row * detailRowHeight;
     page.drawRectangle({
       x: cellX,
-      y: cellY - u(23),
+      y: cellTop - detailRowHeight,
       width: cellWidth,
-      height: u(23),
+      height: detailRowHeight,
       borderWidth: 0.35,
       borderColor: rgb(0.55, 0.59, 0.63),
-      ...(index === 3 ? { color: paymentGreenPale } : {}),
     });
-    const detailLabelSize = Math.min(6, cellWidth / (label.length * 0.52));
+    const detailLabelSize = Math.min(u(4.8), (cellWidth - u(8)) / Math.max(1, label.length * 0.52));
     page.drawText(label.toUpperCase(), {
-      x: cellX + u(3),
-      y: cellY - u(5),
+      x: cellX + u(4),
+      y: cellTop - u(7.5),
       size: detailLabelSize,
       font: bold,
       color: rgb(0.39, 0.45, 0.55),
     });
-    const detailValueSize = 6.5;
-    const valueLines = wrapReceiptText(value, regular, detailValueSize, cellWidth - u(6));
-    drawCenteredLines(
-      page,
-      valueLines.slice(0, 2),
-      regular,
-      detailValueSize,
-      cellX + u(3),
-      cellWidth - u(6),
-      cellY - u(12),
-      7.5,
-      index === 3 ? paymentGreen : rgb(0, 0, 0),
-    );
+    const detailValueSize = u(5.9);
+    const valueLines = wrapReceiptText(value, regular, detailValueSize, cellWidth - u(8));
+    valueLines.slice(0, 2).forEach((lineText, lineIndex) => {
+      page.drawText(lineText, {
+        x: cellX + u(4),
+        y: cellTop - u(15) - lineIndex * u(6.8),
+        size: detailValueSize,
+        font: regular,
+        color: rgb(0, 0, 0),
+      });
+    });
   });
-  const noteRowY = paymentDetailsY - u(74);
+  const noteRowHeight = u(17.5);
+  const noteRowY = paymentDetailsY - paymentSectionHeight - detailRowHeight * 2 - noteRowHeight;
   page.drawRectangle({
     x: innerX,
     y: noteRowY,
     width: innerWidth,
-    height: u(16),
+    height: noteRowHeight,
     borderWidth: 0.35,
     borderColor: rgb(0.55, 0.59, 0.63),
   });
   page.drawText("NOTE", {
-    x: innerX + u(3),
-    y: noteRowY + u(9),
-    size: u(4.3),
+    x: innerX + u(4),
+    y: noteRowY + noteRowHeight - u(6.5),
+    size: u(4.5),
     font: bold,
     color: rgb(0.39, 0.45, 0.55),
   });
-  page.drawText(fitTextToWidth(payment.note || "-", regular, u(5.1), innerWidth - u(10)), {
-    x: innerX + u(3),
-    y: noteRowY + u(3),
-    size: u(5.1),
-    font: regular,
+  const noteLines = wrapReceiptText(payment.note || "-", regular, u(5.2), innerWidth - u(8));
+  noteLines.slice(0, 2).forEach((lineText, lineIndex) => {
+    page.drawText(lineText, {
+      x: innerX + u(4),
+      y: noteRowY + noteRowHeight - u(12.5) - lineIndex * u(5.6),
+      size: u(5.2),
+      font: regular,
+    });
   });
 
   // Keep the footer pinned to the copy's lower edge, as in the approved layout.
@@ -845,7 +891,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       y: bottom + (top - bottom - logo.height * watermarkScale) / 2,
       width: logo.width * watermarkScale,
       height: logo.height * watermarkScale,
-      opacity: 0.025,
+      opacity: 0.08,
     });
   }
   return { top, bottom };
@@ -873,11 +919,12 @@ function drawSectionTitle(
     borderColor: accent,
     color: fill,
   });
-  const titleWidth = title.length * 4.1 * scale;
+  const titleSize = 7 * scale;
+  const titleWidth = bold.widthOfTextAtSize(title, titleSize);
   page.drawText(title, {
     x: x + (width - titleWidth) / 2,
-    y: cursor - height + 4 * scale,
-    size: 7 * scale,
+    y: cursor - height + (height - titleSize * 0.72) / 2,
+    size: titleSize,
     font: bold,
     color: inverse ? rgb(1, 1, 1) : accent,
   });

@@ -478,6 +478,9 @@ export async function handler(event: SettingsGraphqlEvent): Promise<unknown> {
               id: academicUnit.id,
               name: academicUnit.name,
               type: academicUnit.type,
+              curriculumOrAffiliationId: academicUnit.curriculumOrAffiliationId,
+              affiliationName: academicUnit.affiliationName,
+              affiliationNumber: academicUnit.affiliationNumber,
             })),
           },
         };

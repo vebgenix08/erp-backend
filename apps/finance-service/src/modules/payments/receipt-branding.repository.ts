@@ -11,6 +11,8 @@ export interface ReceiptBranding {
   academicYearName: string;
   className?: string;
   sectionName?: string;
+  affiliationLine?: string;
+  academicUnitResolved?: boolean;
   admissionNumber?: string;
   dateOfBirth?: string;
   collectedByName?: string;
@@ -29,6 +31,12 @@ interface InstitutionContext {
   } | null;
   campus: { id: string; name: string; code: string };
   academicYear: { id: string; name: string; code: string };
+  academicUnits?: Array<{
+    id: string;
+    curriculumOrAffiliationId: string;
+    affiliationName?: string;
+    affiliationNumber?: string;
+  }>;
 }
 
 interface StudentFinanceContext {
@@ -36,6 +44,38 @@ interface StudentFinanceContext {
   dateOfBirth?: string;
   className?: string;
   sectionName?: string;
+  academicUnitId?: string;
+}
+
+const affiliationLabels: Record<string, string> = {
+  CBSE: "CBSE",
+  STATE_BOARD: "State Board",
+  ICSE: "ICSE",
+  KARNATAKA_PUE: "Karnataka Pre-University Education",
+  BENGALURU_UNIVERSITY: "Bengaluru University",
+  AUTONOMOUS: "Autonomous",
+  STATE_TECHNICAL_BOARD: "State Technical Board",
+  INDEPENDENT: "Independent",
+  OTHER: "Other affiliation",
+  UNSPECIFIED: "",
+};
+
+export function receiptAffiliationLine(academicUnit?: {
+  curriculumOrAffiliationId: string;
+  affiliationName?: string;
+  affiliationNumber?: string;
+}) {
+  if (!academicUnit) return undefined;
+  const curriculumId = academicUnit.curriculumOrAffiliationId.trim().toUpperCase();
+  const name =
+    academicUnit.affiliationName?.trim() ||
+    affiliationLabels[curriculumId] ||
+    (curriculumId === "UNSPECIFIED" ? "" : curriculumId.replaceAll("_", " "));
+  if (!name) return undefined;
+  const parts = [`Affiliated to ${name}`];
+  const number = academicUnit.affiliationNumber?.trim();
+  if (number) parts.push(`Affiliation No. ${number}`);
+  return parts.join(" | ");
 }
 
 export function receiptAcademicYearLabel(academicYear: { name: string; code: string }) {
@@ -116,10 +156,16 @@ export async function getReceiptBranding(
   ]);
 
   const profile = institution.profile;
+  const academicUnit = student?.academicUnitId
+    ? institution.academicUnits?.find((unit) => unit.id === student.academicUnitId)
+    : undefined;
+  const affiliationLine = academicUnit ? receiptAffiliationLine(academicUnit) : undefined;
   const branding: ReceiptBranding = {
     institutionName: profile?.name ?? "Institution",
     campusName: institution.campus.name,
     academicYearName: receiptAcademicYearLabel(institution.academicYear),
+    ...(student?.academicUnitId ? { academicUnitResolved: true } : {}),
+    ...(affiliationLine ? { affiliationLine } : {}),
     ...(profile?.shortName ? { shortName: profile.shortName } : {}),
     ...(profile?.address ? { address: profile.address } : {}),
     ...(profile?.contactEmail ? { contactEmail: profile.contactEmail } : {}),

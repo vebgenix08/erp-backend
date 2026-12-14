@@ -5,7 +5,7 @@ import type { ReceiptBranding } from "./receipt-branding.repository";
 import {
   gatewayTransactionId as getGatewayTransactionId,
   officePaymentReference,
-  paymentChannelLabel,
+  paymentBankOrUpi,
   paymentReceivedBy,
 } from "./gateway-payment-display";
 export function toPaymentView(record: PaymentRecord) {
@@ -102,7 +102,7 @@ export function toReceiptView(
   const gatewayId = getGatewayTransactionId(record);
   const officeReference = officePaymentReference(record);
   const receivedBy = paymentReceivedBy(record, branding.collectedByName);
-  const channelLabel = paymentChannelLabel(record);
+  const channelLabel = paymentBankOrUpi(record);
   const allocatedByCharge = new Map(
     record.allocations.flatMap((allocation) =>
       (allocation.chargeAllocations ?? []).map(
@@ -148,7 +148,9 @@ export function toReceiptView(
       phone: template.showInstitutionAddress ? (branding.contactPhone ?? "") : "",
       email: template.showInstitutionAddress ? (branding.contactEmail ?? "") : "",
       website: "",
-      affiliation: template.headerText ?? "",
+      affiliation: branding.academicUnitResolved
+        ? (branding.affiliationLine ?? "")
+        : (template.headerText ?? ""),
       logoUrl: toDataUrl(),
     },
     receipt: {
@@ -220,9 +222,13 @@ export function toReceiptView(
   const bankOrUpi = escapeHtml(channelLabel);
   const note = record.note ? `<p><strong>Note:</strong> ${escapeHtml(record.note)}</p>` : "";
   const institutionName = escapeHtml(branding.institutionName);
+  const affiliationLine = branding.academicUnitResolved
+    ? branding.affiliationLine
+    : (template.headerText ?? "");
+  const affiliation = affiliationLine ? `<p>${escapeHtml(affiliationLine)}</p>` : "";
   const institutionAddress = template.showInstitutionAddress
     ? escapeHtml(
-        [branding.campusName, branding.address, branding.contactPhone, branding.contactEmail]
+        [branding.address, branding.contactPhone, branding.contactEmail]
           .filter(Boolean)
           .join(" · "),
       )
@@ -254,7 +260,7 @@ export function toReceiptView(
   <body>
     <main class="receipt">
       ${watermark}
-      <header class="institution"><strong>${institutionName}</strong><p>${escapeHtml(branding.campusName)}</p><p>${institutionAddress}</p></header>
+      <header class="institution"><strong>${institutionName}</strong><p>${escapeHtml(branding.campusName)}</p><p>${institutionAddress}</p>${affiliation}</header>
       <h1>${escapeHtml(template.title)}</h1>
       <p>Receipt: <strong>${escapeHtml(record.receiptNumber)}</strong> · Student: <strong>${escapeHtml(record.studentName)}</strong> · Admission No.: <strong>${escapeHtml(branding.admissionNumber ?? "-")}</strong> · Date: ${escapeHtml(displayDate(record.paidAt))}</p>
       <table class="particulars"><thead><tr><th>Particulars</th><th class="amount">Amount</th></tr></thead><tbody>${lines}</tbody></table>

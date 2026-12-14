@@ -45,6 +45,11 @@ export function paymentChannelLabel(payment: GatewayPayment) {
   return safeBank ? `${label} · ${safeBank}` : label;
 }
 
+/** Office method is already shown in the receipt's Mode field. */
+export function paymentBankOrUpi(payment: GatewayPayment) {
+  return payment.method === "ONLINE" ? paymentChannelLabel(payment) : "-";
+}
+
 export function paymentReceivedBy(payment: GatewayPayment, collectedByName?: string) {
   return payment.method === "ONLINE"
     ? "System – Razorpay"

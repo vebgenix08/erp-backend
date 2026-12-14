@@ -115,6 +115,8 @@ export class InMemoryCampusAcademicUnitRepository implements CampusAcademicUnitR
       name: input.name ?? current.name,
       curriculumOrAffiliationId:
         input.curriculumOrAffiliationId ?? current.curriculumOrAffiliationId,
+      affiliationName: input.affiliationName ?? current.affiliationName,
+      affiliationNumber: input.affiliationNumber ?? current.affiliationNumber,
       status,
       updatedAt: new Date(),
       deactivatedAt: status === "INACTIVE" ? (current.deactivatedAt ?? new Date()) : undefined,
@@ -171,6 +173,8 @@ class MongoCampusAcademicUnitRepository implements CampusAcademicUnitRepository 
       name: input.name ?? current.name,
       curriculumOrAffiliationId:
         input.curriculumOrAffiliationId ?? current.curriculumOrAffiliationId,
+      affiliationName: input.affiliationName ?? current.affiliationName,
+      affiliationNumber: input.affiliationNumber ?? current.affiliationNumber,
       status,
       updatedAt: new Date(),
       deactivatedAt: status === "INACTIVE" ? (current.deactivatedAt ?? new Date()) : undefined,

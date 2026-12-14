@@ -8,6 +8,7 @@ import {
   listPrograms,
   updateProgram,
 } from "../modules/programs/programs.service";
+import { programRepository } from "../modules/programs/programs.repository";
 import {
   createClass,
   deactivateClass,
@@ -959,12 +960,18 @@ export async function handler(event: Event): Promise<unknown> {
         classId ? classRepository.getById(tenantId.trim(), classId) : null,
         sectionId ? sectionRepository.getById(tenantId.trim(), sectionId) : null,
       ]);
+      const program = academicClass
+        ? await programRepository.getById(tenantId.trim(), academicClass.programId)
+        : null;
       return {
         result: {
           admissionNumber: record.student.admissionNumber,
           dateOfBirth: record.student.dateOfBirth?.toISOString(),
           className: academicClass?.name,
           sectionName: section?.name,
+          ...(program && academicClass && program.campusId === academicClass.campusId
+            ? { academicUnitId: program.academicUnitId }
+            : {}),
         },
       };
     }
