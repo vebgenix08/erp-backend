@@ -500,6 +500,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   );
   // The three student rows occupy 39 scaled units; avoid an extra 8-unit gap.
   cursor -= u(39);
+  if (layout.fullPage) cursor -= u(10);
 
   cursor = drawSectionTitle(
     page,
@@ -568,7 +569,11 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       });
   });
 
-  const rowHeight = Math.min(u(17), Math.max(u(7), (cursor - y - u(245)) / rows.length));
+  const minimumRowHeight = u(layout.fullPage ? 9 : 7);
+  const rowHeight = Math.min(
+    u(17),
+    Math.max(minimumRowHeight, (cursor - y - u(245)) / rows.length),
+  );
   rows.forEach((row, rowIndex) => {
     page.drawRectangle({
       x: innerX,
@@ -656,7 +661,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       color: accent,
     });
   });
-  cursor = totalRowY - u(3);
+  cursor = totalRowY - u(layout.fullPage ? 7 : 3);
 
   const totals = [
     ["TOTAL FEE", totalOrder],
@@ -713,7 +718,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     font: italic,
   });
 
-  const paymentDetailsY = wordsY - u(15);
+  const paymentDetailsY = wordsY - u(layout.fullPage ? 21 : 15);
   drawSectionTitle(
     page,
     "PAYMENT DETAILS",
@@ -747,17 +752,18 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       template.showPaymentReference ? paymentReferenceValue : "Hidden",
     ],
   ];
+  const detailRowHeight = layout.fullPage ? 25 : 23;
   detailValues.forEach(([label, value], index) => {
     const column = index % 3;
     const row = Math.floor(index / 3);
     const cellX = detailColumns[column] ?? innerX;
-    const cellY = paymentDetailsY - u(12) - u(row * 23);
+    const cellY = paymentDetailsY - u(12 + row * detailRowHeight);
     const cellWidth = innerWidth / 3;
     page.drawRectangle({
       x: cellX,
-      y: cellY - u(23),
+      y: cellY - u(detailRowHeight),
       width: cellWidth,
-      height: u(23),
+      height: u(detailRowHeight),
       borderWidth: 0.35,
       borderColor: rgb(0.55, 0.59, 0.63),
       ...(index === 3 ? { color: paymentGreenPale } : {}),
@@ -784,7 +790,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       index === 3 ? paymentGreen : rgb(0, 0, 0),
     );
   });
-  const noteRowY = paymentDetailsY - u(74);
+  const noteRowY = paymentDetailsY - u(12 + 2 * detailRowHeight + 16);
   page.drawRectangle({
     x: innerX,
     y: noteRowY,
@@ -807,8 +813,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     font: regular,
   });
 
-  const footerGap = layout.fullPage ? 64 : 32;
-  const footerY = Math.max(y + u(8), noteRowY - u(footerGap));
+  const footerY = Math.max(y + u(8), noteRowY - u(32));
   page.drawText(
     fit(
       template.footerText ||
