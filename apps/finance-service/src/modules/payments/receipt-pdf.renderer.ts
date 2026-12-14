@@ -254,6 +254,7 @@ export async function renderReceiptPdf(
     y: margin,
     width: copyWidth,
     height: copyHeight,
+    fullPage,
     label: "STUDENT COPY",
     accent,
     badge: accent,
@@ -277,6 +278,7 @@ export async function renderReceiptPdf(
       y: margin,
       width: copyWidth,
       height: copyHeight,
+      fullPage: false,
       label: "OFFICE COPY",
       accent,
       badge: officeBadge,
@@ -298,6 +300,7 @@ interface CopyLayout {
   y: number;
   width: number;
   height: number;
+  fullPage: boolean;
   label: string;
   accent: ReturnType<typeof rgb>;
   badge: ReturnType<typeof rgb>;
@@ -804,7 +807,8 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     font: regular,
   });
 
-  const footerY = Math.max(y + u(8), noteRowY - u(32));
+  const footerGap = layout.fullPage ? 64 : 32;
+  const footerY = Math.max(y + u(8), noteRowY - u(footerGap));
   page.drawText(
     fit(
       template.footerText ||
