@@ -118,9 +118,8 @@ export function fitReceiptInstitutionName(
 }
 
 export function receiptCopyScale(width: number, height: number) {
-  // Preserve the approved receipt size on both A4 half-sheet and full-page
-  // output. Do not auto-enlarge a copy to fill the selected paper size.
-  return Math.min(1.08, width / 390, height / 535);
+  // Preserve the scale used by the approved renderer for each copy size.
+  return Math.min(width / 390, height / 535);
 }
 
 function centeredTextX(text: string, font: PDFFont, size: number, x: number, width: number) {

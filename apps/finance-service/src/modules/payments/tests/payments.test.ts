@@ -33,7 +33,7 @@ import {
 
 test("receipt PDF preserves the approved scale for half-page and full-page copies", () => {
   assert.equal(Math.round(receiptCopyScale(403, 571) * 1000) / 1000, 1.033);
-  assert.equal(receiptCopyScale(547, 794), 1.08);
+  assert.equal(Math.round(receiptCopyScale(547, 794) * 1000) / 1000, 1.403);
 });
 
 test("online receipt display keeps gateway IDs out of method and office reference fields", () => {
