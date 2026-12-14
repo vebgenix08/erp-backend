@@ -318,16 +318,17 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   const innerWidth = width - pad * 2;
 
   const top = y + height;
+  const copyBadgeHeight = u(12);
   page.drawRectangle({
     x: x + width - u(86),
-    y: y + height - u(18),
+    y: top - copyBadgeHeight,
     width: u(72),
-    height: u(18),
+    height: copyBadgeHeight,
     color: badge,
   });
   page.drawText(layout.label, {
     x: x + width - u(78),
-    y: y + height - u(13),
+    y: top - u(8),
     size: u(7.5),
     font: bold,
     color: rgb(1, 1, 1),
@@ -357,7 +358,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   );
   page.drawText(institutionName, {
     x: centeredTextX(institutionName, bold, institutionSize, headerX, headerWidth),
-    y: y + height - 42,
+    y: top - 44,
     size: institutionSize,
     font: bold,
     color: accent,
