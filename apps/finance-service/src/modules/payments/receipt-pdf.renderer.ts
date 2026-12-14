@@ -426,32 +426,24 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       rgb(0.39, 0.45, 0.55),
     );
   }
-  // Reserve space below the last wrapped header line before the title banner.
-  // The title previously crossed the header baseline whenever the address
-  // wrapped, making the campus email look clipped by the banner.
-  const receiptTitle = ascii(template.title.toUpperCase());
-  const receiptTitleSize = Math.min(
-    12,
-    (innerWidth - u(22)) / bold.widthOfTextAtSize(receiptTitle, 1),
-  );
-  const receiptTitleWidth = bold.widthOfTextAtSize(receiptTitle, receiptTitleSize);
-  const receiptTitleHeight = u(21);
-  // Keep the exact title/banner position from the earlier approved receipt
-  // layout, anchored below the final wrapped header line.
-  const titleLineY = headerEndY - u(22);
-  const receiptTitleBottom = titleLineY - u(11);
+  // Preserve the previously approved receipt geometry while anchoring it to
+  // the final wrapped header line so longer campus addresses remain visible.
+  const titleLineY = headerEndY - 22;
   page.drawLine({
     start: { x: innerX, y: titleLineY },
     end: { x: innerX + innerWidth, y: titleLineY },
     thickness: 0.8,
     color: accent,
   });
+  const receiptTitle = fit(template.title.toUpperCase(), 28);
+  const receiptTitleSize = receiptTitle.length > 18 ? 9 : 12;
+  const receiptTitleWidth = bold.widthOfTextAtSize(receiptTitle, receiptTitleSize);
   const receiptTitleBoxWidth = Math.min(innerWidth, receiptTitleWidth + u(22));
   page.drawRectangle({
     x: x + (width - receiptTitleBoxWidth) / 2,
-    y: receiptTitleBottom,
+    y: titleLineY - u(11),
     width: receiptTitleBoxWidth,
-    height: receiptTitleHeight,
+    height: u(21),
     color: accent,
   });
   page.drawText(receiptTitle, {
@@ -462,7 +454,6 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     color: rgb(1, 1, 1),
   });
 
-  // Preserve the original body position below the receipt title.
   let cursor = titleLineY - u(31);
   const studentRows = [
     ["Student Name", payment.studentName, "Receipt No.", payment.receiptNumber],
@@ -495,7 +486,6 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     pale,
     scale,
   );
-  // Preserve the approved spacing between the student summary and fee table.
   cursor -= u(55);
 
   cursor = drawSectionTitle(
