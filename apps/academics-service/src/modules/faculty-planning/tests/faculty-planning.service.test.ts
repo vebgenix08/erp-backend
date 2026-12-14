@@ -128,7 +128,7 @@ test("teacher assignment listing can be scoped to a batch of subject offerings",
     ["assignment-two"],
   );
 });
-test("teacher eligibility must match the offering catalogue subject", async () => {
+test("registered teachers can be assigned without a separate qualification reference", async () => {
   const store = new InMemoryPlanningStore();
   await store.insert("curriculum_subjects", "tenant", {
     _id: "mathematics-plan",
@@ -164,19 +164,17 @@ test("teacher eligibility must match the offering catalogue subject", async () =
     ctx,
     { store },
   );
-  await assert.rejects(
-    assignOfferingTeacher(
-      {
-        subjectOfferingId: "mathematics-offering",
-        employeeId: "teacher",
-        assignmentRole: "PRIMARY",
-        effectiveFrom: "2026-06-01",
-      },
-      ctx,
-      { store },
-    ),
-    /eligibility override reason is required/,
+  const assignment = await assignOfferingTeacher(
+    {
+      subjectOfferingId: "mathematics-offering",
+      employeeId: "teacher",
+      assignmentRole: "PRIMARY",
+      effectiveFrom: "2026-06-01",
+    },
+    ctx,
+    { store },
   );
+  assert.equal(assignment.eligibilityStatus, "NOT_REQUIRED");
 });
 test("replacing a primary teacher closes the previous assignment without deleting history", async () => {
   const store = new InMemoryPlanningStore();

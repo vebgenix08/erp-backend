@@ -994,8 +994,9 @@ async function calculateTimetableReadiness(
       const curriculum = curriculumSubjects.find(
         (item) => item.id === offering.curriculumSubjectId,
       );
-      if (
-        !curriculum ||
+      if (!curriculum) {
+        messages.push("Offering curriculum subject is missing");
+      } else if (
         !eligibility.some(
           (item) =>
             item.employeeId === assignment.employeeId &&
@@ -1003,10 +1004,10 @@ async function calculateTimetableReadiness(
             coversOffering(item, offering),
         )
       ) {
-        if (
-          assignment.eligibilityStatus !== "OVERRIDDEN" ||
-          !String(assignment.eligibilityOverrideReason ?? "").trim()
-        )
+        const validOverride =
+          assignment.eligibilityStatus === "OVERRIDDEN" &&
+          Boolean(String(assignment.eligibilityOverrideReason ?? "").trim());
+        if (assignment.eligibilityStatus !== "NOT_REQUIRED" && !validOverride)
           messages.push("Primary teacher eligibility is missing");
       }
     }

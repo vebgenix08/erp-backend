@@ -80,17 +80,12 @@ test("persistent timetable use cases validate a ready offering", async () => {
     employeeId: "teacher",
     assignmentRole: "PRIMARY",
     effectiveFrom: new Date("2026-06-01"),
-    eligibilityStatus: "VERIFIED",
+    eligibilityStatus: "NOT_REQUIRED",
   });
   await seed("employee_campus_assignments", "campus-access", {
     employeeId: "teacher",
     campusId: "campus",
     availableForTeaching: true,
-    effectiveFrom: new Date("2026-06-01"),
-  });
-  await seed("teacher_subject_eligibility", "eligibility", {
-    employeeId: "teacher",
-    subjectCatalogueId: "mathematics",
     effectiveFrom: new Date("2026-06-01"),
   });
   const periodSet = await createPeriodSetRecord(

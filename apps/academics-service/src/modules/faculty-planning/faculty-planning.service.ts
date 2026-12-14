@@ -284,8 +284,6 @@ export async function assignOfferingTeacher(
   });
   const eligible = eligibility.some(covers),
     overrideReason = optionalText(input, "eligibilityOverrideReason");
-  if (!eligible && !overrideReason)
-    throw new ConflictError("eligibility override reason is required");
   const overlaps = (record: PlanningDocument) => {
     const from = new Date(String(record.effectiveFrom)).getTime(),
       until = record.effectiveUntil
@@ -341,7 +339,7 @@ export async function assignOfferingTeacher(
         : {}),
       effectiveFrom,
       ...(effectiveUntil ? { effectiveUntil } : {}),
-      eligibilityStatus: eligible ? "VERIFIED" : "OVERRIDDEN",
+      eligibilityStatus: eligible ? "VERIFIED" : overrideReason ? "OVERRIDDEN" : "NOT_REQUIRED",
       ...(overrideReason
         ? { eligibilityOverrideReason: overrideReason, eligibilityOverriddenBy: actor(ctx) }
         : {}),
