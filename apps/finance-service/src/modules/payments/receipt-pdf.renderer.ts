@@ -436,8 +436,10 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   );
   const receiptTitleWidth = bold.widthOfTextAtSize(receiptTitle, receiptTitleSize);
   const receiptTitleHeight = u(21);
-  const receiptTitleBottom = headerEndY - u(9) - receiptTitleHeight;
-  const titleLineY = receiptTitleBottom + receiptTitleHeight / 2;
+  // Keep the exact title/banner position from the earlier approved receipt
+  // layout, anchored below the final wrapped header line.
+  const titleLineY = headerEndY - u(22);
+  const receiptTitleBottom = titleLineY - u(11);
   page.drawLine({
     start: { x: innerX, y: titleLineY },
     end: { x: innerX + innerWidth, y: titleLineY },
@@ -454,14 +456,14 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   });
   page.drawText(receiptTitle, {
     x: x + (width - receiptTitleWidth) / 2,
-    y: receiptTitleBottom + u(7),
+    y: titleLineY - u(4),
     size: receiptTitleSize,
     font: bold,
     color: rgb(1, 1, 1),
   });
 
-  // Preserve the original clear gap below the receipt title.
-  let cursor = receiptTitleBottom - u(20);
+  // Preserve the original body position below the receipt title.
+  let cursor = titleLineY - u(31);
   const studentRows = [
     ["Student Name", payment.studentName, "Receipt No.", payment.receiptNumber],
     [
