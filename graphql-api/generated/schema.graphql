@@ -3348,6 +3348,7 @@ type AssessmentDefinition {
   campusId: ID!
   academicYearId: ID!
   classId: ID
+  """Academic subject offering that owns this institution test; null remains valid for legacy tests."""
   subjectOfferingId: ID
   name: String!
   assessmentKind: AssessmentKind!
