@@ -31,6 +31,7 @@ export interface AssessmentDefinitionRecord {
   campusId: string;
   academicYearId: string;
   classId?: string;
+  subjectOfferingId?: string;
   name: string;
   assessmentKind: AssessmentKind;
   assessmentDate: string;

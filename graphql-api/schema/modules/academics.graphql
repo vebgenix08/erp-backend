@@ -1987,6 +1987,7 @@ input SaveAssessmentDefinitionInput {
   campusId: ID!
   academicYearId: ID!
   classId: ID
+  subjectOfferingId: ID
   name: String!
   assessmentKind: AssessmentKind
   assessmentDate: AWSDate!
@@ -2069,6 +2070,7 @@ type AssessmentDefinition {
   campusId: ID!
   academicYearId: ID!
   classId: ID
+  subjectOfferingId: ID
   name: String!
   assessmentKind: AssessmentKind!
   assessmentDate: AWSDate!

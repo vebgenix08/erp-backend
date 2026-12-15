@@ -402,12 +402,104 @@ export async function saveAssessmentDefinition(
   if (input.expectedVersion !== undefined && input.expectedVersion !== existing?.version) {
     throw new ConflictError("assessment definition version is stale");
   }
+  const store = deps.store ?? planningStore();
+  let subjectOfferingId: string | undefined;
+  let classId = input.classId;
+  if (input.assessmentKind === "INSTITUTION_TEST") {
+    if (!input.subjectOfferingId) {
+      throw new ValidationError([
+        {
+          field: "subjectOfferingId",
+          message: "select the class, section or course subject for this institution test",
+        },
+      ]);
+    }
+    const offering = await store.get("subject_offerings", tenantId, input.subjectOfferingId);
+    if (
+      !offering ||
+      offering.status !== "ACTIVE" ||
+      offering.campusId !== input.campusId ||
+      offering.academicYearId !== input.academicYearId
+    ) {
+      throw new ValidationError([
+        {
+          field: "subjectOfferingId",
+          message: "subject offering must be active in the selected campus and academic year",
+        },
+      ]);
+    }
+    const plan = await store.get(
+      "academic_year_subject_plans",
+      tenantId,
+      String(offering.subjectPlanId ?? ""),
+    );
+    if (
+      !plan ||
+      plan.status !== "ACTIVE" ||
+      plan.campusId !== input.campusId ||
+      plan.academicYearId !== input.academicYearId ||
+      !plan.academicLevelId
+    ) {
+      throw new ValidationError([
+        {
+          field: "subjectOfferingId",
+          message: "subject offering is not linked to an active class or course level",
+        },
+      ]);
+    }
+    const offeringClassId = String(plan.academicLevelId);
+    if (classId && classId !== offeringClassId) {
+      throw new ValidationError([
+        {
+          field: "subjectOfferingId",
+          message: "subject offering does not belong to the selected class or course level",
+        },
+      ]);
+    }
+    if (offering.sectionId) {
+      const section = await store.get("academics_sections", tenantId, String(offering.sectionId));
+      if (
+        !section ||
+        section.status !== "ACTIVE" ||
+        section.campusId !== input.campusId ||
+        section.classId !== offeringClassId
+      ) {
+        throw new ValidationError([
+          {
+            field: "subjectOfferingId",
+            message:
+              "subject offering section does not belong to the selected class or course level",
+          },
+        ]);
+      }
+    }
+    if (offering.subjectBatchId) {
+      const batch = await store.get("subject_batches", tenantId, String(offering.subjectBatchId));
+      if (
+        !batch ||
+        batch.status !== "ACTIVE" ||
+        batch.campusId !== input.campusId ||
+        batch.academicYearId !== input.academicYearId ||
+        batch.academicLevelId !== offeringClassId
+      ) {
+        throw new ValidationError([
+          {
+            field: "subjectOfferingId",
+            message: "subject offering batch does not belong to the selected class or course level",
+          },
+        ]);
+      }
+    }
+    classId = offeringClassId;
+    subjectOfferingId = input.subjectOfferingId;
+  }
   const record: AssessmentDefinitionRecord = {
     id: existing?.id ?? `assessment_${crypto.randomUUID()}`,
     tenantId,
     campusId: input.campusId,
     academicYearId: input.academicYearId,
-    ...(input.classId ? { classId: input.classId } : {}),
+    ...(classId ? { classId } : {}),
+    ...(subjectOfferingId ? { subjectOfferingId } : {}),
     name: input.name,
     assessmentKind: input.assessmentKind,
     assessmentDate: input.assessmentDate,
@@ -533,12 +625,44 @@ async function marksWorkspace(
   const definitions = (
     await repository.listDefinitions(tenant(context), workload.academicYear.id)
   ).map(normalizedAssessment);
-  const assessments = definitions.filter(
+  const unscopedTests = definitions.filter(
     (definition) =>
-      definition.status !== "DRAFT" &&
-      definition.campusId === selectedOffering.campusId &&
-      (!definition.classId || definition.classId === selectedOffering.classId),
+      definition.assessmentKind === "INSTITUTION_TEST" && !definition.subjectOfferingId,
   );
+  const legacySubjectByAssessment = new Map<string, string>();
+  if (unscopedTests.length) {
+    const legacySheets = await repository.listSheetsForAcademicYear(
+      tenant(context),
+      workload.academicYear.id,
+    );
+    for (const definition of unscopedTests) {
+      const offeringIds = new Set(
+        legacySheets
+          .filter((sheet) => sheet.assessmentId === definition.id)
+          .map((sheet) => sheet.subjectOfferingId),
+      );
+      if (offeringIds.size === 1) {
+        legacySubjectByAssessment.set(definition.id, [...offeringIds][0]!);
+      }
+    }
+  }
+  const assessments = definitions
+    .filter(
+      (definition) =>
+        definition.status !== "DRAFT" &&
+        definition.campusId === selectedOffering.campusId &&
+        (!definition.classId || definition.classId === selectedOffering.classId) &&
+        (definition.assessmentKind === "EXAMINATION"
+          ? true
+          : (definition.subjectOfferingId ?? legacySubjectByAssessment.get(definition.id)) ===
+            selectedOffering.id),
+    )
+    .map((definition) => {
+      const inferredSubjectOfferingId = legacySubjectByAssessment.get(definition.id);
+      return !definition.subjectOfferingId && inferredSubjectOfferingId
+        ? { ...definition, subjectOfferingId: inferredSubjectOfferingId }
+        : definition;
+    });
   const selectedAssessment = input.assessmentId
     ? assessments.find((assessment) => assessment.id === input.assessmentId)
     : (assessments.find((assessment) => assessment.status === "OPEN") ?? assessments[0]);

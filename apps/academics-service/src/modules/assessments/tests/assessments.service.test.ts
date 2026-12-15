@@ -120,6 +120,7 @@ const workload: TeacherWorkloadWorkspace = {
 async function dependencies() {
   const store = new InMemoryPlanningStore();
   const students = new InMemoryStudentRepository();
+  await seedSubjectOffering(store, "offering-mathematics", "plan-mathematics", "class-eight");
   for (const [index, name] of ["Aarav Sharma", "Bhavya Patel"].entries()) {
     await students.createFromAdmission(
       tenantId,
@@ -154,6 +155,7 @@ async function dependencies() {
       campusId: "campus-main",
       academicYearId,
       classId: "class-eight",
+      subjectOfferingId: "offering-mathematics",
       name: "Unit Test 2",
       assessmentDate: "2026-08-20",
       attendanceWindowStart: "2026-08-01",
@@ -192,6 +194,46 @@ async function dependencies() {
   return { ...deps, assessment, roster };
 }
 
+async function seedSubjectOffering(
+  store: InMemoryPlanningStore,
+  offeringId: string,
+  planId: string,
+  academicLevelId: string,
+  campusId = "campus-main",
+  offeringAcademicYearId = academicYearId,
+) {
+  const sectionId = `${offeringId}-section`;
+  await store.insert("academic_year_subject_plans", tenantId, {
+    _id: planId,
+    id: planId,
+    tenantId,
+    campusId,
+    academicYearId: offeringAcademicYearId,
+    academicLevelId,
+    status: "ACTIVE",
+  });
+  await store.insert("academics_sections", tenantId, {
+    _id: sectionId,
+    id: sectionId,
+    tenantId,
+    campusId,
+    classId: academicLevelId,
+    status: "ACTIVE",
+  });
+  await store.insert("subject_offerings", tenantId, {
+    _id: offeringId,
+    id: offeringId,
+    tenantId,
+    campusId,
+    academicYearId: offeringAcademicYearId,
+    subjectPlanId: planId,
+    subjectName: offeringId.includes("english") ? "English" : "Mathematics",
+    targetType: "SECTION",
+    sectionId,
+    status: "ACTIVE",
+  });
+}
+
 test("teacher marks workspace uses assigned offering, active roster and submitted attendance", async () => {
   const deps = await dependencies();
   const result = await getTeacherMarksWorkspace({ academicYearId }, context("TEACHER"), deps);
@@ -210,6 +252,133 @@ test("teacher marks workspace uses assigned offering, active roster and submitte
   assert.deepEqual(
     result.students.map((student) => student.attendanceAttended),
     [1, 0],
+  );
+});
+
+test("institution-test definitions are visible only for their linked subject offering", async () => {
+  const deps = await dependencies();
+  await seedSubjectOffering(deps.store, "offering-english", "plan-english", "class-eight");
+  const englishWorkload = structuredClone(workload);
+  englishWorkload.assignments.push({
+    ...englishWorkload.assignments[0]!,
+    id: "assignment-english",
+    subjectOfferingId: "offering-english",
+    subjectName: "English",
+  });
+  const result = await getTeacherMarksWorkspace(
+    { academicYearId, subjectOfferingId: "offering-english" },
+    context("TEACHER"),
+    { ...deps, workspaceReader: async () => englishWorkload },
+  );
+  assert.equal(result.selectedOffering?.id, "offering-english");
+  assert.equal(
+    result.assessments.some((item) => item.id === deps.assessment.id),
+    false,
+  );
+  await assert.rejects(
+    getTeacherMarksWorkspace(
+      {
+        academicYearId,
+        subjectOfferingId: "offering-english",
+        assessmentId: deps.assessment.id,
+      },
+      context("TEACHER"),
+      { ...deps, workspaceReader: async () => englishWorkload },
+    ),
+    /assessment is not available for the selected offering/,
+  );
+});
+
+test("legacy institution tests with marks from one offering are inferred to that subject", async () => {
+  const deps = await dependencies();
+  const legacy = structuredClone(deps.assessment);
+  legacy.id = "assessment-legacy-unscoped";
+  delete legacy.subjectOfferingId;
+  await deps.repository.saveDefinition(legacy);
+  await deps.repository.saveSheet({
+    id: "sheet-legacy-mathematics",
+    tenantId,
+    employeeId: workload.teacher.id,
+    academicYearId,
+    campusId: "campus-main",
+    assessmentId: legacy.id,
+    subjectOfferingId: "offering-mathematics",
+    teacherName: workload.teacher.fullName,
+    subjectName: "Mathematics",
+    classId: "class-eight",
+    className: "Class 8",
+    sectionName: "Section A",
+    status: "LOCKED",
+    students: [],
+    version: 1,
+    createdBy: "teacher-user",
+    createdAt: "2026-08-20T09:00:00.000Z",
+    updatedBy: "hod-user",
+    updatedAt: "2026-08-20T10:00:00.000Z",
+    lockedBy: "hod-user",
+    lockedAt: "2026-08-20T10:00:00.000Z",
+  });
+  const englishWorkload = structuredClone(workload);
+  englishWorkload.assignments.push({
+    ...englishWorkload.assignments[0]!,
+    id: "assignment-english",
+    subjectOfferingId: "offering-english",
+    subjectName: "English",
+  });
+  await seedSubjectOffering(deps.store, "offering-english", "plan-english", "class-eight");
+
+  const english = await getTeacherMarksWorkspace(
+    { academicYearId, subjectOfferingId: "offering-english" },
+    context("TEACHER"),
+    { ...deps, workspaceReader: async () => englishWorkload },
+  );
+  const mathematics = await getTeacherMarksWorkspace(
+    { academicYearId, subjectOfferingId: "offering-mathematics" },
+    context("TEACHER"),
+    deps,
+  );
+
+  assert.equal(
+    english.assessments.some((item) => item.id === legacy.id),
+    false,
+  );
+  assert.equal(
+    mathematics.assessments.find((item) => item.id === legacy.id)?.subjectOfferingId,
+    "offering-mathematics",
+  );
+});
+
+test("institution tests reject missing or mismatched subject offerings", async () => {
+  const store = new InMemoryPlanningStore();
+  const repository = new PlanningAssessmentRepository(store);
+  await seedSubjectOffering(store, "offering-other", "plan-other", "class-nine");
+  const deps = { store, repository };
+  const baseInput = {
+    campusId: "campus-main",
+    academicYearId,
+    classId: "class-eight",
+    name: "Subject scope check",
+    assessmentDate: "2026-08-20",
+    attendanceWindowStart: "2026-08-01",
+    attendanceWindowEnd: "2026-08-19",
+    maximumMarks: 25,
+    sequence: 1,
+  };
+  await assert.rejects(
+    saveAssessmentDefinition(baseInput, context("TENANT_ADMIN"), deps),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some((field) => field.field === "subjectOfferingId"),
+  );
+  await assert.rejects(
+    saveAssessmentDefinition(
+      { ...baseInput, subjectOfferingId: "offering-other" },
+      context("TENANT_ADMIN"),
+      deps,
+    ),
+    (error: unknown) =>
+      error instanceof ValidationError &&
+      error.details.fields.some((field) => field.message.includes("does not belong")),
   );
 });
 
@@ -292,12 +461,18 @@ test("submitted marks keep their original roster when a student enrolls later", 
 test("tenant admin can delete only a draft assessment definition", async () => {
   const store = new InMemoryPlanningStore();
   const repository = new PlanningAssessmentRepository(store);
-  const deps = { repository, now: () => new Date("2026-08-20T10:00:00.000Z") };
+  await seedSubjectOffering(store, "offering-mathematics", "plan-mathematics", "class-eight");
+  const deps = {
+    repository,
+    store,
+    now: () => new Date("2026-08-20T10:00:00.000Z"),
+  };
   const draft = await saveAssessmentDefinition(
     {
       campusId: "campus-main",
       academicYearId,
       classId: "class-eight",
+      subjectOfferingId: "offering-mathematics",
       name: "Temporary verification test",
       assessmentDate: "2026-08-20",
       attendanceWindowStart: "2026-08-01",
@@ -323,6 +498,8 @@ test("tenant admin can delete only a draft assessment definition", async () => {
     {
       campusId: "campus-main",
       academicYearId,
+      classId: "class-eight",
+      subjectOfferingId: "offering-mathematics",
       name: "Published verification test",
       assessmentDate: "2026-08-21",
       attendanceWindowStart: "2026-08-01",
@@ -586,6 +763,7 @@ test("rubric gradebooks calculate results and require moderation before locking"
       campusId: "campus-main",
       academicYearId,
       classId: "class-eight",
+      subjectOfferingId: "offering-mathematics",
       name: "Project Assessment",
       assessmentDate: "2026-08-25",
       attendanceWindowStart: "2026-08-01",

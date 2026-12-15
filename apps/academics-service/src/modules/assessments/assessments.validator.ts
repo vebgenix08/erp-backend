@@ -215,6 +215,9 @@ export function validateAssessmentDefinitionInput(value: unknown) {
     campusId: text(input.campusId, "campusId"),
     academicYearId: text(input.academicYearId, "academicYearId"),
     ...(optionalText(input.classId) ? { classId: optionalText(input.classId)! } : {}),
+    ...(optionalText(input.subjectOfferingId)
+      ? { subjectOfferingId: optionalText(input.subjectOfferingId)! }
+      : {}),
     name: text(input.name, "name"),
     assessmentKind,
     assessmentDate,
