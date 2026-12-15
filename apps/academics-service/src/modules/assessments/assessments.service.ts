@@ -631,16 +631,21 @@ async function marksWorkspace(
   );
   const legacySubjectByAssessment = new Map<string, string>();
   if (unscopedTests.length) {
-    const legacySheets = await repository.listSheetsForAcademicYear(
-      tenant(context),
-      workload.academicYear.id,
-    );
+    const legacySheets = await store.list("marks_sheets", tenant(context), {
+      academicYearId: workload.academicYear.id,
+      assessmentId: { $in: unscopedTests.map((definition) => definition.id) },
+    });
+    const offeringsByAssessment = new Map<string, Set<string>>();
+    for (const sheet of legacySheets) {
+      const assessmentId = String(sheet.assessmentId ?? "");
+      const subjectOfferingId = String(sheet.subjectOfferingId ?? "");
+      if (!assessmentId || !subjectOfferingId) continue;
+      const offeringIds = offeringsByAssessment.get(assessmentId) ?? new Set<string>();
+      offeringIds.add(subjectOfferingId);
+      offeringsByAssessment.set(assessmentId, offeringIds);
+    }
     for (const definition of unscopedTests) {
-      const offeringIds = new Set(
-        legacySheets
-          .filter((sheet) => sheet.assessmentId === definition.id)
-          .map((sheet) => sheet.subjectOfferingId),
-      );
+      const offeringIds = offeringsByAssessment.get(definition.id) ?? new Set<string>();
       if (offeringIds.size === 1) {
         legacySubjectByAssessment.set(definition.id, [...offeringIds][0]!);
       }
