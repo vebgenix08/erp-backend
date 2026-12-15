@@ -20,6 +20,7 @@ import { InMemoryReceiptTemplateRepository } from "../../receipt-template/receip
 import {
   downsamplePngLogo,
   fitReceiptInstitutionName,
+  receiptCopyBadgeLayout,
   receiptCopyScale,
   wrapReceiptText,
 } from "../receipt-pdf.renderer";
@@ -35,6 +36,16 @@ import {
 test("receipt PDF preserves the approved scale for half-page and full-page copies", () => {
   assert.equal(Math.round(receiptCopyScale(403, 571) * 1000) / 1000, 1.033);
   assert.equal(Math.round(receiptCopyScale(547, 794) * 1000) / 1000, 1.403);
+});
+
+test("receipt copy badge preserves the approved inset geometry", () => {
+  const scale = receiptCopyScale(547, 794);
+  const badge = receiptCopyBadgeLayout(24, 547, 818, scale);
+
+  assert.equal(Math.round((24 + 547 - badge.x - badge.width) * 100) / 100, 19.64);
+  assert.equal(Math.round((badge.textX - badge.x) * 100) / 100, 11.22);
+  assert.equal(Math.round(badge.height * 100) / 100, 25.25);
+  assert.equal(Math.round(badge.textSize * 100) / 100, 10.52);
 });
 
 test("online receipt display keeps gateway IDs out of method and office reference fields", () => {

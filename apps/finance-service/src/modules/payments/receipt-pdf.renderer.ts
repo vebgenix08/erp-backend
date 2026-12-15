@@ -313,6 +313,19 @@ interface CopyLayout {
   logo?: PDFImage;
 }
 
+export function receiptCopyBadgeLayout(x: number, width: number, top: number, scale: number) {
+  const u = (value: number) => value * scale;
+  return {
+    x: x + width - u(86),
+    y: top - u(18),
+    width: u(72),
+    height: u(18),
+    textX: x + width - u(78),
+    textY: top - u(13),
+    textSize: u(7.5),
+  };
+}
+
 function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayout) {
   const { payment, template, orders, branding } = source;
   const { x, y, width, height, accent, badge, pale, regular, bold, italic, logo } = layout;
@@ -323,22 +336,18 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   const innerWidth = width - pad * 2;
 
   const top = y + height;
-  const badgeW = u(72);
-  const badgeH = u(15);
-  const badgeX = x + width - badgeW;
-  const badgeY = top - badgeH;
+  const copyBadge = receiptCopyBadgeLayout(x, width, top, scale);
   page.drawRectangle({
-    x: badgeX,
-    y: badgeY,
-    width: badgeW,
-    height: badgeH,
+    x: copyBadge.x,
+    y: copyBadge.y,
+    width: copyBadge.width,
+    height: copyBadge.height,
     color: badge,
   });
-  const badgeFontSize = u(6.6);
   page.drawText(layout.label, {
-    x: centeredTextX(layout.label, bold, badgeFontSize, badgeX, badgeW),
-    y: badgeY + (badgeH - badgeFontSize * 0.72) / 2,
-    size: badgeFontSize,
+    x: copyBadge.textX,
+    y: copyBadge.textY,
+    size: copyBadge.textSize,
     font: bold,
     color: rgb(1, 1, 1),
   });
