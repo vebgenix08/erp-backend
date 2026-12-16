@@ -2,6 +2,11 @@ name: backend-production
 
 on:
   workflow_dispatch:
+    inputs:
+      lambda_only:
+        description: Deploy only the production Lambda services stack
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -72,7 +77,12 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           S3_BUCKET_PREFIX: ${{ vars.S3_BUCKET_PREFIX }}
           COGNITO_DOMAIN_PREFIX: ${{ vars.COGNITO_DOMAIN_PREFIX }}
-        run: pnpm --dir aws-infrastructure cdk diff --context environment=prod --fail false
+        run: |
+          if [[ "${{ inputs.lambda_only }}" == "true" ]]; then
+            pnpm --dir aws-infrastructure cdk diff lambda-services-prod --exclusively --context environment=prod
+          else
+            pnpm --dir aws-infrastructure cdk diff --context environment=prod --fail false
+          fi
       - name: Deploy backend and infrastructure
         env:
           FORCE_DEPLOY_ALL: "true"
@@ -80,7 +90,12 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           S3_BUCKET_PREFIX: ${{ vars.S3_BUCKET_PREFIX }}
           COGNITO_DOMAIN_PREFIX: ${{ vars.COGNITO_DOMAIN_PREFIX }}
-        run: pnpm deploy:prod
+        run: |
+          if [[ "${{ inputs.lambda_only }}" == "true" ]]; then
+            pnpm --dir aws-infrastructure cdk deploy lambda-services-prod --exclusively --context environment=prod --require-approval never
+          else
+            pnpm deploy:prod
+          fi
       - name: Verify resolver ownership
         run: |
           pnpm --dir aws-infrastructure cdk synth appsync-prod --context environment=prod --quiet

@@ -4,7 +4,7 @@
   "dependencies": {
     "@school-erp/config": "workspace:*",
     "@school-erp/errors": "workspace:*",
-    "mongodb": "^6.19.0"
+    "mongodb": "^7.8.0"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

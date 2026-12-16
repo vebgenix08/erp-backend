@@ -374,15 +374,15 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     });
     let updated = 0;
     for (const document of documents) {
-      const record = {
-        ...document.record,
-        studentName,
-        ...(registrationNumber ? { registrationNumber } : {}),
-      };
       if (
-        await this.orders.replaceOne(
+        await this.orders.findOneAndUpdate(
           { tenantId: owner, _id: document._id, "record.studentName": document.record.studentName },
-          { ...document, record },
+          {
+            $set: {
+              "record.studentName": studentName,
+              ...(registrationNumber ? { "record.registrationNumber": registrationNumber } : {}),
+            },
+          },
         )
       )
         updated += 1;
