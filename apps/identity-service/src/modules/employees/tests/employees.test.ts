@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { RequestContext } from "@school-erp/api";
 import { InMemoryAccessRepository } from "../../access/access.repository";
+import { getSessionUseCase } from "../../session/use-cases";
+import { createSessionContext } from "../../session/tests/fixtures";
 import { InMemoryRoleRepository } from "../../roles/roles.repository";
 import { createRole, listRoles } from "../../roles/roles.service";
 import { InMemoryUserRepository, type UserRepository } from "../../users/users.repository";
@@ -9,6 +11,7 @@ import { InMemoryEmployeeInviteAttemptRepository } from "../employee-invite-atte
 import type { StaffIdentityGateway } from "../employees.model";
 import { InMemoryEmployeeRepository } from "../employees.repository";
 import {
+  activateEmployeeLogin,
   createEmployee,
   deactivateEmployee,
   getEmployee,
@@ -286,6 +289,68 @@ test("staff invite creates a login for a configured service role", async () => {
   assert.equal((await repository.list("employee-test-tenant")).length, 1);
   assert.equal((await users.getByEmail("employee-test-tenant", base.email))?.status, "INVITED");
   assert.equal((await accessRepository.listAssignments("employee-test-tenant")).length, 1);
+});
+
+test("the first invite session resolves campus access after activation and never reactivates suspended staff", async () => {
+  const tenantId = "employee-test-tenant";
+  const subject = "admissions-subject";
+  const repository = new InMemoryEmployeeRepository();
+  const accessRepository = new InMemoryAccessRepository();
+  const roleRepository = new InMemoryRoleRepository();
+  const users = new InMemoryUserRepository();
+  const role = (await listRoles(context().tenantContext, { repository: roleRepository })).find(
+    (r) => r?.code === "ADMISSION_OFFICER",
+  )!;
+  await accessRepository.setRolePermissions(tenantId, role.id, ["admissions.application.read"]);
+  const deps = {
+    repository,
+    accessRepository,
+    roleRepository,
+    userRepository: users,
+    inviteAttemptRepository: new InMemoryEmployeeInviteAttemptRepository(),
+    identityGateway: {
+      invite: async () => ({ username: base.email, subject }),
+      get: async () => ({ username: base.email, subject }),
+      resend: async () => {},
+      disable: async () => {},
+    },
+  };
+  const employee = await createEmployee(
+    { ...base, loginEnabled: true, roleIds: [role.id] },
+    context(),
+    deps,
+  );
+  const id = employee.userId!;
+  await activateEmployeeLogin(tenantId, base.email, "different-subject", deps);
+  assert.equal((await users.getById(tenantId, id))?.status, "INVITED");
+  await users.update(tenantId, id, { status: "SUSPENDED" });
+  await activateEmployeeLogin(tenantId, base.email, subject, deps);
+  assert.equal((await users.getById(tenantId, id))?.status, "SUSPENDED");
+  assert.equal((await repository.get(tenantId, employee.id))?.loginStatus, "INVITED");
+  await users.update(tenantId, id, { status: "INVITED" });
+  const request = createSessionContext();
+  Object.assign(request.authContext!.user!, {
+    id: subject,
+    role: role.code,
+    email: base.email,
+    permissions: [],
+  });
+  Object.assign(request.authContext!.tenant!, { tenantId });
+  const result = await getSessionUseCase(request, {
+    accessRepository,
+    roleRepository,
+    userRepository: users,
+    employeeResolver: async () => null,
+    portalLoginActivator: async () => null,
+    employeeLoginActivator: async (tenant, email, sub) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return activateEmployeeLogin(tenant, email, sub, deps);
+    },
+  });
+  assert.equal((await repository.get(tenantId, employee.id))?.loginStatus, "ACTIVE");
+  assert.equal(result.user.role, role.code);
+  assert.deepEqual(result.user.permissions, ["admissions.application.read"]);
+  assert.deepEqual(result.user.scopes[0]?.scope.campusIds, ["campus-main"]);
 });
 
 test("employee batch lookup selects only requested records from the tenant", async () => {
@@ -722,6 +787,7 @@ test("retry reconciles Cognito success after ERP identity write failure", async 
     getByEmail: (...args) => realUsers.getByEmail(...args),
     getByLoginId: (...args) => realUsers.getByLoginId(...args),
     getByAuthUserId: (...args) => realUsers.getByAuthUserId(...args),
+    activateInvite: (...args) => realUsers.activateInvite(...args),
     create: async (...args) => {
       if (failCreate) {
         failCreate = false;

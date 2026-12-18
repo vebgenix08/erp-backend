@@ -16,6 +16,7 @@ export interface UserRepository {
   getByEmail(tenantId: string, email: string): Promise<UserRecord | null>;
   getByLoginId(tenantId: string, loginId: string): Promise<UserRecord | null>;
   getByAuthUserId(tenantId: string, authUserId: string): Promise<UserRecord | null>;
+  activateInvite(tenantId: string, id: string, authUserId: string): Promise<UserRecord | null>;
   create(tenantId: string, input: UserCreateInput): Promise<UserRecord>;
   update(tenantId: string, id: string, input: UserUpdateInput): Promise<UserRecord | null>;
   delete(tenantId: string, id: string): Promise<boolean>;
@@ -174,6 +175,13 @@ class InMemoryUserRepository implements UserRepository {
     return user ? cloneUser(user) : null;
   }
 
+  async activateInvite(tenantId: string, id: string, authUserId: string) {
+    const user = this.users.get(id);
+    if (user?.tenantId !== tenantId || user.authUserId !== authUserId || user.status !== "INVITED")
+      return null;
+    return this.update(tenantId, id, { status: "ACTIVE" });
+  }
+
   async create(tenantId: string, input: UserCreateInput) {
     const normalizedTenantId = normalizeTenantId(tenantId);
     const duplicate = input.email ? await this.getByEmail(normalizedTenantId, input.email) : null;
@@ -275,6 +283,16 @@ class MongoUserRepository implements UserRepository {
   async getByAuthUserId(tenantId: string, authUserId: string) {
     return fromUserDocument(
       await this.collection.findOne({ tenantId: normalizeTenantId(tenantId), authUserId }),
+    );
+  }
+
+  async activateInvite(tenantId: string, id: string, authUserId: string) {
+    return fromUserDocument(
+      await this.collection.findOneAndUpdate(
+        { tenantId: normalizeTenantId(tenantId), _id: id, authUserId, status: "INVITED" },
+        { $set: { status: "ACTIVE", updatedAt: now() } },
+        { returnDocument: "after" },
+      ),
     );
   }
 

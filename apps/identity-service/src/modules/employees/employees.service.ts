@@ -703,14 +703,25 @@ export async function reactivateEmployee(
 export async function activateEmployeeLogin(
   tenantId: string,
   email: string,
+  subject: string,
   deps: EmployeeServiceDeps = {},
 ) {
   const repository = deps.repository ?? employeeRepository;
   const employee = await repository.findByEmail(tenantId, email);
-  if (!employee || employee.loginStatus === "ACTIVE")
+  if (
+    !employee ||
+    employee.status !== "ACTIVE" ||
+    employee.loginStatus !== "INVITED" ||
+    !employee.userId ||
+    !subject
+  )
     return employee ? toEmployeeView(employee) : null;
-  const updated = await repository.update(tenantId, employee.id, { loginStatus: "ACTIVE" });
   const users = await (deps.userRepository ?? userRepository());
-  if (employee.userId) await users.update(tenantId, employee.userId, { status: "ACTIVE" });
+  // A concurrent login can already have activated the same linked user.
+  const linked =
+    (await users.activateInvite(tenantId, employee.userId, subject)) ??
+    (await users.getByAuthUserId(tenantId, subject));
+  if (linked?.id !== employee.userId || linked.status !== "ACTIVE") return null;
+  const updated = await repository.activateInvite(tenantId, employee.id, linked.id);
   return updated ? toEmployeeView(updated) : null;
 }

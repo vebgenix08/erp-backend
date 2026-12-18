@@ -18,7 +18,11 @@ import { resolvePrincipalAuthorization } from "../access/authorization.service";
 import { bootstrapCurrentTenantAdmin } from "../access/access.service";
 import { activatePortalAccountLogin } from "../student-access/student-access.service";
 
-type EmployeeLoginActivator = (tenantId: string, email: string) => Promise<unknown>;
+type EmployeeLoginActivator = (
+  tenantId: string,
+  email: string,
+  subject: string,
+) => Promise<unknown>;
 type PortalLoginActivator = (tenantId: string, principalId: string) => Promise<unknown>;
 type TenantAdminBootstrapper = (context: RequestContext) => Promise<unknown>;
 type SessionEmployeeResolver = (
@@ -89,14 +93,19 @@ export async function getSession(context: RequestContext, deps?: SessionServiceD
   }
   const authContext = auth as SessionAuthContext;
   const tenantId = authContext.tenant?.tenantId;
+  // Invited staff have no resolved permissions until their first login activates
+  // the linked ERP user. Keep the other reads concurrent with activation.
+  const activation =
+    tenantId && user.email
+      ? deps?.employeeLoginActivator
+        ? deps.employeeLoginActivator(tenantId, user.email, user.id)
+        : activateEmployeeLogin(tenantId, user.email, user.id)
+      : Promise.resolve(null);
   const [persistedTenant, authorization, employee] = await Promise.all([
     resolveRepository(deps).getSelectedTenant(user.id),
-    resolveAuthorization(authContext, deps),
+    activation.then(() => resolveAuthorization(authContext, deps)),
     tenantId
       ? (deps?.employeeResolver ?? resolveEmployeeByPrincipal)(tenantId, user.id)
-      : Promise.resolve(null),
-    tenantId && user.email
-      ? (deps?.employeeLoginActivator ?? activateEmployeeLogin)(tenantId, user.email)
       : Promise.resolve(null),
     tenantId
       ? (deps?.portalLoginActivator ?? activatePortalAccountLogin)(tenantId, user.id)

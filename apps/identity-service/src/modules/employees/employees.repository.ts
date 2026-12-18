@@ -36,6 +36,7 @@ export interface EmployeeRepository {
   listPage(tenantId: string, filter?: EmployeeListFilter): Promise<EmployeePage>;
   get(tenantId: string, id: string): Promise<EmployeeRecord | null>;
   findByEmail(tenantId: string, email: string): Promise<EmployeeRecord | null>;
+  activateInvite(tenantId: string, id: string, userId: string): Promise<EmployeeRecord | null>;
   findByPrincipal(tenantId: string, principalId: string): Promise<EmployeeRecord | null>;
   create(record: EmployeeRecord): Promise<EmployeeRecord>;
   update(
@@ -172,6 +173,18 @@ export class InMemoryEmployeeRepository implements EmployeeRepository {
     };
     this.data.set(id, next);
     return clone(next);
+  }
+
+  async activateInvite(tenantId: string, id: string, userId: string) {
+    const current = this.data.get(id);
+    if (
+      current?.tenantId !== tenantId ||
+      current.userId !== userId ||
+      current.status !== "ACTIVE" ||
+      current.loginStatus !== "INVITED"
+    )
+      return null;
+    return this.update(tenantId, id, { loginStatus: "ACTIVE" });
   }
 
   async nextCode(tenantId: string) {
@@ -312,6 +325,17 @@ export class MongoEmployeeRepository implements EmployeeRepository {
       : null;
   }
 
+  async activateInvite(tenantId: string, id: string, userId: string) {
+    const row = await this.employees.findOneAndUpdate(
+      { tenantId, _id: id, userId, status: "ACTIVE", loginStatus: "INVITED" },
+      { $set: { loginStatus: "ACTIVE", updatedAt: new Date() } },
+      { returnDocument: "after" },
+    );
+    if (!row) return null;
+    const { _id, ...record } = row;
+    return clone({ ...record, id: record.id || _id });
+  }
+
   async nextCode(tenantId: string) {
     const id = `employee:${tenantId}`;
     const counter = await this.counters.findOneAndUpdate(
@@ -356,6 +380,7 @@ export const employeeRepository: EmployeeRepository = {
   listPage: async (...args) => (await repository()).listPage(...args),
   get: async (...args) => (await repository()).get(...args),
   findByEmail: async (...args) => (await repository()).findByEmail(...args),
+  activateInvite: async (...args) => (await repository()).activateInvite(...args),
   findByPrincipal: async (...args) => (await repository()).findByPrincipal(...args),
   create: async (...args) => (await repository()).create(...args),
   update: async (...args) => (await repository()).update(...args),
