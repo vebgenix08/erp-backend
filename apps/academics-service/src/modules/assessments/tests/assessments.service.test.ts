@@ -884,4 +884,14 @@ test("rubric gradebooks calculate results and require moderation before locking"
   );
   assert.equal(locked.status, "LOCKED");
   assert.equal(locked.lockedBy, "cognito-hod");
+  assert.deepEqual(
+    locked.history?.map(({ action, version }) => [action, version]),
+    [
+      ["SUBMIT", submitted.version],
+      ["APPROVE", approved.version],
+      ["LOCK", locked.version],
+    ],
+  );
+  assert.equal(locked.history?.[0]?.actorId, submitted.submittedBy);
+  assert.equal(locked.history?.[2]?.actorId, locked.lockedBy);
 });

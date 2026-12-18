@@ -384,7 +384,7 @@ export function validateMarksModerationInput(value: unknown) {
     action,
     ...(note ? { note } : {}),
     expectedVersion: Math.trunc(positive(input.expectedVersion, "expectedVersion")),
-  };
+  } as const;
 }
 
 export function validateMarksModerationQueueInput(value: unknown) {

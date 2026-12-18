@@ -3162,7 +3162,17 @@ type TeacherMarksStudent {
   attendanceHeld: Int!
   attendancePercentage: Int
 }
+type MarksHistoryEntry {
+  action: String!
+  version: Int!
+  actorId: ID!
+  actorName: String
+  at: AWSDateTime!
+  note: String
+}
+
 type MarksSheet {
+  history: [MarksHistoryEntry!]
   id: ID!
   employeeId: ID!
   academicYearId: ID!

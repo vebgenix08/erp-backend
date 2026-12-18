@@ -81,6 +81,15 @@ export interface MarksSheetStudentEntry {
   rubricScores?: StudentRubricScore[];
 }
 
+export interface MarksHistoryEntry {
+  action: "SAVE" | "SUBMIT" | "APPROVE" | "RETURN" | "LOCK";
+  version: number;
+  actorId: string;
+  actorName?: string;
+  at: string;
+  note?: string;
+}
+
 export interface MarksSheetRecord {
   id: string;
   tenantId: string;
@@ -110,6 +119,7 @@ export interface MarksSheetRecord {
   moderationNote?: string;
   lockedBy?: string;
   lockedAt?: string;
+  history?: MarksHistoryEntry[];
 }
 
 export interface TeacherMarksOffering {

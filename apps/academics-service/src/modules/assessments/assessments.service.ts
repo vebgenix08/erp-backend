@@ -20,6 +20,7 @@ import type {
   AssessmentDefinitionPage,
   AssessmentDefinitionStatus,
   MarksModerationQueue,
+  MarksHistoryEntry,
   MarksSheetRecord,
   MarksSheetStudentEntry,
   TeacherMarksOffering,
@@ -845,6 +846,7 @@ export async function saveTeacherMarks(
   const timestamp = (deps.now ?? (() => new Date()))().toISOString();
   const userId = actor(context);
   const existing = workspace.sheet;
+  const action: MarksHistoryEntry["action"] = input.submit ? "SUBMIT" : "SAVE";
   const record = {
     id: existing?.id ?? `marks_sheet_${crypto.randomUUID()}`,
     tenantId: tenant(context),
@@ -869,6 +871,16 @@ export async function saveTeacherMarks(
         : ("DRAFT" as const),
     students,
     version: (existing?.version ?? 0) + 1,
+    history: [
+      ...(existing?.history ?? []),
+      {
+        action,
+        actorId: userId,
+        actorName: workspace.teacher.name,
+        at: timestamp,
+        version: (existing?.version ?? 0) + 1,
+      },
+    ],
     createdBy: existing?.createdBy ?? userId,
     createdAt: existing?.createdAt ?? timestamp,
     updatedBy: userId,
@@ -1031,6 +1043,19 @@ export async function moderateMarksSheet(
       ...existing,
       status,
       version: existing.version + 1,
+      history: [
+        ...(existing.history ?? []),
+        {
+          action: input.action,
+          actorId: userId,
+          ...(context.authContext?.user?.email
+            ? { actorName: context.authContext.user.email }
+            : {}),
+          at: timestamp,
+          version: existing.version + 1,
+          ...(input.note ? { note: input.note } : {}),
+        },
+      ],
       updatedBy: userId,
       updatedAt: timestamp,
       ...(input.action === "LOCK"
