@@ -47,7 +47,7 @@ export interface AdmissionsPlacementReader {
   getPlacement(
     tenantId: string,
     classId: string,
-    sectionId: string,
+    sectionId?: string,
   ): Promise<AdmissionsPlacementReference>;
 }
 
@@ -89,13 +89,13 @@ export class AcademicsAdmissionsPlacementReader implements AdmissionsPlacementRe
     private readonly invoker: InternalServiceInvoker = internalServiceInvoker(),
   ) {}
 
-  async getPlacement(tenantId: string, classId: string, sectionId: string) {
+  async getPlacement(tenantId: string, classId: string, sectionId?: string) {
     return this.invoker.invoke<
-      { tenantId: string; classId: string; sectionId: string },
+      { tenantId: string; classId: string; sectionId?: string },
       PlacementReferenceResponse
     >(this.functionName, {
       operation: "GET_ADMISSIONS_PLACEMENT_REFERENCE",
-      payload: { tenantId, classId, sectionId },
+      payload: { tenantId, classId, ...(sectionId ? { sectionId } : {}) },
     });
   }
 }

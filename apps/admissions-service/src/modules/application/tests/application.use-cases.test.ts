@@ -420,25 +420,18 @@ test("pending applications can receive a class before confirmation, but confirme
   );
 });
 
-test("admission cannot be confirmed until both a class and section are assigned", async () => {
+test("admission can be confirmed with an active class and no section", async () => {
   const repository = new InMemoryApplicationRepository();
   const created = await createApplication(input({ sectionId: "" }), context(), { repository });
   await submitApplication(created.id, context(), { repository });
   await approveApplication(created.id, {}, context(), { repository });
   const publisher = new InMemoryEventPublisher();
 
-  await assert.rejects(
-    () =>
-      confirmApplication(created.id, {}, context(), {
-        repository,
-        eventPublisher: publisher,
-      }),
-    /assign an active section before confirming admission/,
-  );
+  await confirmApplication(created.id, {}, context(), { repository, eventPublisher: publisher });
 
   const stored = await repository.getById("tenant_alpha", created.id);
-  assert.equal(stored?.status, "APPROVED");
-  assert.equal(publisher.events.length, 0);
+  assert.equal(stored?.status, "CONFIRMED");
+  assert.equal(publisher.events.length, 1);
 });
 
 test("admission rejects inactive or mismatched class and section references", async () => {

@@ -241,9 +241,8 @@ export async function createStudentFromAdmission(
     throw new NotFoundError("active academic class was not found");
   if (academicClass.campusId !== payload.campusId)
     throw new BadRequestError("academic class does not belong to the admission campus");
-  if (!payload.sectionId)
-    throw new BadRequestError("an active section is required before creating an admitted student");
-  await assertSectionMatchesClass(tid, payload.sectionId, payload.campusId, academicClass, deps);
+  if (payload.sectionId)
+    await assertSectionMatchesClass(tid, payload.sectionId, payload.campusId, academicClass, deps);
   const studentId = `student_${crypto.randomUUID()}`;
   const enrollmentId = `enrollment_${crypto.randomUUID()}`;
   const issue = deps?.numberIssuer ?? (!deps?.repository ? issueConfiguredNumber : undefined);

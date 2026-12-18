@@ -1030,19 +1030,19 @@ export async function handler(event: Event): Promise<unknown> {
         !tenantId.trim() ||
         typeof classId !== "string" ||
         !classId.trim() ||
-        typeof sectionId !== "string" ||
-        !sectionId.trim()
+        (sectionId !== undefined && typeof sectionId !== "string")
       ) {
         throw new ValidationError([
           {
             field: "placement",
-            message: "tenantId, classId, and sectionId are required",
+            message:
+              "tenantId and classId are required. Provide a valid section ID when selecting a section.",
           },
         ]);
       }
       const [academicClass, section] = await Promise.all([
         classRepository.getById(tenantId.trim(), classId.trim()),
-        sectionRepository.getById(tenantId.trim(), sectionId.trim()),
+        sectionId?.trim() ? sectionRepository.getById(tenantId.trim(), sectionId.trim()) : null,
       ]);
       return {
         result: {

@@ -142,18 +142,16 @@ test("creates one authoritative student and enrollment from admission", async ()
   assert.equal(result.enrollment.sectionId, deps.primarySection!.id);
 });
 
-test("does not create an admitted student without a confirmed section", async () => {
+test("creates a class enrollment without a section or a section roll number", async () => {
   const deps = await dependencies();
-  await assert.rejects(
-    () =>
-      createStudentFromAdmissionUseCase(
-        { ...input, classId: deps.academicClass!.id },
-        "tenant_one",
-        deps,
-      ),
-    /an active section is required before creating an admitted student/,
+  const student = await createStudentFromAdmissionUseCase(
+    { ...input, classId: deps.academicClass!.id },
+    "tenant_one",
+    deps,
   );
-  assert.equal((await deps.repository.list("tenant_one", { campusId: "campus_1" })).length, 0);
+  assert.equal(student.enrollment.classId, deps.academicClass!.id);
+  assert.equal(student.enrollment.sectionId, undefined);
+  assert.equal(student.enrollment.rollNumber, undefined);
 });
 
 test("student list and detail reads honor the campus scope attached to the read permission", async () => {

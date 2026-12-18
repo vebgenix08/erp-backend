@@ -135,7 +135,6 @@ async function assertActivePlacement(record: ApplicationRecord, deps?: Applicati
   const classId = record.academicTargetId.trim();
   const sectionId = record.sectionId?.trim();
   if (!classId) throw new ConflictError("assign a class before confirming admission");
-  if (!sectionId) throw new ConflictError("assign an active section before confirming admission");
 
   const reference = await (
     deps?.placementReader ?? academicsAdmissionsPlacementReader()
@@ -150,6 +149,7 @@ async function assertActivePlacement(record: ApplicationRecord, deps?: Applicati
     throw new ConflictError("select an active class from this campus before confirming admission");
   }
 
+  if (!sectionId) return;
   const section = reference.section;
   if (
     !section ||
