@@ -514,6 +514,44 @@ test("workspace enforces permission and tenant isolation", async () => {
   );
 });
 
+test("non-teaching institutional leaders can open their own profile without teaching or timetable data", async () => {
+  const { store } = await seedWorkspace();
+  await store.insert(
+    "identity_employees",
+    "tenant-one",
+    record("leader", {
+      userId: "leader-user",
+      fullName: "Meera Iyer",
+      staffCategory: "NON_TEACHING",
+      primaryCampusId: "campus-main",
+      campusIds: ["campus-main"],
+    }),
+  );
+  const context = adminContext();
+  const user = context.authContext!.user!;
+  user.id = "leader-user";
+  for (const role of ["DEAN", "PRINCIPAL", "VICE_PRINCIPAL"] as const) {
+    user.role = role;
+    const result = await getTeacherWorkloadWorkspace({}, context, { store });
+    assert.equal(result.teacher.fullName, "Meera Iyer");
+    assert.equal(result.academicYear.id, "year-2026");
+    assert.deepEqual(result.teacher.campusIds, ["campus-main"]);
+    assert.equal(result.timetableAvailable, false);
+    assert.deepEqual(result.selectedVersions, []);
+    assert.deepEqual(result.timetableEntries, []);
+    assert.deepEqual(result.assignments, []);
+    assert.deepEqual(result.responsibilities, []);
+  }
+  const deny = (input: Record<string, string>) =>
+    assert.rejects(getTeacherWorkloadWorkspace(input, context, { store }), /validation failed/i);
+  await deny({ teacherId: "leader" });
+  user.role = "TEACHER";
+  await deny({});
+  user.role = "DEAN";
+  user.permissions = [];
+  await deny({});
+});
+
 test("academic leadership can inspect another teacher workload", async () => {
   const { store } = await seedWorkspace();
   const hod = adminContext();

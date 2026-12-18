@@ -827,7 +827,15 @@ export async function getTeacherWorkloadWorkspace(
   const [teacher, academicYears] = await Promise.all([teacherPromise, academicYearsPromise]);
   if (!teacher || teacher.status !== "ACTIVE")
     throw new NotFoundError("active teacher was not found");
-  if (teacher.staffCategory !== "TEACHING")
+  // The institutional dashboard also bootstraps from this query. Leadership
+  // access does not make a non-teaching employee eligible for teaching duties.
+  const leadershipProfileOnly =
+    teacher.staffCategory === "NON_TEACHING" &&
+    !requestedTeacherId &&
+    Boolean(principalId) &&
+    ["DEAN", "PRINCIPAL", "VICE_PRINCIPAL"].includes(ctx.authContext?.user?.role ?? "") &&
+    ctx.authContext?.user?.permissions?.includes("academics.faculty-planning.read" as Permission);
+  if (teacher.staffCategory !== "TEACHING" && !leadershipProfileOnly)
     throw new ValidationError([{ field: "teacherId", message: "employee is not teaching staff" }]);
   const academicYear =
     academicYears.find((year) => year.status === "ACTIVE") ??
@@ -838,6 +846,38 @@ export async function getTeacherWorkloadWorkspace(
   canRead(ctx, teacher, !requestedTeacherId && Boolean(principalId));
   const teacherId = text(teacher.id);
   const academicYearId = text(academicYear.id);
+  const profile = workloadProfile(teacher, academicYear, viewMode, weekStartDate);
+  if (leadershipProfileOnly) {
+    return {
+      ...profile,
+      timetableAvailable: false,
+      policy: unavailablePolicy(),
+      selectedVersions: [],
+      summary: {
+        requiredPeriods: 0,
+        scheduledPeriods: 0,
+        unscheduledPeriods: 0,
+        permanentPeriods: 0,
+        actualWeeklyPeriods: 0,
+        teachingSessions: 0,
+        substitutionPeriods: 0,
+        cancelledPeriods: 0,
+        maximumWeeklyPeriods: 0,
+        remainingCapacity: 0,
+        overloadPeriods: 0,
+        maximumConsecutivePeriods: 0,
+        weightedUnits: 0,
+      },
+      campusBreakdown: [],
+      componentBreakdown: [],
+      dailyBreakdown: [],
+      assignments: [],
+      responsibilities: [],
+      timetableEntries: [],
+      availabilityExceptions: [],
+      issues: [],
+    };
+  }
   const campusesPromise = references
     ? references.listCampuses(tenantId)
     : repository.list("settings_campuses", tenantId);
@@ -943,32 +983,7 @@ export async function getTeacherWorkloadWorkspace(
     travelRules,
   });
   const workspace: TeacherWorkloadWorkspace = {
-    teacher: {
-      id: text(teacher.id),
-      employeeCode: text(teacher.employeeCode),
-      fullName: text(teacher.fullName),
-      ...(teacher.email ? { email: text(teacher.email) } : {}),
-      ...(teacher.phone ? { phone: text(teacher.phone) } : {}),
-      ...(teacher.department ? { department: text(teacher.department) } : {}),
-      ...(teacher.designation ? { designation: text(teacher.designation) } : {}),
-      staffType: text(teacher.staffType),
-      ...(teacher.employmentType ? { employmentType: text(teacher.employmentType) } : {}),
-      ...(teacher.joiningDate ? { joiningDate: dateTime(teacher.joiningDate)! } : {}),
-      ...(teacher.status ? { status: text(teacher.status) } : {}),
-      ...(teacher.profilePhotoFileId
-        ? { profilePhotoFileId: text(teacher.profilePhotoFileId) }
-        : {}),
-      primaryCampusId: text(teacher.primaryCampusId),
-      campusIds: stringList(teacher.campusIds),
-    },
-    academicYear: {
-      id: text(academicYear.id),
-      name: text(academicYear.name),
-      ...(academicYear.startDate ? { startDate: dateTime(academicYear.startDate)! } : {}),
-      ...(academicYear.endDate ? { endDate: dateTime(academicYear.endDate)! } : {}),
-    },
-    viewMode,
-    weekStartDate: `${weekStartDate}T00:00:00.000Z`,
+    ...profile,
     selectedVersions: selectedVersions.map((version) => ({
       id: text(version.id),
       name: text(version.name),
@@ -1002,14 +1017,7 @@ export async function getTeacherWorkloadWorkspace(
       overloadPeriods: 0,
       maximumConsecutivePeriods: 0,
     },
-    policy: {
-      scopeType: "DEFAULT",
-      inheritedFrom: "Unavailable",
-      isOverride: false,
-      maximumWeeklyPeriods: 0,
-      maximumDailyPeriods: 0,
-      maximumConsecutivePeriods: 0,
-    },
+    policy: unavailablePolicy(),
     campusBreakdown: workspace.campusBreakdown.map((item) => ({
       ...item,
       scheduledPeriods: 0,
@@ -1029,5 +1037,52 @@ export async function getTeacherWorkloadWorkspace(
     timetableEntries: [],
     availabilityExceptions: [],
     issues: [],
+  };
+}
+
+function unavailablePolicy(): WorkloadPolicyView {
+  return {
+    scopeType: "DEFAULT",
+    inheritedFrom: "Unavailable",
+    isOverride: false,
+    maximumWeeklyPeriods: 0,
+    maximumDailyPeriods: 0,
+    maximumConsecutivePeriods: 0,
+  };
+}
+
+function workloadProfile(
+  teacher: PlanningDocument,
+  academicYear: PlanningDocument,
+  viewMode: TeacherWorkloadWorkspace["viewMode"],
+  weekStartDate: string,
+) {
+  return {
+    teacher: {
+      id: text(teacher.id),
+      employeeCode: text(teacher.employeeCode),
+      fullName: text(teacher.fullName),
+      ...(teacher.email ? { email: text(teacher.email) } : {}),
+      ...(teacher.phone ? { phone: text(teacher.phone) } : {}),
+      ...(teacher.department ? { department: text(teacher.department) } : {}),
+      ...(teacher.designation ? { designation: text(teacher.designation) } : {}),
+      staffType: text(teacher.staffType),
+      ...(teacher.employmentType ? { employmentType: text(teacher.employmentType) } : {}),
+      ...(teacher.joiningDate ? { joiningDate: dateTime(teacher.joiningDate)! } : {}),
+      ...(teacher.status ? { status: text(teacher.status) } : {}),
+      ...(teacher.profilePhotoFileId
+        ? { profilePhotoFileId: text(teacher.profilePhotoFileId) }
+        : {}),
+      primaryCampusId: text(teacher.primaryCampusId),
+      campusIds: stringList(teacher.campusIds),
+    },
+    academicYear: {
+      id: text(academicYear.id),
+      name: text(academicYear.name),
+      ...(academicYear.startDate ? { startDate: dateTime(academicYear.startDate)! } : {}),
+      ...(academicYear.endDate ? { endDate: dateTime(academicYear.endDate)! } : {}),
+    },
+    viewMode,
+    weekStartDate: `${weekStartDate}T00:00:00.000Z`,
   };
 }
