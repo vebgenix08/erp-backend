@@ -27,6 +27,8 @@ export interface FeeOrderRecord {
   studentName: string;
   registrationNumber: string;
   enrollmentId: string;
+  /** Enrollment event time, used to ignore late section updates on existing orders. */
+  enrolledAt?: string;
   admissionApplicationId: string;
   campusId: string;
   academicYearId: string;

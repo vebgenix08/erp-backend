@@ -97,7 +97,7 @@ function applyTransferCredit(charges: FeeOrderCharge[], creditMinor: number): Fe
 }
 
 export async function generateFeeOrderFromEnrollment(
-  input: StudentEnrolledEventData & { transferId?: string },
+  input: StudentEnrolledEventData & { transferId?: string; previousEnrollmentId?: string },
   tenantId: string,
   deps?: FeeOrderDependencies,
 ) {
@@ -110,11 +110,26 @@ export async function generateFeeOrderFromEnrollment(
     payload.studentId,
     payload.academicYearId,
   );
-  if (
-    annualOrder &&
-    (annualOrder.enrollmentId === payload.enrollmentId || annualOrder.campusId === payload.campusId)
-  )
+  if (annualOrder && annualOrder.campusId === payload.campusId) {
+    const followsCurrent = input.previousEnrollmentId === annualOrder.enrollmentId;
+    const isNewer = annualOrder.enrolledAt
+      ? Date.parse(input.enrolledAt) > Date.parse(annualOrder.enrolledAt)
+      : false;
+    if (
+      input.previousEnrollmentId &&
+      (followsCurrent || isNewer) &&
+      annualOrder.classId === input.classId &&
+      annualOrder.programId === input.programId &&
+      annualOrder.status !== "CLOSED" &&
+      annualOrder.status !== "CANCELLED"
+    ) {
+      const placed = await orderRepository.assignSection(tenantId, annualOrder, input);
+      if (!placed) throw new ConflictError("fee order changed during section assignment");
+      return toFeeOrderView(placed);
+    }
     return toFeeOrderView(annualOrder);
+  }
+  if (annualOrder?.enrollmentId === payload.enrollmentId) return toFeeOrderView(annualOrder);
   if (annualOrder && annualOrder.campusId !== payload.campusId) {
     const previousCampusOrders = await orderRepository.list(tenantId, {
       studentId: payload.studentId,

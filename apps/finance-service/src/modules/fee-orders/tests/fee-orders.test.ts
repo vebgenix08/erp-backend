@@ -111,6 +111,56 @@ test("student enrollment retries do not duplicate fee liability", async () => {
   assert.equal((await deps.orders.list(tenantId)).length, 1);
 });
 
+test("late section placement follows the student without changing the annual fee ledger", async () => {
+  const deps = await configuredRepositories();
+  const { sectionId: _section, ...unplaced } = student;
+  const order = await generateFeeOrderFromEnrollment(unplaced, tenantId, deps);
+  const original = await deps.orders.getById(tenantId, order.id);
+  if (!original) throw new Error("missing annual fee order");
+  const payment = 500_000;
+  const partial = {
+    ...original,
+    charges: original.charges.map((charge) => ({
+      ...charge,
+      paidMinor: payment,
+      balanceMinor: charge.amountMinor - payment,
+    })),
+    paidMinor: payment,
+    balanceMinor: original.totalMinor - payment,
+    status: "PARTIALLY_PAID" as const,
+  };
+  await deps.orders.replace(tenantId, partial);
+  const placement = {
+    ...student,
+    previousEnrollmentId: student.enrollmentId,
+    enrollmentId: "enrollment_section_a",
+    enrolledAt: "2026-06-02T00:00:00.000Z",
+  };
+  await generateFeeOrderFromEnrollment(placement, tenantId, deps);
+  await generateFeeOrderFromEnrollment(placement, tenantId, deps);
+  await generateFeeOrderFromEnrollment(unplaced, tenantId, deps);
+  const current = await deps.orders.getById(tenantId, order.id);
+  assert.deepEqual(current, {
+    ...partial,
+    enrollmentId: placement.enrollmentId,
+    sectionId: student.sectionId,
+    enrolledAt: placement.enrolledAt,
+  });
+  const cleared = {
+    ...unplaced,
+    previousEnrollmentId: placement.enrollmentId,
+    enrollmentId: "enrollment_no_section",
+    enrolledAt: "2026-06-03T00:00:00.000Z",
+  };
+  await generateFeeOrderFromEnrollment(cleared, tenantId, deps);
+  await generateFeeOrderFromEnrollment(placement, tenantId, deps);
+  const rows = await deps.orders.list(tenantId);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.enrollmentId, cleared.enrollmentId);
+  assert.equal(rows[0]?.sectionId, undefined);
+  assert.equal(rows[0]?.paidMinor, payment);
+});
+
 test("promotion before class mapping automatically creates the missing annual order", async () => {
   const configuration = new InMemoryFeeConfigurationRepository();
   const orders = new InMemoryFeeOrderRepository();

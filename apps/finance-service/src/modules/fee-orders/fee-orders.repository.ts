@@ -7,6 +7,7 @@ import {
   type TenantFilter,
 } from "@school-erp/mongodb";
 import { issueConfiguredNumber } from "@school-erp/service-client";
+import type { StudentEnrolledEventData } from "@school-erp/events";
 import type { FeeOrderFilter, FeeOrderPage, FeeOrderRecord } from "./fee-orders.model";
 
 interface FeeOrderDocument extends Record<string, unknown> {
@@ -37,6 +38,11 @@ export interface FeeOrderRepository {
   ): Promise<FeeOrderRecord | null>;
   list(tenantId: string, filter?: FeeOrderFilter): Promise<FeeOrderRecord[]>;
   listPage(tenantId: string, filter?: FeeOrderFilter): Promise<FeeOrderPage>;
+  assignSection(
+    tenantId: string,
+    order: FeeOrderRecord,
+    placement: StudentEnrolledEventData,
+  ): Promise<FeeOrderRecord | null>;
   updateStudentIdentity(
     tenantId: string,
     studentId: string,
@@ -186,6 +192,20 @@ export class InMemoryFeeOrderRepository implements FeeOrderRepository {
       limit,
       offset,
     };
+  }
+  async assignSection(
+    tenantId: string,
+    order: FeeOrderRecord,
+    placement: StudentEnrolledEventData,
+  ) {
+    const current = await this.getById(tenantId, order.id);
+    if (!current || current.enrollmentId !== order.enrollmentId) return null;
+    current.enrollmentId = placement.enrollmentId;
+    current.enrolledAt = placement.enrolledAt;
+    if (placement.sectionId) current.sectionId = placement.sectionId;
+    else delete current.sectionId;
+    this.records.set(current.id, clone(current));
+    return current;
   }
   async updateStudentIdentity(
     tenantId: string,
@@ -399,6 +419,31 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     ]);
     return { items: documents.map((item) => clone(item.record)), total, limit, offset };
   }
+  async assignSection(
+    tenantId: string,
+    order: FeeOrderRecord,
+    placement: StudentEnrolledEventData,
+  ) {
+    // A payment may arrive while this event is in flight. Patch placement fields only.
+    const document = await this.orders.findOneAndUpdate(
+      {
+        tenantId: tenant(tenantId),
+        _id: order.id,
+        "record.enrollmentId": order.enrollmentId,
+        "record.status": { $nin: ["CLOSED", "CANCELLED"] },
+      },
+      {
+        $set: {
+          "record.enrollmentId": placement.enrollmentId,
+          "record.enrolledAt": placement.enrolledAt,
+          ...(placement.sectionId ? { "record.sectionId": placement.sectionId } : {}),
+        },
+        ...(!placement.sectionId ? { $unset: { "record.sectionId": "" } } : {}),
+      },
+      { returnDocument: "after" },
+    );
+    return document ? clone(document.record) : null;
+  }
   async updateStudentIdentity(
     tenantId: string,
     studentId: string,
@@ -418,15 +463,15 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     });
     let updated = 0;
     for (const document of documents) {
-      const record = {
-        ...document.record,
-        studentName,
-        ...(registrationNumber ? { registrationNumber } : {}),
-      };
       if (
-        await this.orders.replaceOne(
+        await this.orders.findOneAndUpdate(
           { tenantId: owner, _id: document._id, "record.studentName": document.record.studentName },
-          { ...document, record },
+          {
+            $set: {
+              "record.studentName": studentName,
+              ...(registrationNumber ? { "record.registrationNumber": registrationNumber } : {}),
+            },
+          },
         )
       )
         updated += 1;
