@@ -255,7 +255,7 @@ export async function renderReceiptPdf(
   const copyHeight = page.getHeight() - margin * 2;
 
   const studentCopyBounds = drawReceiptCopy(page, input, {
-    x: margin,
+    x: fullPage || both ? margin : margin + copyWidth + gap,
     y: margin,
     width: copyWidth,
     height: copyHeight,
