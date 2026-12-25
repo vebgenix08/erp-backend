@@ -1028,3 +1028,57 @@ test("combines two components of the same subject once and enforces the lab mini
     assert.equal(result.status, status);
   }
 });
+
+test("result blockers identify the subject and group without displaying internal paper keys", async () => {
+  const { store } = await fixture();
+  await store.insert("academics_classes", tenantId, {
+    id: "grade-one",
+    _id: "grade-one",
+    tenantId,
+    name: "Grade 1",
+  });
+  await store.insert("academics_sections", tenantId, {
+    id: "section-result-test",
+    _id: "section-result-test",
+    tenantId,
+    name: "B",
+    classId: "grade-one",
+  });
+  const calculate = () =>
+    calculateExaminationResults(
+      { eventId },
+      context("ACADEMIC_COORDINATOR", "calculator", manage),
+      { store, now },
+    );
+  const hasDetails = (message: string) => (err: unknown) =>
+    err instanceof Error &&
+    err.message.includes("Applied Mathematics · Grade 1 · B · Final examination") &&
+    err.message.includes(message) &&
+    !err.message.includes(paperId);
+  assert.equal(
+    await store.delete(
+      "examination_marks",
+      tenantId,
+      ["exam_mark", eventId, paperId, candidateId].join("_"),
+      1,
+    ),
+    true,
+  );
+  await assert.rejects(
+    calculate(),
+    hasDetails(
+      "Complete the marks register for 1 remaining candidate. Blank marks are never treated as zero.",
+    ),
+  );
+  assert.equal(
+    await store.delete(
+      "examination_attendance",
+      tenantId,
+      ["exam_attendance", eventId, paperId, candidateId].join("_"),
+      1,
+    ),
+    true,
+  );
+  await assert.rejects(calculate(), hasDetails("Record attendance for 1 remaining candidate."));
+  assert.equal((await store.list("examination_result_runs", tenantId)).length, 0);
+});

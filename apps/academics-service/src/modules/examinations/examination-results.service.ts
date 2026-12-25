@@ -21,6 +21,7 @@ import type {
   ExaminationSubjectResult,
 } from "./examination-results.model";
 import type { ExaminationMarkRecord } from "./examination-marks.model";
+import { loadExaminationPaperScopeLabels } from "./examination-paper-scope";
 import { paperCandidateIds } from "./examination-candidate-scope";
 import {
   planningReferenceReader,
@@ -829,6 +830,21 @@ export async function calculateExaminationResults(
   const canonicalSources: string[] = [
     `scheme:${scheme.id}:${scheme.version}:${scheme.resultAggregation}:${scheme.absentTreatment}:${scheme.exemptTreatment}:${scheme.passRule}:${scheme.overallPassPercentage}:${scheme.decimalPlaces}:${scheme.roundingMode}`,
   ];
+  // Resolve descriptive labels only for a failed check. Successful calculations
+  // do not need a second lookup of the curriculum or the class directory.
+  const paperError = async (paper: ExaminationPaperRecord, message: string) => {
+    const scopes = await loadExaminationPaperScopeLabels(store, tenantId, [
+      paper.subjectOfferingId,
+    ]);
+    const scope = scopes.get(paper.subjectOfferingId);
+    const component = scheme.components.find((item) => item.id === paper.schemeComponentId);
+    const subject =
+      scope?.subjectName || paper.subjectName || "Paper " + (event.papers.indexOf(paper) + 1);
+    const label = [subject, scope?.className, scope?.sectionName, component?.name]
+      .filter(Boolean)
+      .join(" · ");
+    return new ConflictError(label + " — " + message);
+  };
   for (const paper of event.papers) {
     const eligible = await paperCandidateIds(store, tenantId, eventId, paper, {
       campusId: event.campusId,
@@ -836,7 +852,10 @@ export async function calculateExaminationResults(
     });
     paperCandidates.set(paper.id, new Set(eligible.candidateIds));
     if (eligible.candidateCount === 0)
-      throw new ConflictError(`paper ${paper.id} has no eligible candidates`);
+      throw await paperError(
+        paper,
+        "No eligible candidates. Check the frozen roster and class assignment.",
+      );
     const attendance = await listAll(store, "examination_attendance", tenantId, {
       eventId,
       paperId: paper.id,
@@ -847,8 +866,11 @@ export async function calculateExaminationResults(
     const attendanceIds = new Set(attendanceByCandidate.keys());
     const missingAttendance = eligible.candidateIds.filter((id) => !attendanceIds.has(id));
     if (missingAttendance.length)
-      throw new ConflictError(
-        `${missingAttendance.length} eligible candidates are missing examination attendance for ${paper.id}`,
+      throw await paperError(
+        paper,
+        "Record attendance for " +
+          missingAttendance.length +
+          (missingAttendance.length === 1 ? " remaining candidate." : " remaining candidates."),
       );
     const markRows = await listAll(store, "examination_marks", tenantId, {
       eventId,
@@ -857,14 +879,22 @@ export async function calculateExaminationResults(
     const markByCandidate = new Map(
       markRows.map((row) => [String(row.candidateId), fromDocument<ExaminationMarkRecord>(row)]),
     );
-    if (eligible.candidateIds.some((id) => !markByCandidate.has(id)))
-      throw new ConflictError(
-        `marks are incomplete for paper ${paper.id}; blank marks are never treated as zero`,
+    const missingMarks = eligible.candidateIds.filter((id) => !markByCandidate.has(id)).length;
+    if (missingMarks)
+      throw await paperError(
+        paper,
+        "Complete the marks register for " +
+          missingMarks +
+          (missingMarks === 1 ? " remaining candidate." : " remaining candidates.") +
+          " Blank marks are never treated as zero.",
       );
     for (const candidateId of eligible.candidateIds) {
       const mark = markByCandidate.get(candidateId)!;
       if (!["RECORDED", "ABSENT", "EXEMPT", "WITHHELD"].includes(mark.status))
-        throw new ConflictError(`paper ${paper.id} has an unresolved marks status`);
+        throw await paperError(
+          paper,
+          "Resolve the pending mark status before calculating results.",
+        );
       const attendanceStatus = attendanceByCandidate.get(candidateId);
       const compatible =
         (attendanceStatus === "ABSENT" && mark.status === "ABSENT") ||
@@ -874,7 +904,10 @@ export async function calculateExaminationResults(
         ((attendanceStatus === "PRESENT" || attendanceStatus === "LATE") &&
           mark.status !== "ABSENT");
       if (!compatible)
-        throw new ConflictError(`attendance and marks status do not match for paper ${paper.id}`);
+        throw await paperError(
+          paper,
+          "Attendance and marks disagree. Review the attendance and marks registers.",
+        );
       markByKey.set(`${paper.id}:${candidateId}`, mark);
       canonicalSources.push(
         `${paper.id}:${candidateId}:${mark.version}:${mark.status}:${mark.score ?? ""}`,
@@ -885,16 +918,13 @@ export async function calculateExaminationResults(
       tenantId,
       `exam_mark_sheet_${event.id}_${paper.id}`,
     );
-    if (!sheetDocument) throw new ConflictError(`marks sheet for paper ${paper.id} is missing`);
+    if (!sheetDocument)
+      throw await paperError(paper, "Create the marks register before calculating results.");
     const sheetStatus = String(sheetDocument.status);
     if (scheme.moderationRequired && sheetStatus !== "APPROVED")
-      throw new ConflictError(
-        `marks for paper ${paper.id} must be moderated before result calculation`,
-      );
+      throw await paperError(paper, "Moderate the marks before calculating results.");
     if (!scheme.moderationRequired && !["APPROVED", "SUBMITTED"].includes(sheetStatus))
-      throw new ConflictError(
-        `marks for paper ${paper.id} must be submitted before result calculation`,
-      );
+      throw await paperError(paper, "Submit the marks before calculating results.");
     canonicalSources.push(
       `paper:${paper.id}:${paper.schemeComponentId}:${paper.maximumMarks}:${paper.passingMarks}:sheet:${sheetDocument.version}:${sheetStatus}:eligible:${[...eligible.candidateIds].sort().join(",")}`,
     );
