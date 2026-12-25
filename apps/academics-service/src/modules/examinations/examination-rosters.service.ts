@@ -1,3 +1,4 @@
+import { loadPortraits, ticketCandidates } from "./exam-documents";
 import type { RequestContext } from "@school-erp/api";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@school-erp/errors";
 import { studentRepository, type StudentRepository } from "../students/students.repository";
@@ -18,6 +19,7 @@ import type {
 } from "./examination-rosters.model";
 
 export interface ExaminationRosterDependencies {
+  portraits?: typeof loadPortraits;
   store?: PlanningStore;
   events?: ExaminationRepository;
   students?: StudentRepository;
@@ -211,6 +213,7 @@ export async function getExaminationRosterWorkspace(
   requireRead(context);
   const input = value as {
     eventId?: unknown;
+    includeHallTickets?: boolean;
     page?: unknown;
     pageSize?: unknown;
     search?: unknown;
@@ -250,16 +253,31 @@ export async function getExaminationRosterWorkspace(
         }
       : {}),
   };
+  if (input.includeHallTickets) filter.status = "ACTIVE";
   const result = await store.listPage("examination_candidates", tenant(context), filter, {
     sort: { classId: 1, sectionId: 1, rollNumber: 1, studentName: 1, _id: 1 },
     skip: (page - 1) * pageSize,
     limit: pageSize,
   });
+  const candidates = result.items.map((row) => fromDocument<ExaminationCandidateRecord>(row));
+  const allowPhotos =
+    isAdmin(context) ||
+    context.authContext?.user?.permissions.some((permission) =>
+      ["academics.examination.manage", "academics.student.read"].includes(permission),
+    );
+  const items = input.includeHallTickets
+    ? await ticketCandidates(
+        store,
+        event,
+        candidates,
+        allowPhotos ? (dependencies.portraits ?? loadPortraits) : undefined,
+      )
+    : candidates;
   return {
     eventId: event.id,
     roster,
     candidates: {
-      items: result.items.map((row) => fromDocument<ExaminationCandidateRecord>(row)),
+      items,
       page,
       pageSize,
       total: result.total,

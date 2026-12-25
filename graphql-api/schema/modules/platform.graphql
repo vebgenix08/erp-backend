@@ -297,7 +297,7 @@ type Query {
   assessmentDefinitions(input: AssessmentDefinitionFilterInput!): [AssessmentDefinition!]!
   assessmentDefinitionPage(input: AssessmentDefinitionPageInput!): AssessmentDefinitionPage!
   examinationEventPage(input: ExaminationEventPageInput!): ExaminationEventPage!
-  examinationEventWorkspace(id: ID!): ExaminationEventWorkspace!
+  examinationEventWorkspace(id: ID!, includeLetterhead: Boolean = false): ExaminationEventWorkspace!
   generateExaminationOperationsReport(eventId: ID!): ExaminationOperationsReport!
   examinationSchemePage(input: ExaminationSchemePageInput!): ExaminationSchemePage!
   examinationRosterWorkspace(input: ExaminationRosterWorkspaceInput!): ExaminationRosterWorkspace!

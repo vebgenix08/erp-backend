@@ -1,3 +1,4 @@
+import { round, enrichAcademicResults } from "./academic-record";
 import { institutionDate } from "./examinations-date";
 import type { RequestContext } from "@school-erp/api";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@school-erp/errors";
@@ -163,18 +164,6 @@ async function loadEvent(eventId: string, context: RequestContext, store: Planni
   if (!campusAllowed(context, event.campusId))
     throw new ForbiddenError("examination event is outside the user's campus scope");
   return event;
-}
-
-function round(value: number, places: number, mode: ExaminationSchemeRecord["roundingMode"]) {
-  const scale = 10 ** places;
-  const scaled = value * scale;
-  if (mode === "DOWN") return Math.trunc(scaled) / scale;
-  if (mode === "UP") return (scaled < 0 ? Math.floor(scaled) : Math.ceil(scaled)) / scale;
-  const floor = Math.floor(scaled);
-  const fraction = scaled - floor;
-  if (mode === "HALF_EVEN" && Math.abs(fraction - 0.5) < 1e-9)
-    return (floor % 2 === 0 ? floor : floor + 1) / scale;
-  return Math.round(scaled) / scale;
 }
 
 function gradeFor(percentage: number, scheme: ExaminationSchemeRecord) {
@@ -409,6 +398,7 @@ async function calculateCandidateResults(
   ]);
   const offeringById = new Map(offerings.map((row) => [row.id, row]));
   const curriculumById = new Map(curriculumSubjects.map((row) => [row.id, row]));
+  const codes = new Map(catalogue.map((row) => [row.id, String(row.code ?? "").trim()]));
   const subjectNameById = new Map(catalogue.map((row) => [row.id, String(row.name ?? "Subject")]));
   const resultRows: ExaminationResultRecord[] = [];
   for (const candidateRow of candidates) {
@@ -444,14 +434,25 @@ async function calculateCandidateResults(
       const subjectCatalogueId = String(curriculum?.subjectCatalogueId ?? "");
       const subjectName =
         subjectNameById.get(subjectCatalogueId) ?? String(offering?.subjectName ?? "Subject");
-      const credits = Number.isFinite(Number(curriculum?.credits))
-        ? Number(curriculum?.credits)
-        : undefined;
+      const courseCode =
+        String(curriculum?.localSubjectCode ?? "").trim() || codes.get(subjectCatalogueId);
+      const credits =
+        curriculum?.credits != null && Number.isFinite(Number(curriculum.credits))
+          ? Number(curriculum?.credits)
+          : undefined;
       const calculated = subjectResult(offeringId, subjectName, credits, papers, scheme);
       const counts = teaching
         .get(offeringId)
         ?.get(JSON.stringify([candidate.enrollmentId, candidate.studentId]));
-      return { ...calculated, subject: { ...calculated.subject, ...counts } };
+      return {
+        ...calculated,
+        subject: {
+          ...calculated.subject,
+          ...counts,
+          ...(courseCode ? { courseCode } : {}),
+          ...(curriculum?.id ? { curriculumSubjectId: curriculum.id } : {}),
+        },
+      };
     });
     if (!subjects.length) continue;
     if (
@@ -532,6 +533,7 @@ async function calculateCandidateResults(
       resultVersion: 0,
       candidateId: candidateRow.id,
       studentId: String(candidate.studentId),
+      ...(typeof candidate.programId === "string" ? { programId: candidate.programId } : {}),
       studentName: String(candidate.studentName),
       admissionNumber: String(candidate.admissionNumber),
       registrationNumber: String(candidate.registrationNumber),
@@ -689,7 +691,13 @@ export async function getExaminationResultsWorkspace(
     results: pageResult(
       !canReadResults || (run && ["FAILED", "CALCULATING"].includes(run.status))
         ? []
-        : rows.items.map((row) => fromDocument<ExaminationResultRecord>(row)),
+        : await enrichAcademicResults(
+            store,
+            tenant(context),
+            event.campusId,
+            rows.items.map((row) => fromDocument<ExaminationResultRecord>(row)),
+            run ? [run] : [],
+          ),
       page,
       pageSize,
       !canReadResults || (run && ["FAILED", "CALCULATING"].includes(run.status)) ? 0 : rows.total,
@@ -974,6 +982,8 @@ export async function calculateExaminationResults(
     passedCount: 0,
     failedCount: 0,
     withheldCount: 0,
+    decimalPlaces: scheme.decimalPlaces,
+    roundingMode: scheme.roundingMode,
     resultHash: hash,
     sourceMarkVersions: sourceVersions,
     approvalRoles: scheme.approvalRoles,

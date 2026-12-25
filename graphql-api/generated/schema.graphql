@@ -408,6 +408,7 @@ type PortalResultComponent {
   status: String!
 }
 type PortalSubjectResult {
+  courseCode: String
   credits: Float
   gradePoint: Float
   classesHeld: Int
@@ -419,6 +420,7 @@ type PortalSubjectResult {
   components: [PortalResultComponent!]!
 }
 type PortalPublishedResult {
+  cumulativeGradePointAverage: Float
   attendanceFrom: AWSDate
   attendanceTo: AWSDate
   gradePointAverage: Float
@@ -471,6 +473,13 @@ type PortalNotice {
   subjectName: String!
 }
 type PortalStudentContext {
+  institutionName: String
+  campusAddress: String
+  campusContactPhone: String
+  campusContactEmail: String
+  curriculum: String
+  affiliationName: String
+  affiliationNumber: String
   studentId: ID!
   registrationNumber: String!
   fullName: String!
@@ -3468,6 +3477,8 @@ input DeleteExaminationEventInput {
   expectedVersion: Int!
 }
 type ExaminationPaper {
+  courseCode: String
+  programId: ID
   id: ID!
   subjectOfferingId: ID!
   classId: ID
@@ -3492,7 +3503,25 @@ type ExaminationEventHistoryEntry {
   actorId: ID!
   occurredAt: AWSDateTime!
 }
+type ExaminationProgrammeHeader {
+  programId: ID!
+  name: String!
+  unitType: String
+  curriculum: String
+  affiliationName: String
+  affiliationNumber: String
+}
+type ExaminationLetterhead {
+  institutionName: String
+  campusName: String
+  address: String
+  contactPhone: String
+  contactEmail: String
+  year: String
+  programs: [ExaminationProgrammeHeader!]!
+}
 type ExaminationEvent {
+  letterhead: ExaminationLetterhead
   attendanceFrom: AWSDate
   attendanceTo: AWSDate
   id: ID!
@@ -3669,6 +3698,7 @@ input ExaminationSchemeActionInput {
   reason: String
 }
 input ExaminationRosterWorkspaceInput {
+  includeHallTickets: Boolean = false
   eventId: ID!
   classId: ID
   search: String
@@ -3809,6 +3839,8 @@ type ExaminationCandidateHistoryEntry {
   reason: String
 }
 type ExaminationCandidate {
+  photoUrl: String
+  paperIds: [ID!]
   id: ID!
   eventId: ID!
   enrollmentId: ID!
@@ -4269,6 +4301,7 @@ type ExaminationResultComponent {
   passed: Boolean
 }
 type ExaminationSubjectResult {
+  courseCode: String
   classesHeld: Int
   classesAttended: Int
   subjectOfferingId: ID!
@@ -4325,6 +4358,8 @@ type ExaminationResultRunHistoryPage {
   totalPages: Int!
 }
 type ExaminationResult {
+  programId: ID
+  cumulativeGradePointAverage: Float
   attendanceFrom: AWSDate
   attendanceTo: AWSDate
   id: ID!
@@ -6909,7 +6944,7 @@ type Query {
   assessmentDefinitions(input: AssessmentDefinitionFilterInput!): [AssessmentDefinition!]!
   assessmentDefinitionPage(input: AssessmentDefinitionPageInput!): AssessmentDefinitionPage!
   examinationEventPage(input: ExaminationEventPageInput!): ExaminationEventPage!
-  examinationEventWorkspace(id: ID!): ExaminationEventWorkspace!
+  examinationEventWorkspace(id: ID!, includeLetterhead: Boolean = false): ExaminationEventWorkspace!
   generateExaminationOperationsReport(eventId: ID!): ExaminationOperationsReport!
   examinationSchemePage(input: ExaminationSchemePageInput!): ExaminationSchemePage!
   examinationRosterWorkspace(input: ExaminationRosterWorkspaceInput!): ExaminationRosterWorkspace!

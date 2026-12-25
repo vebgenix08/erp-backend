@@ -30,6 +30,8 @@ export interface ExaminationResultComponent {
 }
 
 export interface ExaminationSubjectResult {
+  courseCode?: string;
+  curriculumSubjectId?: string;
   subjectOfferingId: string;
   subjectName: string;
   classesHeld?: number;
@@ -51,6 +53,8 @@ export interface ExaminationResultRunRecord {
   resultVersion: number;
   schemeId: string;
   schemeVersion: number;
+  decimalPlaces?: number;
+  roundingMode?: import("./examination-schemes.model").ExaminationRoundingMode;
   status: ExaminationResultRunStatus;
   candidateCount: number;
   passedCount: number;
@@ -89,6 +93,8 @@ export interface ExaminationResultRecord {
   percentage?: number;
   grade?: string;
   gradePointAverage?: number;
+  cumulativeGradePointAverage?: number;
+  programId?: string;
   status: ExaminationResultStatus;
   calculatedAt: string;
 }

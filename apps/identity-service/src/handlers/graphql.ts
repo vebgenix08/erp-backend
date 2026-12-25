@@ -1,3 +1,4 @@
+import { studentPortraits } from "../modules/student-access/student-portraits";
 import type { RequestContext } from "@school-erp/api";
 import { normalizePermissions, requirePermission } from "@school-erp/auth";
 import { ForbiddenError, NotFoundError, ValidationError, toGraphqlError } from "@school-erp/errors";
@@ -399,6 +400,10 @@ export async function handler(event: IdentityGraphqlEvent | unknown): Promise<un
       if (typeof tenantId !== "string" || !tenantId.trim()) {
         throw new ValidationError([{ field: "tenantId", message: "tenantId is required" }]);
       }
+      if (graphqlEvent.operation === "STUDENT_PORTRAITS")
+        return {
+          result: await studentPortraits(tenantId.trim(), graphqlEvent.payload?.studentIds),
+        };
       if (graphqlEvent.operation === "GET_EMPLOYEES") {
         const ids = graphqlEvent.payload?.employeeIds;
         if (

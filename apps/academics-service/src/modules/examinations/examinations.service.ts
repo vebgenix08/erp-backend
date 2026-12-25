@@ -1,3 +1,4 @@
+import { examinationLetterhead } from "./exam-documents";
 import type { RequestContext } from "@school-erp/api";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@school-erp/errors";
 import {
@@ -424,7 +425,7 @@ export async function getExaminationEventWorkspace(
   dependencies: ExaminationDependencies = {},
 ): Promise<ExaminationEventWorkspace> {
   requireRead(context);
-  const input = value as { id?: unknown };
+  const input = value as { id?: unknown; includeLetterhead?: boolean };
   const id = typeof input?.id === "string" ? input.id.trim() : "";
   if (!id) throw new ValidationError([{ field: "id", message: "id is required" }]);
   const event = await (dependencies.repository ?? examinationRepository()).get(tenant(context), id);
@@ -444,7 +445,18 @@ export async function getExaminationEventWorkspace(
     event.papers.map((paper) => paper.subjectOfferingId),
     { offerings, curriculumSubjects, catalogue },
   );
+  const documentPrograms = [
+    ...new Set([
+      ...event.programIds,
+      ...Array.from(scopeLabels.values())
+        .map((scope) => scope.programId)
+        .filter((id): id is string => !!id),
+    ]),
+  ];
   const eventWithSubjectNames = {
+    ...(input.includeLetterhead
+      ? { letterhead: await examinationLetterhead(event, store, documentPrograms) }
+      : {}),
     ...event,
     papers: event.papers.map((paper) => ({
       ...paper,

@@ -1,3 +1,8 @@
+import { enrichAcademicResults } from "../examinations/academic-record";
+import type {
+  ExaminationResultRecord,
+  ExaminationResultRunRecord,
+} from "../examinations/examination-results.model";
 import { institutionDate } from "../examinations/examinations-date";
 import {
   teacherEngagementRepository,
@@ -323,10 +328,24 @@ async function academicPortalData(
         })),
     }))
     .filter((event) => event.papers.length > 0);
+  const published = studentResults.filter(
+    (r) =>
+      resultRunByEvent.get(text(r.eventId))?.id === r.runId &&
+      r.studentId === studentId &&
+      visibleEvents.some((event) => event.id === r.eventId),
+  );
+  const enriched = await enrichAcademicResults(
+    store,
+    tenantId,
+    enrollment.campusId,
+    published as unknown as ExaminationResultRecord[],
+    publishedRuns as unknown as ExaminationResultRunRecord[],
+    studentResults,
+  );
   const results = visibleEvents.flatMap((event) => {
     const run = resultRunByEvent.get(text(event.id));
     if (!run || !validDateTime(run.publishedAt)) return [];
-    const result = studentResults.find(
+    const result = enriched.find(
       (row) => row.eventId === event.id && row.runId === run.id && row.studentId === studentId,
     );
     if (!result) return [];
@@ -335,6 +354,7 @@ async function academicPortalData(
         examinationName: text(event.name) || "Examination",
         publishedAt: text(run.publishedAt),
         resultVersion: Number(run.resultVersion) || null,
+        cumulativeGradePointAverage: result.cumulativeGradePointAverage ?? null,
         gradePointAverage:
           typeof result.gradePointAverage === "number" ? result.gradePointAverage : null,
         attendanceFrom: result.attendanceFrom ?? null,
@@ -343,6 +363,7 @@ async function academicPortalData(
         grade: text(result.grade) || null,
         status: text(result.status),
         subjects: attendanceRows(result.subjects).map((subject) => ({
+          courseCode: text(subject.courseCode) || null,
           subjectName: text(subject.subjectName) || "Subject",
           credits: subject.credits ?? null,
           gradePoint: subject.gradePoint ?? null,

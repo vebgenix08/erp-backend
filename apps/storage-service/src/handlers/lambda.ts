@@ -1,3 +1,4 @@
+import { hallTicketPortraits } from "../modules/files/student-portraits";
 import type { RequestContext } from "@school-erp/api";
 import { filePermissions } from "../modules/files/files.permissions";
 import { createS3StorageUrlPort } from "../modules/files/s3-storage-url.port";
@@ -47,6 +48,8 @@ function claims(event: HttpApiEvent): Record<string, string | undefined> {
 export async function handler(event: HttpApiEvent) {
   try {
     await hydrateStorageRuntimeConfig();
+    if (event.source === "erp.internal" && event.operation === "HALL_TICKET_PORTRAITS")
+      return { result: await hallTicketPortraits(event.payload) };
     if (event.source === "erp.internal" && event.operation === "GET_FILE_METADATA") {
       const tenantId = event.payload?.tenantId;
       const fileId = event.payload?.fileId;

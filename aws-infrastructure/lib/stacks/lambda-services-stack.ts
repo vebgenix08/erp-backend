@@ -1295,6 +1295,11 @@ export class LambdaServicesStack extends Stack {
       "ACADEMICS_FUNCTION_NAME",
       functionName("academics-service-graphql"),
     );
+    addInternalTarget(
+      this.academicsGraphqlFunction,
+      "ADMISSIONS_FUNCTION_NAME",
+      functionName("admissions-service-graphql"),
+    );
     for (const caller of [this.academicsGraphqlFunction, this.academicsDocumentFunction]) {
       addInternalTarget(caller, "SETTINGS_FUNCTION_NAME", functionName("settings-service-graphql"));
       addInternalTarget(caller, "STORAGE_FUNCTION_NAME", functionName("storage-service-files"));

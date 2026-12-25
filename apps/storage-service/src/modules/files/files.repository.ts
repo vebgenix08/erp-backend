@@ -240,6 +240,13 @@ export async function createFileRepository(
   const collection = await getCollection<FileDocument>("storage_files", env);
   await collection.createIndex({ tenantId: 1, storageKey: 1 }, { unique: true });
   await collection.createIndex({ tenantId: 1, status: 1 });
+  await collection.createIndex({
+    tenantId: 1,
+    scopeType: 1,
+    scopeId: 1,
+    status: 1,
+    "metadata.documentType": 1,
+  });
   return new MongoFileRepository(createMongoCollectionAdapter(collection));
 }
 

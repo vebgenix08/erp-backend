@@ -380,6 +380,7 @@ type PortalResultComponent {
   status: String!
 }
 type PortalSubjectResult {
+  courseCode: String
   credits: Float
   gradePoint: Float
   classesHeld: Int
@@ -391,6 +392,7 @@ type PortalSubjectResult {
   components: [PortalResultComponent!]!
 }
 type PortalPublishedResult {
+  cumulativeGradePointAverage: Float
   attendanceFrom: AWSDate
   attendanceTo: AWSDate
   gradePointAverage: Float
@@ -443,6 +445,13 @@ type PortalNotice {
   subjectName: String!
 }
 type PortalStudentContext {
+  institutionName: String
+  campusAddress: String
+  campusContactPhone: String
+  campusContactEmail: String
+  curriculum: String
+  affiliationName: String
+  affiliationNumber: String
   studentId: ID!
   registrationNumber: String!
   fullName: String!

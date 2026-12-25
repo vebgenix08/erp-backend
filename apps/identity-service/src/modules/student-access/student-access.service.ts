@@ -298,8 +298,16 @@ export async function getMyPortalContext(context: RequestContext, deps: Deps) {
         ? (institution.academicUnits as Array<Record<string, unknown>>)
         : [];
       const academicUnit = academicUnits.find((unit) => unit.id === profile.academicUnitId);
+      const details = institution?.profile as Record<string, unknown> | undefined;
       return {
         ...profile,
+        institutionName: details?.name,
+        campusAddress: campus?.address || details?.address,
+        campusContactEmail: campus?.contactEmail || details?.contactEmail,
+        campusContactPhone: campus?.contactPhone || details?.contactPhone,
+        affiliationName: academicUnit?.affiliationName,
+        affiliationNumber: academicUnit?.affiliationNumber,
+        curriculum: academicUnit?.curriculumOrAffiliationId,
         campusName: typeof campus?.name === "string" ? campus.name : null,
         academicYear: typeof academicYear?.name === "string" ? academicYear.name : null,
         academicUnitType: typeof academicUnit?.type === "string" ? academicUnit.type : null,

@@ -477,6 +477,7 @@ class MongoPlanningStore implements PlanningStore {
           ]);
         }
         if (name === "examination_results") {
+          await collection.createIndex({ tenantId: 1, studentId: 1, runId: 1 });
           await collection.createIndex(
             { tenantId: 1, eventId: 1, resultVersion: 1, candidateId: 1 },
             { unique: true },

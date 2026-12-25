@@ -1,3 +1,4 @@
+import { templateRepository } from "../modules/templates/templates.repository";
 import type { RequestContext } from "@school-erp/api";
 import { normalizePermissions } from "@school-erp/auth";
 import { ForbiddenError, NotFoundError, ValidationError, toGraphqlError } from "@school-erp/errors";
@@ -449,6 +450,36 @@ export async function handler(event: SettingsGraphqlEvent): Promise<unknown> {
           })),
         };
       }
+      if (event.operation === "ADMISSION_PHOTO_FIELDS") {
+        const ids = event.payload?.templateIds;
+        if (
+          !Array.isArray(ids) ||
+          ids.length > 100 ||
+          ids.some((id) => typeof id !== "string" || !id)
+        )
+          throw new ValidationError([{ field: "templateIds", message: "Invalid template list." }]);
+        const templates = await Promise.all(
+          [...new Set<string>(ids)].map((id) => templateRepository.getById(tenantId.trim(), id)),
+        );
+        return {
+          result: templates.flatMap((template) =>
+            template
+              ? [
+                  {
+                    id: template.id,
+                    fields: template.fields
+                      .filter(
+                        (field) =>
+                          /photo|picture|portrait/i.test(field.label) &&
+                          !/father|mother|parent|guardian|family/i.test(field.label),
+                      )
+                      .map((field) => field.key),
+                  },
+                ]
+              : [],
+          ),
+        };
+      }
       if (event.operation === "GET_INSTITUTION_CONTEXT") {
         const campusId = event.payload?.campusId;
         const academicYearId = event.payload?.academicYearId;
@@ -467,12 +498,20 @@ export async function handler(event: SettingsGraphqlEvent): Promise<unknown> {
           }),
         ]);
         if (!campus || !year) {
+          if (event.payload?.allowMissing === true) return { result: null };
           throw new NotFoundError("institution context was not found");
         }
         return {
           result: {
             profile: profiles[0] ?? null,
-            campus: { id: campus.id, name: campus.name, code: campus.code },
+            campus: {
+              id: campus.id,
+              name: campus.name,
+              code: campus.code,
+              address: campus.address,
+              contactPhone: campus.contactPhone,
+              contactEmail: campus.contactEmail,
+            },
             academicYear: { id: year.id, name: year.name, code: year.code },
             academicUnits: academicUnits.map((academicUnit) => ({
               id: academicUnit.id,

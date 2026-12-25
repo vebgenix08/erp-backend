@@ -113,6 +113,7 @@ async function fixture() {
   await store.insert("subject_offerings", tenantId, {
     _id: "offering-a",
     id: "offering-a",
+    targetType: "SECTION",
     tenantId,
     campusId,
     academicYearId: yearId,
@@ -307,4 +308,36 @@ test("event publication is blocked until the roster exists", async () => {
     ),
     /freeze a non-empty candidate roster/,
   );
+});
+
+test("hall tickets use active enrolments without requiring seats, and restrict photo access", async () => {
+  const deps = await fixture();
+  const eventId = deps.event.id;
+  await freezeExaminationRoster(
+    { eventId, expectedEventVersion: deps.event.version },
+    context(),
+    deps,
+  );
+  let requests = 0;
+  const portraits = async (t: string, ids: string[]) => {
+    requests++;
+    assert.equal(t, tenantId);
+    assert.equal(ids.length, 2);
+    return [{ studentId: ids[0]!, url: "https://images.example.org/student.jpg" }];
+  };
+  const input = { eventId, page: 1, pageSize: 2, includeHallTickets: true };
+  const result = await getExaminationRosterWorkspace(input, context(), { ...deps, portraits });
+  const [first, second] = result.candidates.items as Array<{
+    photoUrl?: string;
+    paperIds?: string[];
+  }>;
+  assert.equal(first?.photoUrl, "https://images.example.org/student.jpg");
+  assert.equal(second?.photoUrl, undefined);
+  assert.deepEqual(first?.paperIds, [deps.event.papers[0]!.id]);
+  await getExaminationRosterWorkspace(input, context("HOD", ["academics.examination.read"]), {
+    ...deps,
+    portraits,
+  });
+  await getExaminationRosterWorkspace({ eventId }, context(), { ...deps, portraits });
+  assert.equal(requests, 1);
 });

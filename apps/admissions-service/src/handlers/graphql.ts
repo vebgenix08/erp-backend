@@ -1,3 +1,4 @@
+import { applicationPortraits } from "../modules/application/application-portraits";
 import type { RequestContext } from "@school-erp/api";
 import { normalizePermissions } from "@school-erp/auth";
 import {
@@ -198,6 +199,8 @@ export async function handler(event: Event | EnrollmentChangeEnvelope) {
   }
   try {
     await hydrateAdmissionsRuntimeConfig();
+    if (event.source === "erp.internal" && event.operation === "APPLICATION_PORTRAITS")
+      return { result: await applicationPortraits(event.payload) };
     if (event.source === "erp.internal" && event.operation === "GET_ADMIN_DASHBOARD_SLICE") {
       const tenantId = event.payload?.tenantId;
       const scope = event.payload?.scope;

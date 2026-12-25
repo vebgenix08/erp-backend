@@ -2,6 +2,8 @@ import type { PlanningDocument, PlanningStore } from "../planning-store/planning
 
 export interface ExaminationPaperScopeLabels {
   subjectName?: string;
+  courseCode?: string;
+  programId?: string;
   classId?: string;
   sectionId?: string;
   className?: string;
@@ -62,6 +64,14 @@ export async function loadExaminationPaperScopeLabels(
   const catalogueIdByCurriculumId = new Map(
     curriculumSubjects.map((item) => [item.id, text(item.subjectCatalogueId)]),
   );
+  const programs = new Map(curriculumSubjects.map((item) => [item.id, text(item.programId)]));
+  const catalogueCodes = new Map(catalogue.map((item) => [item.id, text(item.code)]));
+  const codes = new Map(
+    curriculumSubjects.map((item) => [
+      item.id,
+      text(item.localSubjectCode) || catalogueCodes.get(text(item.subjectCatalogueId)),
+    ]),
+  );
   const subjectNameByCatalogueId = new Map(catalogue.map((item) => [item.id, text(item.name)]));
   const sectionIds = [...new Set(offerings.map((item) => text(item.sectionId)).filter(Boolean))];
   const sections = sectionIds.length
@@ -87,6 +97,8 @@ export async function loadExaminationPaperScopeLabels(
       const classId = text(offering.classId) || classIdBySectionId.get(text(offering.sectionId));
       const className = classNames.get(classId ?? "") || text(offering.className);
       const sectionName = sectionNames.get(text(offering.sectionId)) || text(offering.sectionName);
+      const courseCode = codes.get(text(offering.curriculumSubjectId));
+      const programId = programs.get(text(offering.curriculumSubjectId));
       const catalogueId = catalogueIdByCurriculumId.get(text(offering.curriculumSubjectId));
       const subjectName =
         subjectNameByCatalogueId.get(catalogueId ?? "") || text(offering.subjectName);
@@ -94,6 +106,8 @@ export async function loadExaminationPaperScopeLabels(
         offering.id,
         {
           ...(subjectName ? { subjectName } : {}),
+          ...(courseCode ? { courseCode } : {}),
+          ...(programId ? { programId } : {}),
           ...(classId ? { classId } : {}),
           ...(text(offering.sectionId) ? { sectionId: text(offering.sectionId) } : {}),
           ...(className ? { className } : {}),

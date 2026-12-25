@@ -138,6 +138,7 @@ async function fixture(
     id: "curriculum-result-test",
     tenantId,
     subjectCatalogueId: "subject-result-test",
+    localSubjectCode: "MA101",
     credits: 4,
     status: "ACTIVE",
   });
@@ -472,6 +473,8 @@ test("calculates credit results, enforces the approval chain, then publishes a v
   assert.equal(results.results.total, 1);
   assert.equal(results.results.items[0]?.percentage, 85);
   assert.equal(results.results.items[0]?.gradePointAverage, 4);
+  assert.equal(results.results.items[0]?.subjects[0]?.courseCode, "MA101");
+  assert.equal(results.results.items[0]?.cumulativeGradePointAverage, undefined);
   assert.equal(results.results.items[0]?.status, "PASS");
   assert.equal(results.canApprove, true);
 
@@ -503,6 +506,12 @@ test("calculates credit results, enforces the approval chain, then publishes a v
     context("TENANT_ADMIN", "different-publisher", approve),
     { ...dependencies, now },
   );
+  const issued = await getExaminationResultsWorkspace(
+    { eventId, page: 1, pageSize: 20 },
+    context("PRINCIPAL", "principal-reader", approve),
+    dependencies,
+  );
+  assert.equal(issued.results.items[0]?.cumulativeGradePointAverage, 4);
   assert.equal(published.status, "PUBLISHED");
   const eventDocument = await dependencies.store.get("examination_events", tenantId, eventId);
   assert.equal(eventDocument?.status, "RESULTS_PUBLISHED");

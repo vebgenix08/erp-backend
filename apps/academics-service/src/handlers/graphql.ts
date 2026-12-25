@@ -533,7 +533,10 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
     case "examinationEventPage":
       return listExaminationEventPage(input(args), ctx);
     case "examinationEventWorkspace":
-      return getExaminationEventWorkspace({ id: id(args) }, ctx);
+      return getExaminationEventWorkspace(
+        { id: id(args), includeLetterhead: args.includeLetterhead === true },
+        ctx,
+      );
     case "generateExaminationOperationsReport":
       return generateExaminationOperationsReport({ eventId: args.eventId }, ctx);
     case "examinationSchemePage":
