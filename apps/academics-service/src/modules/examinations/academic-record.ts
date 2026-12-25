@@ -6,6 +6,16 @@ import type {
   ExaminationSubjectResult,
 } from "./examination-results.model";
 
+// The catalogue assigns SUB- plus the final six characters of its UUID.
+// Only an institution's actual course codes belong on academic documents.
+export function catalogueCourseCode(item: { id: string; code?: unknown }) {
+  const value = typeof item.code === "string" ? item.code.trim() : "";
+  return item.id.startsWith("subject_catalogue_") &&
+    value.toUpperCase() === "SUB-" + item.id.slice(-6).toUpperCase()
+    ? ""
+    : value;
+}
+
 export function round(
   value: number,
   places: number,
@@ -135,7 +145,7 @@ export async function enrichAcademicResults<T extends HistoryRow>(
   const catalogue = catalogueIds.length
     ? await store.list("subject_catalogue", tenantId, { id: { $in: catalogueIds } })
     : [];
-  const codes = new Map(catalogue.map((c) => [c.id, text(c.code)]));
+  const codes = new Map(catalogue.map((c) => [c.id, catalogueCourseCode(c)]));
   const curriculum = new Map(curricula.map((c) => [c.id, c]));
   const offering = new Map(
     offerings.map((o) => [o.id, curriculum.get(text(o.curriculumSubjectId))]),

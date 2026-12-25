@@ -110,6 +110,7 @@ export class InMemoryCurriculumSubjectRepository implements CurriculumSubjectRep
       updatedBy: actorId,
       version: current.version + 1,
     };
+    if (patch.localSubjectCode === "") delete next.localSubjectCode;
     this.records.set(id, next);
     return clone(next);
   }
@@ -184,6 +185,7 @@ class MongoCurriculumSubjectRepository implements CurriculumSubjectRepository {
       updatedBy: actorId,
       version: current.version + 1,
     };
+    if (patch.localSubjectCode === "") delete next.localSubjectCode;
     const replaced = await this.collection.replaceOne(
       { tenantId, _id: id, version: expectedVersion },
       { ...next, _id: id, naturalKey: naturalKey(next) },

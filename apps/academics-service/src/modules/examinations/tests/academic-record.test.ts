@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { InMemoryPlanningStore } from "../../planning-store/planning-store.repository";
-import { enrichAcademicResults } from "../academic-record";
+import { enrichAcademicResults, catalogueCourseCode } from "../academic-record";
 
 const course = (courseCode: string, credits: number, gradePoint: number) => ({
   courseCode,
@@ -124,4 +124,11 @@ test("historical results use the local code first and catalogue as fallback", as
     loaded?.subjects.map((s) => (s as { courseCode?: string }).courseCode),
     ["CH101", "SCb"],
   );
+});
+
+test("document course codes exclude generated catalogue identifiers only", () => {
+  const id = "subject_catalogue_3a797ffa-63b0-4b64-bf1f-1a56c2d981b2";
+  assert.equal(catalogueCourseCode({ id, code: "SUB-D981B2" }), "");
+  assert.equal(catalogueCourseCode({ id, code: "SUB-000001" }), "SUB-000001");
+  assert.equal(catalogueCourseCode({ id, code: " PHY 101 " }), "PHY 101");
 });

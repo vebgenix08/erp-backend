@@ -32,6 +32,17 @@ const category = (value: unknown) => {
     ]);
   return normalized;
 };
+const courseCode = (value: unknown) => {
+  const code = text(value);
+  if (code && (code.length > 48 || /[\r\n\t]/.test(code)))
+    throw new ValidationError([
+      {
+        field: "localSubjectCode",
+        message: "Enter a course code on one line using up to 48 characters.",
+      },
+    ]);
+  return code;
+};
 const optionalCredits = (value: unknown) => {
   if (value === undefined || value === null || value === "") return undefined;
   const credits = Number(value);
@@ -42,7 +53,7 @@ const optionalCredits = (value: unknown) => {
 
 export function validateCurriculumSubjectCreate(value: unknown): CurriculumSubjectCreateInput {
   const input = object(value);
-  const localSubjectCode = text(input.localSubjectCode),
+  const localSubjectCode = courseCode(input.localSubjectCode),
     gradingSchemeId = text(input.gradingSchemeId),
     examinationSchemeId = text(input.examinationSchemeId),
     credits = optionalCredits(input.credits);
@@ -67,7 +78,7 @@ export function validateCurriculumSubjectUpdate(value: unknown): CurriculumSubje
     throw new ValidationError([
       { field: "expectedVersion", message: "valid expectedVersion is required" },
     ]);
-  const localSubjectCode = text(input.localSubjectCode),
+  const localSubjectCode = courseCode(input.localSubjectCode),
     gradingSchemeId = text(input.gradingSchemeId),
     examinationSchemeId = text(input.examinationSchemeId),
     credits = optionalCredits(input.credits);
@@ -77,7 +88,9 @@ export function validateCurriculumSubjectUpdate(value: unknown): CurriculumSubje
       ? { subjectCategory: category(input.subjectCategory) }
       : {}),
     ...(input.isMandatory !== undefined ? { isMandatory: input.isMandatory === true } : {}),
-    ...(localSubjectCode ? { localSubjectCode } : {}),
+    ...(typeof input.localSubjectCode === "string"
+      ? { localSubjectCode: localSubjectCode ?? "" }
+      : {}),
     ...(gradingSchemeId ? { gradingSchemeId } : {}),
     ...(examinationSchemeId ? { examinationSchemeId } : {}),
     ...(credits !== undefined ? { credits } : {}),

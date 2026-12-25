@@ -1,3 +1,4 @@
+import { catalogueCourseCode } from "./academic-record";
 import type { PlanningDocument, PlanningStore } from "../planning-store/planning-store.repository";
 
 export interface ExaminationPaperScopeLabels {
@@ -65,7 +66,7 @@ export async function loadExaminationPaperScopeLabels(
     curriculumSubjects.map((item) => [item.id, text(item.subjectCatalogueId)]),
   );
   const programs = new Map(curriculumSubjects.map((item) => [item.id, text(item.programId)]));
-  const catalogueCodes = new Map(catalogue.map((item) => [item.id, text(item.code)]));
+  const catalogueCodes = new Map(catalogue.map((item) => [item.id, catalogueCourseCode(item)]));
   const codes = new Map(
     curriculumSubjects.map((item) => [
       item.id,

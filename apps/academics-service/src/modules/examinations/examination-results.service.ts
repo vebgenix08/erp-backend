@@ -1,4 +1,4 @@
-import { round, enrichAcademicResults } from "./academic-record";
+import { round, enrichAcademicResults, catalogueCourseCode } from "./academic-record";
 import { institutionDate } from "./examinations-date";
 import type { RequestContext } from "@school-erp/api";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@school-erp/errors";
@@ -398,7 +398,7 @@ async function calculateCandidateResults(
   ]);
   const offeringById = new Map(offerings.map((row) => [row.id, row]));
   const curriculumById = new Map(curriculumSubjects.map((row) => [row.id, row]));
-  const codes = new Map(catalogue.map((row) => [row.id, String(row.code ?? "").trim()]));
+  const codes = new Map(catalogue.map((row) => [row.id, catalogueCourseCode(row)]));
   const subjectNameById = new Map(catalogue.map((row) => [row.id, String(row.name ?? "Subject")]));
   const resultRows: ExaminationResultRecord[] = [];
   for (const candidateRow of candidates) {
