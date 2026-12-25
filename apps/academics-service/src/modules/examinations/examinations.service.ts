@@ -682,16 +682,19 @@ export async function transitionExaminationEvent(
     );
   if (input.action === "CANCEL" && !input.reason)
     throw new ValidationError([{ field: "reason", message: "a cancellation reason is required" }]);
-  if (input.action === "PLAN" || input.action === "VALIDATE") {
-    const offerings = await (dependencies.store ?? planningStore()).list(
-      "subject_offerings",
-      tenantId,
-    );
-    const schemes = await (dependencies.store ?? planningStore()).list(
-      "examination_schemes",
-      tenantId,
-    );
-    const issues = scheduleIssues(event, offerings, schemes);
+  // A previously validated schedule can be incomplete after a scheme change.
+  // Recheck it before releasing the timetable and again before taking attendance.
+  if (["PLAN", "VALIDATE", "PUBLISH", "START"].includes(input.action)) {
+    const store = dependencies.store ?? planningStore();
+    const [offerings, scheme] = await Promise.all([
+      store.list("subject_offerings", tenantId, {
+        _id: { $in: [...new Set(event.papers.map((paper) => paper.subjectOfferingId))] },
+      }),
+      event.examinationSchemeId
+        ? store.get("examination_schemes", tenantId, event.examinationSchemeId)
+        : null,
+    ]);
+    const issues = scheduleIssues(event, offerings, scheme ? [scheme] : []);
     if (issues.length)
       throw new ValidationError(
         issues.map((issue) => ({ field: "papers", message: issue.message })),

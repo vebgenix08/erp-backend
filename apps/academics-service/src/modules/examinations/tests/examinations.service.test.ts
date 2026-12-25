@@ -810,3 +810,68 @@ test("online and external events require real roster entries without local seati
     assert.equal(item.status, "IN_PROGRESS");
   }
 });
+
+test("rechecks required papers before publishing and starting a previously validated event", async () => {
+  const deps = await fixture();
+  let item = await saveExaminationEvent(eventInput({ mode: "EXTERNAL" }), context(), deps);
+  const transition = (action: string) =>
+    transitionExaminationEvent(
+      { id: item.id, action, expectedVersion: item.version },
+      context(),
+      deps,
+    );
+  item = await transition("PLAN");
+  item = await transition("VALIDATE");
+  const rosterId = "exam_roster_" + item.id;
+  await deps.store.insert("examination_rosters", tenantId, {
+    id: rosterId,
+    _id: rosterId,
+    tenantId,
+    eventId: item.id,
+    status: "FROZEN",
+    candidateCount: 1,
+    version: 1,
+  });
+  await deps.store.insert("examination_candidates", tenantId, {
+    id: "candidate",
+    _id: "candidate",
+    tenantId,
+    eventId: item.id,
+    studentId: "student-one",
+    status: "ACTIVE",
+    sectionId: "section-a",
+    classId,
+  });
+  const original = await deps.store.get("examination_schemes", tenantId, "scheme-active");
+  if (!original) throw new Error("Expected an active examination scheme");
+  const setComponents = (version: number, mandatory: boolean) =>
+    deps.store.replace("examination_schemes", tenantId, original.id, version, {
+      ...original,
+      _id: original.id,
+      version: version + 1,
+      components: [
+        { id: "component-final", code: "FINAL", name: "Final examination", maximumMarks: 100 },
+        {
+          id: "component-periodic",
+          code: "PA",
+          name: "Periodic Assessment",
+          maximumMarks: 20,
+          mandatory,
+        },
+      ],
+    });
+  const missingComponent = (error: unknown) =>
+    error instanceof ValidationError &&
+    error.details.fields.some((field) => field.message.includes("Periodic Assessment"));
+  await setComponents(1, true);
+  await assert.rejects(transition("PUBLISH"), missingComponent);
+  assert.equal((await deps.repository.get(tenantId, item.id))?.status, "VALIDATED");
+  await setComponents(2, false);
+  item = await transition("PUBLISH");
+  await setComponents(3, true);
+  await assert.rejects(transition("START"), missingComponent);
+  assert.equal((await deps.repository.get(tenantId, item.id))?.status, "PUBLISHED");
+  await setComponents(4, false);
+  item = await transition("START");
+  assert.equal(item.status, "IN_PROGRESS");
+});
