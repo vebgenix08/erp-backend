@@ -293,30 +293,36 @@ async function academicPortalData(
     if (!current || Number(run.resultVersion ?? 0) > Number(current.resultVersion ?? 0))
       resultRunByEvent.set(eventId, run);
   }
-  const examinations = visibleEvents.map((event) => ({
-    name: text(event.name) || "Examination",
-    mode: text(event.mode),
-    status: text(event.status),
-    startDate: dateOnly(event.startDate),
-    endDate: dateOnly(event.endDate),
-    papers: attendanceRows(event.papers)
-      .filter((paper) => !paper.subjectOfferingId || offeringIds.has(text(paper.subjectOfferingId)))
-      .filter((paper) => validDate(dateOnly(paper.examDate)))
-      .map((paper) => ({
-        subjectName:
-          text(paper.subjectName) ||
-          subjectName(
-            offerings.find((item) => item.id === paper.subjectOfferingId),
-            components,
-            curricula,
-            catalogue,
-          ),
-        date: dateOnly(paper.examDate),
-        startTime: text(paper.startTime),
-        durationMinutes: Number(paper.durationMinutes ?? 0),
-        maximumMarks: Number(paper.maximumMarks ?? 0),
-      })),
-  }));
+  // Only a matching paper belongs on the learner's schedule. Keep published
+  // results independent of the current list of offerings and sections.
+  const examinations = visibleEvents
+    .map((event) => ({
+      name: text(event.name) || "Examination",
+      mode: text(event.mode),
+      status: text(event.status),
+      startDate: dateOnly(event.startDate),
+      endDate: dateOnly(event.endDate),
+      papers: attendanceRows(event.papers)
+        .filter(
+          (paper) => !paper.subjectOfferingId || offeringIds.has(text(paper.subjectOfferingId)),
+        )
+        .filter((paper) => validDate(dateOnly(paper.examDate)))
+        .map((paper) => ({
+          subjectName:
+            text(paper.subjectName) ||
+            subjectName(
+              offerings.find((item) => item.id === paper.subjectOfferingId),
+              components,
+              curricula,
+              catalogue,
+            ),
+          date: dateOnly(paper.examDate),
+          startTime: text(paper.startTime),
+          durationMinutes: Number(paper.durationMinutes ?? 0),
+          maximumMarks: Number(paper.maximumMarks ?? 0),
+        })),
+    }))
+    .filter((event) => event.papers.length > 0);
   const results = visibleEvents.flatMap((event) => {
     const run = resultRunByEvent.get(text(event.id));
     if (!run || !validDateTime(run.publishedAt)) return [];

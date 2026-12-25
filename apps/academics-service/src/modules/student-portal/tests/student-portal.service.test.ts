@@ -259,6 +259,29 @@ test("student portal shows only linked scope, published timetable, released resu
         ],
       },
       {
+        id: "exam-other-section",
+        tenantId: "tenant-1",
+        campusId: "campus-1",
+        academicYearId: "year-1",
+        classIds: ["class-1"],
+        programIds: ["program-1"],
+        status: "PUBLISHED",
+        name: "Science Practical",
+        mode: "ON_CAMPUS",
+        startDate: "2026-10-03",
+        endDate: "2026-10-03",
+        papers: [
+          {
+            subjectOfferingId: "offering-2",
+            subjectName: "Science",
+            examDate: "2026-10-03",
+            startTime: "10:00",
+            durationMinutes: 60,
+            maximumMarks: 50,
+          },
+        ],
+      },
+      {
         id: "exam-other-class",
         tenantId: "tenant-1",
         campusId: "campus-1",
@@ -427,6 +450,22 @@ test("student portal shows only linked scope, published timetable, released resu
   );
   assert.equal(result.results.length, 1);
   assert.equal(result.results[0]?.percentage, 82);
+  assert.deepEqual(
+    result.examinations.map((exam) => exam.name),
+    ["Term 1 Examination"],
+  );
+  fixture.record.enrollment.sectionId = "section-2";
+  const changedSection = await getStudentPortalContext(
+    "tenant-1",
+    "student-1",
+    fixture.dependencies,
+  );
+  assert.deepEqual(
+    changedSection.examinations.map((exam) => exam.name),
+    ["Science Practical"],
+  );
+  assert.equal(changedSection.examinations[0]?.papers[0]?.subjectName, "Science");
+  assert.equal(changedSection.results[0]?.percentage, 82);
   assert.deepEqual(
     result.learningResources.map((resource) => resource.title),
     ["Fractions revision"],
