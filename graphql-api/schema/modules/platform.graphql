@@ -592,6 +592,7 @@ type Mutation {
   configureInstitutionAccess(input: ConfigureInstitutionAccessInput!): InstitutionAccessSettings!
   provisionPortalAccount(input: ProvisionPortalAccountInput!): ProvisionPortalAccountPayload!
   resetPortalPassword(id: ID!): ResetPortalPasswordPayload!
+  submitMyPractice(input: PortalPracticeAnswerInput!): PortalPracticeAnswer!
   setMyPortalProfilePhoto(fileId: ID): ID
   createMyPortalRazorpayOrder(input: CreateRazorpayOrderInput!): RazorpayCheckoutOrder!
   verifyMyPortalRazorpayPayment(input: VerifyRazorpayPaymentInput!): FinancePayment!

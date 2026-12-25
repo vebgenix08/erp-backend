@@ -123,6 +123,7 @@ export async function listTeacherCourseworkSubmissions(
   ]);
   const { status, ...rest } = input;
   return store(deps).listSubmissions(tenant(context), {
+    allowedOfferingIds: result.assignments.map((a) => a.subjectOfferingId),
     teacherEmployeeId: result.teacher.id,
     academicYearId: result.academicYear.id,
     ...rest,

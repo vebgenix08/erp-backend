@@ -21,6 +21,7 @@ import type {
 
 export interface EngagementFilter<Status extends string> {
   teacherEmployeeId: string;
+  allowedOfferingIds?: string[];
   academicYearId: string;
   subjectOfferingId?: string;
   courseworkId?: string;
@@ -84,6 +85,10 @@ function memoryPage<T extends StoredBase>(
         item.tenantId === tenantId &&
         teacherId(item) === filter.teacherEmployeeId &&
         item.academicYearId === filter.academicYearId,
+    )
+    .filter(
+      (item) =>
+        !filter.allowedOfferingIds || filter.allowedOfferingIds.includes(item.subjectOfferingId),
     )
     .filter(
       (item) => !filter.subjectOfferingId || item.subjectOfferingId === filter.subjectOfferingId,
@@ -245,6 +250,13 @@ export class MongoTeacherEngagementRepository implements TeacherEngagementReposi
       { tenantId: 1, teacherEmployeeId: 1, updatedAt: -1 },
       { sparse: true },
     );
+    if (name === "coursework_submissions")
+      await collection.createIndex({
+        tenantId: 1,
+        studentId: 1,
+        academicYearId: 1,
+        courseworkId: 1,
+      });
     return createMongoCollectionAdapter(collection);
   }
   async listCoursework(tenantId: string, filter: EngagementFilter<CourseworkStatus>) {
@@ -286,7 +298,11 @@ async function mongoPage<T extends StoredBase>(
     tenantId,
     [teacherField]: filter.teacherEmployeeId,
     academicYearId: filter.academicYearId,
-    ...(filter.subjectOfferingId ? { subjectOfferingId: filter.subjectOfferingId } : {}),
+    ...(filter.subjectOfferingId
+      ? { subjectOfferingId: filter.subjectOfferingId }
+      : filter.allowedOfferingIds
+        ? { subjectOfferingId: { $in: filter.allowedOfferingIds } }
+        : {}),
     ...(filter.courseworkId ? { courseworkId: filter.courseworkId } : {}),
     ...(filter.status ? { status: filter.status } : {}),
   } as TenantFilter<Stored<T>>;

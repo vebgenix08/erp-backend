@@ -5,7 +5,8 @@ import type { ClassRepository } from "../../classes/classes.repository";
 import type { ProgramRepository } from "../../programs/programs.repository";
 import type { SectionRepository } from "../../sections/sections.repository";
 import type { PlanningStore } from "../../planning-store/planning-store.repository";
-import { getStudentPortalContext } from "../student-portal.service";
+import { InMemoryTeacherEngagementRepository } from "../../teacher-engagement/teacher-engagement.repository";
+import { getStudentPortalContext, submitPracticeResponse } from "../student-portal.service";
 
 function dependencies(options: { sectionId?: string } = {}) {
   const requested: Array<{
@@ -434,4 +435,75 @@ test("student portal shows only linked scope, published timetable, released resu
     result.notices.map((notice) => notice.title),
     ["Homework"],
   );
+});
+
+test("student submissions require a live assignment, retain returned attempts and avoid duplicate responses", async () => {
+  const { dependencies: deps } = dependencies({ sectionId: "section-1" });
+  const engagement = new InMemoryTeacherEngagementRepository();
+  const task = await engagement.saveCoursework({
+    id: "first",
+    tenantId: "tenant-1",
+    subjectOfferingId: "math",
+    title: "Fractions",
+    instructions: "Write one equivalent fraction.",
+    resourceIds: [],
+    subjectName: "Mathematics",
+    campusId: "campus-1",
+    sectionId: "section-1",
+    academicYearId: "year-1",
+    status: "PUBLISHED",
+    assignedDate: "2020-01-01",
+    employeeId: "employee-1",
+    createdBy: "teacher",
+    createdAt: "2020-01-01",
+    updatedBy: "teacher",
+    updatedAt: "2020-01-01",
+    version: 1,
+  });
+  deps.store = {
+    list: async (collection: string) =>
+      collection === "subject_offerings"
+        ? [{ id: "math", status: "ACTIVE", sectionId: "section-1" }]
+        : [],
+  } as unknown as PlanningStore;
+  const input = {
+    actorId: "learner",
+    tenantId: "tenant-1",
+    studentId: "student-1",
+    courseworkId: "first",
+    courseworkVersion: 1,
+    expectedVersion: 0,
+    responseText: "2/4",
+  };
+  const submit = (next: Record<string, unknown> = {}) =>
+    submitPracticeResponse({ ...input, ...next }, { ...deps, engagement });
+  await assert.rejects(submit({ responseText: "  " }));
+  await assert.rejects(submit({ courseworkVersion: 2 }));
+  for (const patch of [
+    { status: "DRAFT" as const },
+    { sectionId: "section-2" },
+    { submissionDate: "2020-01-02" },
+    { assignedDate: "2099-01-01" },
+    { campusId: "other" },
+  ]) {
+    engagement.coursework.set(task.id, { ...task, ...patch });
+    await assert.rejects(submit());
+  }
+  engagement.coursework.set(task.id, task);
+  assert.equal((await submit()).version, 1);
+  assert.equal((await submit()).version, 1);
+  assert.equal(engagement.submissions.size, 1);
+  await assert.rejects(submit({ responseText: "3/6" }));
+  const previous = [...engagement.submissions.values()][0]!;
+  assert.ok(previous.id.length <= 160);
+  await engagement.saveSubmission(
+    { ...previous, status: "RETURNED", feedback: "Include your reasoning", version: 2 },
+    1,
+  );
+  await assert.rejects(submit({ responseText: "2/4 = 1/2" }));
+  assert.equal((await submit({ expectedVersion: 2, responseText: "2/4 = 1/2" })).version, 3);
+  const row = await engagement.getSubmission("tenant-1", previous.id);
+  assert.equal(row?.previousAttempts?.[0]?.feedback, "Include your reasoning");
+  assert.equal(row?.status, "SUBMITTED");
+  assert.equal(row?.feedback, undefined);
 });

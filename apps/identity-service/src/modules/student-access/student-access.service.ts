@@ -211,6 +211,34 @@ export async function getStudentPortalAccess(
   };
 }
 
+export async function submitMyPractice(
+  input: Record<string, unknown>,
+  context: RequestContext,
+  deps: Deps,
+) {
+  const { tenantId, account } = await activePortalAccount(context, deps);
+  if (
+    account.accountType !== "STUDENT" ||
+    account.studentIds.length !== 1 ||
+    input.studentId !== account.studentIds[0]
+  )
+    throw new ForbiddenError("Only the linked student can submit an answer.");
+  return (deps.invoker ?? internalServiceInvoker()).invoke<
+    Record<string, unknown>,
+    Record<string, unknown>
+  >(deps.academicsFunctionName, {
+    operation: "SUBMIT_PRACTICE_RESPONSE",
+    payload: {
+      tenantId,
+      actorId: actor(context),
+      studentId: account.studentIds[0],
+      courseworkId: input.courseworkId,
+      courseworkVersion: input.courseworkVersion,
+      responseText: input.responseText,
+      expectedVersion: input.expectedVersion,
+    },
+  });
+}
 export async function getMyPortalContext(context: RequestContext, deps: Deps) {
   const { tenantId, account } = await activePortalAccount(context, deps);
 

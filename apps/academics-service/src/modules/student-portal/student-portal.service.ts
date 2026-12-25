@@ -1,5 +1,10 @@
 import { institutionDate } from "../examinations/examinations-date";
-import { NotFoundError, ValidationError } from "@school-erp/errors";
+import {
+  teacherEngagementRepository,
+  type TeacherEngagementRepository,
+} from "../teacher-engagement/teacher-engagement.repository";
+import type { CourseworkSubmissionRecord } from "../teacher-engagement/teacher-engagement.model";
+import { ConflictError, NotFoundError, ValidationError } from "@school-erp/errors";
 import { classRepository, type ClassRepository } from "../classes/classes.repository";
 import { programRepository, type ProgramRepository } from "../programs/programs.repository";
 import { sectionRepository, type SectionRepository } from "../sections/sections.repository";
@@ -13,6 +18,7 @@ export interface StudentPortalContextDependencies {
   sections?: SectionRepository;
   programs?: ProgramRepository;
   store?: PlanningStore;
+  engagement?: TeacherEngagementRepository;
 }
 
 function attendanceRows(value: unknown) {
@@ -60,6 +66,36 @@ function subjectName(
   );
 }
 
+function practiceScope(
+  enrollment: { classId: string; sectionId?: string },
+  allOfferings: PlanningDocument[],
+  batches: PlanningDocument[],
+  choices: PlanningDocument[],
+) {
+  const batchIds = new Set(
+    batches
+      .filter((item) => item.status === "ACTIVE")
+      .map((item) => text(item.subjectBatchId))
+      .filter(Boolean),
+  );
+  const chosenOfferingIds = new Set(
+    choices
+      .filter((item) => item.status === "ACTIVE")
+      .map((item) => text(item.subjectOfferingId))
+      .filter(Boolean),
+  );
+  const offerings = allOfferings.filter((item) => {
+    if (item.status !== "ACTIVE") return false;
+    if (enrollment.sectionId && item.sectionId === enrollment.sectionId) return true;
+    if (item.subjectBatchId && batchIds.has(text(item.subjectBatchId))) return true;
+    if (chosenOfferingIds.has(text(item.id))) return true;
+    const classId = text(item.classId ?? item.academicLevelId);
+    return !item.sectionId && !item.subjectBatchId && classId === enrollment.classId;
+  });
+  const offeringIds = new Set(offerings.map((item) => text(item.id)).filter(Boolean));
+
+  return { batchIds, offerings, offeringIds };
+}
 async function academicPortalData(
   tenantId: string,
   studentId: string,
@@ -126,28 +162,12 @@ async function academicPortalData(
     }),
   ]);
 
-  const batchIds = new Set(
-    batches
-      .filter((item) => item.status === "ACTIVE")
-      .map((item) => text(item.subjectBatchId))
-      .filter(Boolean),
+  const { batchIds, offerings, offeringIds } = practiceScope(
+    enrollment,
+    allOfferings,
+    batches,
+    choices,
   );
-  const chosenOfferingIds = new Set(
-    choices
-      .filter((item) => item.status === "ACTIVE")
-      .map((item) => text(item.subjectOfferingId))
-      .filter(Boolean),
-  );
-  const offerings = allOfferings.filter((item) => {
-    if (item.status !== "ACTIVE") return false;
-    if (enrollment.sectionId && item.sectionId === enrollment.sectionId) return true;
-    if (item.subjectBatchId && batchIds.has(text(item.subjectBatchId))) return true;
-    if (chosenOfferingIds.has(text(item.id))) return true;
-    const classId = text(item.classId ?? item.academicLevelId);
-    return !item.sectionId && !item.subjectBatchId && classId === enrollment.classId;
-  });
-  const offeringIds = new Set(offerings.map((item) => text(item.id)).filter(Boolean));
-
   const versionCandidates = versions
     .filter((version) => {
       if (version.status !== "PUBLISHED") return false;
@@ -370,7 +390,7 @@ async function academicPortalData(
     }));
 
   const today = institutionDate(new Date());
-  const practice = offeringIds.size
+  const tasks = offeringIds.size
     ? (
         await store.list("teacher_coursework", tenantId, {
           campusId: enrollment.campusId,
@@ -390,6 +410,8 @@ async function academicPortalData(
             dateOnly(row.assignedDate) <= today,
         )
         .map((row) => ({
+          id: text(row.id),
+          version: Number(row.version) || 1,
           title: text(row.title),
           instructions: text(row.instructions),
           subjectName: text(row.subjectName),
@@ -400,6 +422,34 @@ async function academicPortalData(
         }))
         .sort((a, b) => b.assignedDate.localeCompare(a.assignedDate))
     : [];
+  const answers = tasks.length
+    ? await store.list("coursework_submissions", tenantId, {
+        campusId: enrollment.campusId,
+        academicYearId: enrollment.academicYearId,
+        studentId,
+        courseworkId: { $in: tasks.map((task) => task.id) },
+      })
+    : [];
+  const byTask = new Map(
+    answers
+      .filter((answer) => answer.studentId === studentId)
+      .map((answer) => [text(answer.courseworkId), answer]),
+  );
+  const practice = tasks.map((task) => {
+    const answer = byTask.get(task.id);
+    return {
+      ...task,
+      submission: answer
+        ? {
+            status: text(answer.status),
+            version: Number(answer.version),
+            submittedAt: text(answer.submittedAt),
+            feedback: text(answer.feedback) || null,
+            responseText: text(answer.responseText) || null,
+          }
+        : null,
+    };
+  });
   return { timetable, examinations, results, learningResources, notices, practice };
 }
 
@@ -500,4 +550,141 @@ export async function getStudentPortalContext(
     },
     ...academicData,
   };
+}
+
+export async function submitPracticeResponse(
+  data: Record<string, unknown>,
+  deps: StudentPortalContextDependencies = {},
+) {
+  const tenantId = text(data.tenantId),
+    studentId = text(data.studentId),
+    userId = text(data.actorId),
+    courseworkId = text(data.courseworkId),
+    responseText = text(data.responseText);
+  if (
+    !tenantId ||
+    !studentId ||
+    !userId ||
+    !courseworkId ||
+    !responseText ||
+    responseText.length > 5000
+  )
+    throw new ValidationError([
+      { field: "responseText", message: "Enter a response of up to 5,000 characters." },
+    ]);
+  const repository = deps.engagement ?? teacherEngagementRepository();
+  const [record, task] = await Promise.all([
+    (await (deps.students ?? studentRepository())).getById(tenantId, studentId),
+    repository.getCoursework(tenantId, courseworkId),
+  ]);
+  const today = institutionDate(new Date());
+  if (
+    !record ||
+    record.student.status !== "ACTIVE" ||
+    record.enrollment.status !== "ACTIVE" ||
+    !task ||
+    task.status !== "PUBLISHED" ||
+    task.campusId !== record.enrollment.campusId ||
+    task.academicYearId !== record.enrollment.academicYearId ||
+    task.assignedDate > today ||
+    task.version !== data.courseworkVersion
+  )
+    throw new NotFoundError("This assignment is no longer available. Refresh your coursework.");
+  const { student, enrollment } = record;
+  const store = deps.store ?? (await planningStore());
+  const [offerings, batches, choices, prior] = await Promise.all([
+    store.list("subject_offerings", tenantId, {
+      id: task.subjectOfferingId,
+      campusId: enrollment.campusId,
+      academicYearId: enrollment.academicYearId,
+      status: "ACTIVE",
+    }),
+    store.list("subject_batch_memberships", tenantId, { studentId }),
+    store.list("student_subject_choices", tenantId, { studentId }),
+    store.list("coursework_submissions", tenantId, { studentId, courseworkId }),
+  ]);
+  const { batchIds, offeringIds } = practiceScope(enrollment, offerings, batches, choices);
+  if (
+    !offeringIds.has(task.subjectOfferingId) ||
+    (task.sectionId && task.sectionId !== enrollment.sectionId) ||
+    (task.subjectBatchId && !batchIds.has(task.subjectBatchId))
+  )
+    throw new NotFoundError("Assignment not found.");
+  // A deterministic, bounded key keeps retries on one document, including concurrent first submissions.
+  const bytes = new TextEncoder().encode(JSON.stringify([tenantId, studentId, courseworkId]));
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  const id =
+    "submission_" +
+    Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, "0")).join("");
+  const current = await repository.getSubmission(
+    tenantId,
+    text(
+      prior.find((row) => row.studentId === studentId && row.courseworkId === courseworkId)?.id,
+    ) || id,
+  );
+  if (
+    current &&
+    (current.studentId !== studentId ||
+      current.teacherEmployeeId !== task.employeeId ||
+      current.courseworkId !== courseworkId)
+  )
+    throw new NotFoundError("Assignment not found.");
+  const receipt = (row: CourseworkSubmissionRecord) => ({
+    status: row.status,
+    version: row.version,
+    submittedAt: row.submittedAt,
+    responseText: row.responseText,
+  });
+  if (current?.status === "SUBMITTED" && current.responseText === responseText)
+    return receipt(current);
+  if (
+    (current && current.status !== "RETURNED") ||
+    (current?.version ?? 0) !== data.expectedVersion
+  )
+    throw new ConflictError("Your submission has changed. Refresh before trying again.");
+  if (task.submissionDate && task.submissionDate < today)
+    throw new ConflictError("The submission deadline has passed.");
+  const now = new Date().toISOString();
+  const answer: CourseworkSubmissionRecord = {
+    id: current?.id ?? id,
+    tenantId,
+    courseworkId,
+    courseworkTitle: task.title,
+    studentId,
+    studentName: student.name,
+    teacherEmployeeId: task.employeeId,
+    subjectOfferingId: task.subjectOfferingId,
+    subjectName: task.subjectName,
+    campusId: task.campusId,
+    academicYearId: task.academicYearId,
+    ...(task.className ? { className: task.className } : {}),
+    ...(task.sectionId ? { sectionId: task.sectionId } : {}),
+    ...(task.sectionName ? { sectionName: task.sectionName } : {}),
+    ...(task.subjectBatchId ? { subjectBatchId: task.subjectBatchId } : {}),
+    ...(enrollment.rollNumber ? { rollNumber: enrollment.rollNumber } : {}),
+    responseText,
+    submittedAt: now,
+    fileIds: [],
+    status: "SUBMITTED",
+    createdAt: current?.createdAt ?? now,
+    updatedAt: now,
+    createdBy: userId,
+    updatedBy: userId,
+    version: (current?.version ?? 0) + 1,
+    ...(current
+      ? {
+          previousAttempts: [
+            ...(current.previousAttempts ?? []),
+            {
+              responseText: current.responseText ?? "",
+              submittedAt: current.submittedAt,
+              ...(current.feedback ? { feedback: current.feedback } : {}),
+              ...(current.reviewedAt ? { reviewedAt: current.reviewedAt } : {}),
+              ...(current.reviewedBy ? { reviewedBy: current.reviewedBy } : {}),
+            },
+          ],
+        }
+      : {}),
+  };
+  return receipt(await repository.saveSubmission(answer, current?.version));
 }

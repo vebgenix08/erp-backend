@@ -13,6 +13,7 @@ import {
   activatePortalAccountLogin,
   getStudentPortalAccess,
   getMyPortalContext,
+  submitMyPractice,
   setMyPortalProfilePhoto,
   getMyPortalFeeLedger,
   getMyPortalPaymentAvailability,
@@ -268,6 +269,10 @@ test("portal context returns linked children when the employee role is not assig
     id: `sub-${parent.account.loginId}`,
     role: undefined,
   };
+  await assert.rejects(
+    submitMyPractice({ studentId: "student-1" }, requestContext, fixture.deps),
+    /only the linked student/i,
+  );
   const result = await getMyPortalContext(requestContext, fixture.deps);
 
   assert.equal(result.accountType, "PARENT");
@@ -532,4 +537,40 @@ test("portal receipt and online-payment calls pass only linked student identitie
     calls.some((call) => call.operation === "CREATE_PORTAL_RAZORPAY_ORDER"),
     false,
   );
+});
+
+test("student practice rejects another learner and derives tenant and author from the login", async () => {
+  const fixture = setup();
+  await configureInstitutionAccess({ institutionCode: "TBL" }, context(), fixture.deps);
+  const issued = await provisionPortalAccount(
+    { studentId: "student-1", accountType: "STUDENT" },
+    context(),
+    fixture.deps,
+  );
+  const subject = "sub-" + issued.account.loginId;
+  await activatePortalAccountLogin("tenant-test", subject, fixture.repository);
+  const ctx = context();
+  ctx.authContext!.user = { ...ctx.authContext!.user!, id: subject, role: "STUDENT" };
+  await assert.rejects(
+    submitMyPractice({ studentId: "student-2" }, ctx, fixture.deps),
+    /linked student/i,
+  );
+  const invoker: InternalServiceInvoker = {
+    invoke: async <TPayload, TResult>(
+      _name: string,
+      request: { operation: string; payload: TPayload },
+    ) => {
+      assert.equal(request.operation, "SUBMIT_PRACTICE_RESPONSE");
+      const payload = request.payload as Record<string, string>;
+      assert.equal(payload.actorId, subject);
+      assert.equal(payload.tenantId, "tenant-test");
+      return { version: 1 } as TResult;
+    },
+  };
+  const result = await submitMyPractice(
+    { studentId: "student-1", tenantId: "other", actorId: "other" },
+    ctx,
+    { ...fixture.deps, invoker },
+  );
+  assert.equal(result.version, 1);
 });

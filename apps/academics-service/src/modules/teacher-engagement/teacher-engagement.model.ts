@@ -39,6 +39,14 @@ export interface CourseworkRecord extends AcademicScope, AuditVersion {
 export interface CourseworkSubmissionRecord extends AcademicScope, AuditVersion {
   id: string;
   courseworkId: string;
+  courseworkTitle?: string;
+  previousAttempts?: Array<{
+    responseText: string;
+    submittedAt: string;
+    feedback?: string;
+    reviewedBy?: string;
+    reviewedAt?: string;
+  }>;
   teacherEmployeeId: string;
   studentId: string;
   studentName: string;

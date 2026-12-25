@@ -236,6 +236,7 @@ export class AppSyncStack extends Stack {
       "configureInstitutionAccess",
       "provisionPortalAccount",
       "resetPortalPassword",
+      "submitMyPractice",
       "setMyPortalProfilePhoto",
       "createMyPortalRazorpayOrder",
       "verifyMyPortalRazorpayPayment",

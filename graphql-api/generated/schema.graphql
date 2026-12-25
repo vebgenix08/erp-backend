@@ -430,7 +430,24 @@ type PortalPublishedResult {
   status: String!
   subjects: [PortalSubjectResult!]!
 }
+input PortalPracticeAnswerInput {
+  studentId: ID!
+  courseworkId: ID!
+  courseworkVersion: Int!
+  expectedVersion: Int!
+  responseText: String!
+}
+type PortalPracticeAnswer {
+  status: String!
+  version: Int!
+  submittedAt: AWSDateTime!
+  responseText: String
+  feedback: String
+}
 type PortalPractice {
+  id: ID!
+  version: Int!
+  submission: PortalPracticeAnswer
   title: String!
   instructions: String!
   assignedDate: AWSDate!
@@ -4910,6 +4927,7 @@ type CourseworkPage {
   totalPages: Int!
 }
 type CourseworkSubmission {
+  courseworkTitle: String
   id: ID!
   courseworkId: ID!
   teacherEmployeeId: ID!
@@ -7186,6 +7204,7 @@ type Mutation {
   configureInstitutionAccess(input: ConfigureInstitutionAccessInput!): InstitutionAccessSettings!
   provisionPortalAccount(input: ProvisionPortalAccountInput!): ProvisionPortalAccountPayload!
   resetPortalPassword(id: ID!): ResetPortalPasswordPayload!
+  submitMyPractice(input: PortalPracticeAnswerInput!): PortalPracticeAnswer!
   setMyPortalProfilePhoto(fileId: ID): ID
   createMyPortalRazorpayOrder(input: CreateRazorpayOrderInput!): RazorpayCheckoutOrder!
   verifyMyPortalRazorpayPayment(input: VerifyRazorpayPaymentInput!): FinancePayment!

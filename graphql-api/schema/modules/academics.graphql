@@ -3616,6 +3616,7 @@ type CourseworkPage {
   totalPages: Int!
 }
 type CourseworkSubmission {
+  courseworkTitle: String
   id: ID!
   courseworkId: ID!
   teacherEmployeeId: ID!

@@ -41,6 +41,7 @@ import {
   configureInstitutionAccess,
   getInstitutionAccessSettings,
   getMyPortalContext,
+  submitMyPractice,
   setMyPortalProfilePhoto,
   getMyPortalFeeLedger,
   getMyPortalPaymentAvailability,
@@ -239,6 +240,9 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
     case "studentPortalAccess":
       if (!portalDeps) throw new Error("portal account service is not configured");
       return getStudentPortalAccess(requiredId(args), context, portalDeps);
+    case "submitMyPractice":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return submitMyPractice(input(args), context, portalDeps);
     case "myPortalContext":
       if (!portalDeps) throw new Error("portal account service is not configured");
       return getMyPortalContext(context, portalDeps);

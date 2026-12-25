@@ -171,7 +171,10 @@ import {
   saveTeacherAttendance,
 } from "../modules/attendance/attendance.service";
 import { getStudentAcademicProgress } from "../modules/student-academic-progress/student-academic-progress.service";
-import { getStudentPortalContext } from "../modules/student-portal/student-portal.service";
+import {
+  getStudentPortalContext,
+  submitPracticeResponse,
+} from "../modules/student-portal/student-portal.service";
 import {
   getTeacherMarksWorkspace,
   getMarksModerationQueue,
@@ -1138,6 +1141,8 @@ export async function handler(event: Event): Promise<unknown> {
         },
       };
     }
+    if (event.source === "erp.internal" && event.operation === "SUBMIT_PRACTICE_RESPONSE")
+      return { result: await submitPracticeResponse(event.payload ?? {}) };
     if (event.source === "erp.internal" && event.operation === "GET_STUDENT_PORTAL_CONTEXT") {
       const tenantId = event.payload?.tenantId;
       const studentId = event.payload?.studentId;
@@ -1154,7 +1159,7 @@ export async function handler(event: Event): Promise<unknown> {
   } catch (error) {
     const candidate = error as { name?: string; message?: string; details?: unknown };
     console.error("academics GraphQL operation failed", {
-      fieldName: event.info.fieldName,
+      fieldName: event.info?.fieldName ?? event.operation,
       errorName: candidate.name,
       message: candidate.message,
       details: candidate.details,

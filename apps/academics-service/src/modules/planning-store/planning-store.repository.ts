@@ -61,6 +61,7 @@ export const planningCollections = [
   "marks_sheets",
   "teacher_resources",
   "teacher_coursework",
+  "coursework_submissions",
   "daily_student_updates",
 ] as const;
 export type PlanningCollection = (typeof planningCollections)[number];
