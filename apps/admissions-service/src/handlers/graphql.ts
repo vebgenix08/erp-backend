@@ -7,7 +7,11 @@ import {
   toGraphqlError,
   ValidationError,
 } from "@school-erp/errors";
-import { createRuntimeEventPublisher, type EventPublisher } from "@school-erp/events";
+import {
+  createRuntimeEventPublisher,
+  type EventPublisher,
+  type StudentEnrollmentChangedEvent,
+} from "@school-erp/events";
 import {
   closeEnquiry,
   createEnquiry,
@@ -29,6 +33,7 @@ import {
   listApplicationPage,
   rejectApplication,
   submitApplication,
+  syncAdmissionPlacement,
   updateApplication,
 } from "../modules/application/application.service";
 import { hydrateAdmissionsRuntimeConfig } from "./runtime-config";
@@ -175,7 +180,22 @@ export async function handleAdmissionsGraphql(event: Event, eventPublisher?: Eve
       throw new NotFoundError(`unsupported admissions GraphQL field: ${event.info.fieldName}`);
   }
 }
-export async function handler(event: Event) {
+interface EnrollmentChangeEnvelope {
+  source: "erp.academics";
+  "detail-type": "academics.student.enrollment-changed.v1";
+  detail: StudentEnrollmentChangedEvent;
+}
+
+export async function handler(event: Event | EnrollmentChangeEnvelope) {
+  if ("detail-type" in event) {
+    if (
+      event.source !== "erp.academics" ||
+      event["detail-type"] !== "academics.student.enrollment-changed.v1"
+    )
+      throw new Error("unsupported admissions event");
+    await hydrateAdmissionsRuntimeConfig();
+    return syncAdmissionPlacement(event.detail);
+  }
   try {
     await hydrateAdmissionsRuntimeConfig();
     if (event.source === "erp.internal" && event.operation === "GET_ADMIN_DASHBOARD_SLICE") {

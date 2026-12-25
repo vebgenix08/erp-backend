@@ -20,6 +20,8 @@ import {
   validateReplyDoubtInput,
   validateReviewSubmissionInput,
   validateSaveCourseworkInput,
+  validateQuestion,
+  validatePracticeSeries,
   validateTransitionInput,
 } from "./teacher-engagement.validator";
 
@@ -206,6 +208,14 @@ export async function setTeacherCourseworkStatus(
   if (!current) throw new NotFoundError("coursework was not found");
   const result = await workspace(current.academicYearId, context, deps);
   if (current.employeeId !== result.teacher.id) throw new NotFoundError("coursework was not found");
+  if (
+    target === "PUBLISHED" &&
+    !result.assignments.some(
+      (item) =>
+        item.subjectOfferingId === current.subjectOfferingId && item.campusId === current.campusId,
+    )
+  )
+    throw new NotFoundError("assigned subject offering was not found");
   if (current.version !== input.expectedVersion)
     throw new ConflictError("coursework version is stale");
   const allowed =
@@ -339,4 +349,124 @@ export async function closeTeacherAcademicDoubt(
     },
     current.version,
   );
+}
+
+export async function listPracticeQuestions(
+  value: unknown,
+  context: RequestContext,
+  deps: TeacherEngagementDependencies = {},
+) {
+  const { input, result } = await listContext(value, context, deps, ["ACTIVE", "ARCHIVED"]);
+  if (!input.subjectOfferingId) throw new BadRequestError("Choose a subject first.");
+  return store(deps).listQuestions(tenant(context), {
+    teacherEmployeeId: result.teacher.id,
+    academicYearId: result.academicYear.id,
+    subjectOfferingId: input.subjectOfferingId,
+    page: input.page,
+    pageSize: input.pageSize,
+    status: input.status === "ARCHIVED" ? "ARCHIVED" : "ACTIVE",
+  });
+}
+
+export async function savePracticeQuestion(
+  value: unknown,
+  context: RequestContext,
+  deps: TeacherEngagementDependencies = {},
+) {
+  const input = validateQuestion(value);
+  const { item, result } = await assignment(
+    input.subjectOfferingId,
+    input.academicYearId,
+    context,
+    deps,
+  );
+  const repository = store(deps),
+    tenantId = tenant(context),
+    userId = actor(context),
+    timestamp = now(deps);
+  const existing = input.id ? await repository.getQuestion(tenantId, input.id) : null;
+  if (
+    input.id &&
+    (!existing ||
+      existing.employeeId !== result.teacher.id ||
+      existing.subjectOfferingId !== item.subjectOfferingId ||
+      existing.campusId !== item.campusId ||
+      existing.academicYearId !== result.academicYear.id)
+  )
+    throw new NotFoundError("Question was not found");
+  return repository.saveQuestion(
+    {
+      id: existing?.id ?? "question_" + crypto.randomUUID(),
+      tenantId,
+      employeeId: result.teacher.id,
+      academicYearId: result.academicYear.id,
+      ...scope(item),
+      topic: input.topic,
+      prompt: input.prompt,
+      difficulty: input.difficulty,
+      status: input.status,
+      version: (existing?.version ?? 0) + 1,
+      createdBy: existing?.createdBy ?? userId,
+      createdAt: existing?.createdAt ?? timestamp,
+      updatedBy: userId,
+      updatedAt: timestamp,
+    },
+    input.expectedVersion,
+  );
+}
+
+export async function schedulePractice(
+  value: unknown,
+  context: RequestContext,
+  deps: TeacherEngagementDependencies = {},
+) {
+  const { input, frequency, count, key } = validatePracticeSeries(value);
+  const { item, result } = await assignment(
+    input.subjectOfferingId,
+    input.academicYearId,
+    context,
+    deps,
+  );
+  const tenantId = tenant(context),
+    userId = actor(context),
+    timestamp = now(deps),
+    year = result.academicYear;
+  const first = new Date(input.assignedDate);
+  const duration = input.submissionDate ? Date.parse(input.submissionDate) - first.getTime() : 0;
+  const records = Array.from({ length: count }, (_, i): CourseworkRecord => {
+    const start = new Date(first);
+    if (frequency === "MONTHLY") {
+      start.setUTCMonth(first.getUTCMonth() + i, 1);
+      const lastDay = new Date(
+        Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0),
+      ).getUTCDate();
+      start.setUTCDate(Math.min(first.getUTCDate(), lastDay));
+    } else start.setUTCDate(first.getUTCDate() + i * (frequency === "WEEKLY" ? 7 : 1));
+    const assignedDate = start.toISOString().slice(0, 10),
+      due = new Date(start.getTime() + duration).toISOString().slice(0, 10);
+    if (
+      (year.startDate && assignedDate < year.startDate.slice(0, 10)) ||
+      (year.endDate && due > year.endDate.slice(0, 10))
+    )
+      throw new BadRequestError("Keep all practice dates and deadlines inside the academic year.");
+    return {
+      id: ["coursework", tenantId, result.teacher.id, key, String(i).padStart(2, "0")].join("_"),
+      tenantId,
+      employeeId: result.teacher.id,
+      academicYearId: year.id,
+      ...scope(item),
+      title: input.title,
+      instructions: input.instructions,
+      resourceIds: input.resourceIds,
+      assignedDate,
+      ...(input.submissionDate ? { submissionDate: due } : {}),
+      status: "DRAFT",
+      version: 1,
+      createdBy: userId,
+      createdAt: timestamp,
+      updatedBy: userId,
+      updatedAt: timestamp,
+    };
+  });
+  return store(deps).insertSeries(records);
 }

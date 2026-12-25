@@ -11,9 +11,13 @@ import type {
   FeeStructureRecord,
 } from "../fee-configuration/fee-configuration.model";
 import { toFeeOrderView } from "./fee-orders.mapper";
-import type { FeeOrderCharge, GenerateFeeOrderInput } from "./fee-orders.model";
+import type { FeeOrderCharge, FeeOrderRecord, GenerateFeeOrderInput } from "./fee-orders.model";
 import { feeOrderPermissions } from "./fee-orders.permissions";
-import { feeOrderRepository, type FeeOrderRepository } from "./fee-orders.repository";
+import {
+  feeOrderRepository,
+  type FeeOrderRepository,
+  type PlacementMapping,
+} from "./fee-orders.repository";
 import { validateFeeOrderFilter } from "./fee-orders.validator";
 import { assertFinanceResourceAccess, resolveFinanceAccessScope } from "../../finance-scope";
 
@@ -96,6 +100,115 @@ function applyTransferCredit(charges: FeeOrderCharge[], creditMinor: number): Fe
     });
 }
 
+/** A placement change is never permission to reprice an issued order. */
+async function equivalentMapping(
+  order: FeeOrderRecord,
+  input: StudentEnrolledEventData,
+  deps?: FeeOrderDependencies,
+): Promise<PlacementMapping> {
+  const snapshot = await (
+    await configuration(deps)
+  ).snapshot(order.tenantId, {
+    campusId: input.campusId,
+    academicYearId: input.academicYearId,
+  });
+  let mapping: FeeMappingRecord;
+  try {
+    mapping = selectMapping(snapshot.mappings, input);
+  } catch (error) {
+    if (error instanceof NotFoundError || error instanceof ConflictError) return "REVIEW";
+    throw error;
+  }
+  const structure = snapshot.structures.find(
+    (s) => s.id === mapping.structureId && s.status === "ACTIVE",
+  );
+  const schedule = snapshot.schedules.find(
+    (s) => s.id === mapping.scheduleId && s.status === "ACTIVE",
+  );
+  if (
+    !structure ||
+    !schedule ||
+    schedule.id !== order.scheduleId ||
+    (schedule.collectionPolicy ?? "PARTIAL_ALLOWED") !==
+      (order.collectionPolicy ?? "PARTIAL_ALLOWED") ||
+    structure.currency !== order.currency ||
+    structure.totalAmountMinor !== order.totalMinor ||
+    structure.components.length !== order.charges.length ||
+    !structure.components.every((component, index) => {
+      const charge = order.charges[index];
+      return (
+        charge?.feeHeadId === component.feeHeadId &&
+        charge.amountMinor === component.amountMinor &&
+        charge.sequence === (component.allocationPriority ?? index + 1)
+      );
+    })
+  )
+    return "REVIEW";
+  return {
+    mappingId: mapping.id,
+    structureId: structure.id,
+    structureCode: structure.code,
+    structureName: structure.name,
+  };
+}
+
+async function updatePlacement(
+  repository: FeeOrderRepository,
+  tenantId: string,
+  input: StudentEnrolledEventData & { previousEnrollmentId: string },
+  deps?: FeeOrderDependencies,
+) {
+  const rows = await repository.list(tenantId, {
+    studentId: input.studentId,
+    academicYearId: input.academicYearId,
+    campusId: input.campusId,
+  });
+  const active = rows.filter((row) => row.status !== "CLOSED" && row.status !== "CANCELLED");
+  const annual = active.filter((row) => row.sourceType === "ANNUAL");
+  if (annual.length > 1)
+    throw new ConflictError(
+      "Review the multiple annual orders for this student before changing the fee mapping.",
+    );
+  const order = annual[0];
+  const time = Date.parse(input.enrolledAt);
+  if (!Number.isFinite(time)) throw new BadRequestError("invalid enrollment date");
+  if (order) {
+    const same = order.enrollmentId === input.enrollmentId;
+    if (same && !order.placementReviewRequired) return order;
+    if (!same) {
+      const follows = input.previousEnrollmentId === order.enrollmentId;
+      const prior = order.enrolledAt ? Date.parse(order.enrolledAt) : order.createdAt.getTime();
+      if (!follows && time <= prior) return order;
+      if (order.enrolledAt && time < prior) return order;
+    }
+  }
+  // Update additional charges first so a failed write can be retried before the
+  // annual order records this event as applied. Keep their own order keys intact.
+  for (const row of active) {
+    if (row.sourceType !== "GENERAL" || (row.enrolledAt && Date.parse(row.enrolledAt) >= time))
+      continue;
+    if (!(await repository.assignPlacement(tenantId, row, input)))
+      throw new ConflictError("additional fee order changed during class assignment");
+  }
+  if (!order) return rows.find((row) => row.sourceType === "ANNUAL");
+  const needsMapping =
+    order.classId !== input.classId ||
+    order.programId !== input.programId ||
+    order.placementReviewRequired;
+  const mapping = needsMapping ? await equivalentMapping(order, input, deps) : undefined;
+  const placed =
+    order.enrollmentId === input.enrollmentId && mapping === "REVIEW"
+      ? order
+      : await repository.assignPlacement(tenantId, order, input, mapping);
+  if (!placed) throw new ConflictError("fee order changed during class assignment");
+  // The existing recovery queue records this for finance staff and lets them retry.
+  if (placed.placementReviewRequired)
+    throw new ConflictError(
+      "Class updated. Review the annual fee mapping for the new class. The existing charges and payments were preserved.",
+    );
+  return placed;
+}
+
 export async function generateFeeOrderFromEnrollment(
   input: StudentEnrolledEventData & { transferId?: string; previousEnrollmentId?: string },
   tenantId: string,
@@ -103,6 +216,15 @@ export async function generateFeeOrderFromEnrollment(
 ) {
   const payload: GenerateFeeOrderInput = { ...input };
   const orderRepository = await orders(deps);
+  if (input.previousEnrollmentId && !input.transferId) {
+    const placed = await updatePlacement(
+      orderRepository,
+      tenantId,
+      { ...input, previousEnrollmentId: input.previousEnrollmentId },
+      deps,
+    );
+    if (placed) return toFeeOrderView(placed);
+  }
   const existing = await orderRepository.getByEnrollmentId(tenantId, payload.enrollmentId);
   if (existing) return toFeeOrderView(existing);
   const annualOrder = await orderRepository.getByStudentAcademicYear(
@@ -110,26 +232,11 @@ export async function generateFeeOrderFromEnrollment(
     payload.studentId,
     payload.academicYearId,
   );
-  if (annualOrder && annualOrder.campusId === payload.campusId) {
-    const followsCurrent = input.previousEnrollmentId === annualOrder.enrollmentId;
-    const isNewer = annualOrder.enrolledAt
-      ? Date.parse(input.enrolledAt) > Date.parse(annualOrder.enrolledAt)
-      : false;
-    if (
-      input.previousEnrollmentId &&
-      (followsCurrent || isNewer) &&
-      annualOrder.classId === input.classId &&
-      annualOrder.programId === input.programId &&
-      annualOrder.status !== "CLOSED" &&
-      annualOrder.status !== "CANCELLED"
-    ) {
-      const placed = await orderRepository.assignSection(tenantId, annualOrder, input);
-      if (!placed) throw new ConflictError("fee order changed during section assignment");
-      return toFeeOrderView(placed);
-    }
+  if (
+    annualOrder &&
+    (annualOrder.campusId === payload.campusId || (input.previousEnrollmentId && !input.transferId))
+  )
     return toFeeOrderView(annualOrder);
-  }
-  if (annualOrder?.enrollmentId === payload.enrollmentId) return toFeeOrderView(annualOrder);
   if (annualOrder && annualOrder.campusId !== payload.campusId) {
     const previousCampusOrders = await orderRepository.list(tenantId, {
       studentId: payload.studentId,

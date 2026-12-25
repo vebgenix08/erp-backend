@@ -249,6 +249,9 @@ import {
   closeTeacherAcademicDoubt,
   listTeacherAcademicDoubts,
   listTeacherCoursework,
+  listPracticeQuestions,
+  savePracticeQuestion,
+  schedulePractice,
   listTeacherCourseworkSubmissions,
   replyTeacherAcademicDoubt,
   reviewTeacherCourseworkSubmission,
@@ -560,6 +563,12 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return listTeacherDiaryEntries(input(args), ctx);
     case "teacherResources":
       return listTeacherResources(input(args), ctx);
+    case "teacherPracticeQuestions":
+      return listPracticeQuestions(input(args), ctx);
+    case "saveTeacherPracticeQuestion":
+      return savePracticeQuestion(input(args), ctx);
+    case "scheduleTeacherPractice":
+      return schedulePractice(input(args), ctx);
     case "teacherCoursework":
       return listTeacherCoursework(input(args), ctx);
     case "teacherCourseworkSubmissions":

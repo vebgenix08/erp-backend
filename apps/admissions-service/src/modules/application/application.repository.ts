@@ -1,4 +1,5 @@
 import { BadRequestError } from "@school-erp/errors";
+import type { StudentEnrollmentChangedEventData } from "@school-erp/events";
 import {
   createMongoCollectionAdapter,
   getCollection,
@@ -15,6 +16,10 @@ import type {
 } from "./application.model";
 
 export interface ApplicationRepository {
+  syncConfirmedPlacement(
+    tenantId: string,
+    placement: StudentEnrollmentChangedEventData,
+  ): Promise<boolean>;
   list(tenantId: string, filter?: ApplicationListFilter): Promise<ApplicationRecord[]>;
   listPage(tenantId: string, filter: ApplicationListFilter): Promise<ApplicationPage>;
   getById(tenantId: string, id: string): Promise<ApplicationRecord | null>;
@@ -114,6 +119,9 @@ function clone(record: ApplicationRecord): ApplicationRecord {
       at: new Date(item.at),
     })),
     pendingEvents: (record.pendingEvents ?? []).map((event) => structuredClone(event)),
+    ...(record.placementChangedAt
+      ? { placementChangedAt: new Date(record.placementChangedAt) }
+      : {}),
     createdAt: new Date(record.createdAt),
     updatedAt: new Date(record.updatedAt),
     submittedAt: record.submittedAt ? new Date(record.submittedAt) : undefined,
@@ -167,6 +175,24 @@ function match(record: ApplicationRecord, filter?: ApplicationListFilter): boole
 export class InMemoryApplicationRepository implements ApplicationRepository {
   private readonly records = new Map<string, Map<string, ApplicationRecord>>();
   private readonly sequences = new Map<string, number>();
+  async syncConfirmedPlacement(tenantId: string, placement: StudentEnrollmentChangedEventData) {
+    const record = this.bucket(tenantId).get(placement.admissionApplicationId);
+    const at = Date.parse(placement.enrolledAt);
+    if (
+      !record ||
+      record.status !== "CONFIRMED" ||
+      record.campusId !== placement.campusId ||
+      record.academicYearId !== placement.academicYearId ||
+      (record.placementChangedAt?.getTime() ?? -Infinity) >= at
+    )
+      return false;
+    record.placementChangedAt = new Date(at);
+    record.academicTargetId = placement.classId;
+    if (placement.sectionId) record.sectionId = placement.sectionId;
+    else delete record.sectionId;
+    record.updatedAt = new Date();
+    return true;
+  }
   private bucket(tenantId: string) {
     const key = tenant(tenantId);
     let value = this.records.get(key);
@@ -231,7 +257,9 @@ export class InMemoryApplicationRepository implements ApplicationRepository {
   }
   async replace(tenantId: string, record: ApplicationRecord) {
     const bucket = this.bucket(tenantId);
-    if (!bucket.has(record.id)) return null;
+    const stored = bucket.get(record.id);
+    if (!stored || stored.placementChangedAt?.getTime() !== record.placementChangedAt?.getTime())
+      return null;
     const safe = { ...record, tenantId: tenant(tenantId) };
     bucket.set(record.id, clone(safe));
     return clone(safe);
@@ -281,6 +309,30 @@ class MongoApplicationRepository implements ApplicationRepository {
     private readonly collection: CollectionAdapter<ApplicationDocument>,
     private readonly sequences: CollectionAdapter<SequenceDocument>,
   ) {}
+  async syncConfirmedPlacement(tenantId: string, placement: StudentEnrollmentChangedEventData) {
+    const at = new Date(placement.enrolledAt);
+    const result = await this.collection.findOneAndUpdate(
+      {
+        tenantId: tenant(tenantId),
+        _id: placement.admissionApplicationId,
+        status: "CONFIRMED",
+        campusId: placement.campusId,
+        academicYearId: placement.academicYearId,
+        $or: [{ placementChangedAt: { $exists: false } }, { placementChangedAt: { $lt: at } }],
+      },
+      {
+        $set: {
+          academicTargetId: placement.classId,
+          placementChangedAt: at,
+          updatedAt: new Date(),
+          ...(placement.sectionId ? { sectionId: placement.sectionId } : {}),
+        },
+        ...(!placement.sectionId ? { $unset: { sectionId: "" } } : {}),
+      },
+      { returnDocument: "after" },
+    );
+    return Boolean(result);
+  }
   async list(tenantId: string, filter?: ApplicationListFilter) {
     const records = (await this.collection.findMany({ tenantId: tenant(tenantId) }))
       .map(fromDocument)
@@ -406,7 +458,11 @@ class MongoApplicationRepository implements ApplicationRepository {
   async replace(tenantId: string, record: ApplicationRecord) {
     const safe = { ...record, tenantId: tenant(tenantId) };
     return (await this.collection.replaceOne(
-      { tenantId: safe.tenantId, _id: safe.id },
+      {
+        tenantId: safe.tenantId,
+        _id: safe.id,
+        placementChangedAt: safe.placementChangedAt ?? { $exists: false },
+      },
       toDocument(safe),
     ))
       ? clone(safe)
@@ -452,6 +508,7 @@ function repository() {
   return (singleton ??= createApplicationRepository());
 }
 export const applicationRepository: ApplicationRepository = {
+  syncConfirmedPlacement: async (...args) => (await repository()).syncConfirmedPlacement(...args),
   list: async (...args) => (await repository()).list(...args),
   listPage: async (...args) => (await repository()).listPage(...args),
   getById: async (...args) => (await repository()).getById(...args),

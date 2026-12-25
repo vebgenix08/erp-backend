@@ -43,6 +43,8 @@ export interface ApplicationRecord {
   academicYearCode?: string | undefined;
   academicTargetId: string;
   sectionId?: string | undefined;
+  /** Internal ordering of enrollment events, independent of application edits. */
+  placementChangedAt?: Date;
   status: ApplicationStatus;
   studentName: string;
   dateOfBirth?: Date | undefined;
@@ -164,6 +166,7 @@ export interface ApplicationView
     | "reviews"
     | "stageHistory"
     | "pendingEvents"
+    | "placementChangedAt"
   > {
   dateOfBirth?: string | undefined;
   createdAt: string;

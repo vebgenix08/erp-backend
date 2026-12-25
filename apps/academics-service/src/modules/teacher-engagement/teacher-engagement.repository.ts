@@ -2,6 +2,7 @@ import { ConflictError } from "@school-erp/errors";
 import {
   createMongoCollectionAdapter,
   getCollection,
+  withTransaction,
   type CollectionAdapter,
   type MongoEnvLike,
   type TenantFilter,
@@ -10,6 +11,8 @@ import type {
   AcademicDoubtRecord,
   AcademicDoubtStatus,
   CourseworkRecord,
+  PracticeQuestion,
+  QuestionStatus,
   CourseworkStatus,
   CourseworkSubmissionRecord,
   CourseworkSubmissionStatus,
@@ -27,6 +30,13 @@ export interface EngagementFilter<Status extends string> {
 }
 
 export interface TeacherEngagementRepository {
+  listQuestions(
+    tenantId: string,
+    filter: EngagementFilter<QuestionStatus>,
+  ): Promise<EngagementPage<PracticeQuestion>>;
+  getQuestion(tenantId: string, id: string): Promise<PracticeQuestion | null>;
+  saveQuestion(record: PracticeQuestion, expectedVersion?: number): Promise<PracticeQuestion>;
+  insertSeries(records: CourseworkRecord[]): Promise<CourseworkRecord[]>;
   listCoursework(
     tenantId: string,
     filter: EngagementFilter<CourseworkStatus>,
@@ -112,6 +122,22 @@ function saveMemory<T extends { id: string; tenantId: string; version: number }>
 }
 
 export class InMemoryTeacherEngagementRepository implements TeacherEngagementRepository {
+  readonly questions = new Map<string, PracticeQuestion>();
+  async listQuestions(tenantId: string, filter: EngagementFilter<QuestionStatus>) {
+    return memoryPage(this.questions.values(), tenantId, filter, (item) => item.employeeId);
+  }
+  async getQuestion(tenantId: string, id: string) {
+    const item = this.questions.get(id);
+    return item?.tenantId === tenantId ? clone(item) : null;
+  }
+  async saveQuestion(record: PracticeQuestion, expectedVersion?: number) {
+    return saveMemory(this.questions, record, expectedVersion);
+  }
+  async insertSeries(records: CourseworkRecord[]) {
+    if (records.some((item) => this.coursework.has(item.id)))
+      throw new ConflictError("This schedule already exists. Refresh your coursework.");
+    return records.map((item) => saveMemory(this.coursework, item));
+  }
   readonly coursework = new Map<string, CourseworkRecord>();
   readonly submissions = new Map<string, CourseworkSubmissionRecord>();
   readonly doubts = new Map<string, AcademicDoubtRecord>();
@@ -153,6 +179,50 @@ export class InMemoryTeacherEngagementRepository implements TeacherEngagementRep
 }
 
 export class MongoTeacherEngagementRepository implements TeacherEngagementRepository {
+  async listQuestions(tenantId: string, filter: EngagementFilter<QuestionStatus>) {
+    return mongoPage(
+      await this.collection<PracticeQuestion>("teacher_practice_questions"),
+      tenantId,
+      filter,
+      "employeeId",
+    );
+  }
+  async getQuestion(tenantId: string, id: string) {
+    return mongoGet(
+      await this.collection<PracticeQuestion>("teacher_practice_questions"),
+      tenantId,
+      id,
+    );
+  }
+  async saveQuestion(record: PracticeQuestion, expectedVersion?: number) {
+    return mongoSave(
+      await this.collection<PracticeQuestion>("teacher_practice_questions"),
+      record,
+      expectedVersion,
+    );
+  }
+  async insertSeries(records: CourseworkRecord[]) {
+    const collection = await getCollection<Stored<CourseworkRecord>>(
+      "teacher_coursework",
+      this.runtime,
+    );
+    try {
+      await withTransaction(
+        async (session) => {
+          await collection.insertMany(
+            records.map((item) => ({ ...item, _id: item.id })),
+            session ? { session } : {},
+          );
+        },
+        { env: this.runtime },
+      );
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === 11000)
+        throw new ConflictError("This schedule already exists. Refresh your coursework.");
+      throw error;
+    }
+    return records;
+  }
   private readonly coursework: Promise<CollectionAdapter<Stored<CourseworkRecord>>>;
   private readonly submissions: Promise<CollectionAdapter<Stored<CourseworkSubmissionRecord>>>;
   private readonly doubts: Promise<CollectionAdapter<Stored<AcademicDoubtRecord>>>;
@@ -222,7 +292,7 @@ async function mongoPage<T extends StoredBase>(
   } as TenantFilter<Stored<T>>;
   const total = await adapter.count(query);
   const documents = await adapter.findMany(query, {
-    sort: { updatedAt: -1 },
+    sort: { updatedAt: -1, _id: 1 },
     skip: (filter.page - 1) * filter.pageSize,
     limit: filter.pageSize,
   });

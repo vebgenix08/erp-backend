@@ -198,22 +198,26 @@ function scheduleIssues(
           paperId: paper.id,
         });
     }
-    const missingRequiredComponents = components.filter(
-      (component) =>
-        component.mandatory !== false &&
-        !event.papers.some(
-          (paper) => paper.schemeComponentId === String(component.id) && paper.maximumMarks > 0,
-        ),
-    );
-    for (const component of missingRequiredComponents) {
-      const name =
-        typeof component.name === "string" && component.name.trim()
-          ? component.name.trim()
-          : String(component.code ?? component.id);
-      issues.push({
-        code: "REQUIRED_RESULT_COMPONENT_UNSCHEDULED",
-        message: `Schedule at least one paper for required result component: ${name}.`,
-      });
+    for (const offeringId of new Set(event.papers.map((paper) => paper.subjectOfferingId))) {
+      const group = event.papers.filter((paper) => paper.subjectOfferingId === offeringId);
+      for (const component of components) {
+        if (
+          component.mandatory === false ||
+          group.some((p) => p.schemeComponentId === component.id && p.maximumMarks > 0)
+        )
+          continue;
+        const position = event.papers.indexOf(group[0]!) + 1;
+        issues.push({
+          code: "REQUIRED_RESULT_COMPONENT_UNSCHEDULED",
+          message:
+            "Paper " +
+            position +
+            ": add " +
+            String(component.name || component.code || "the required component") +
+            " for the same subject and group.",
+          paperId: group[0]!.id,
+        });
+      }
     }
   }
   if (event.papers.length === 0)
@@ -223,13 +227,14 @@ function scheduleIssues(
     });
   const usedOfferings = new Set<string>();
   for (const paper of event.papers) {
-    if (usedOfferings.has(paper.subjectOfferingId))
+    const key = JSON.stringify([paper.subjectOfferingId, paper.schemeComponentId]);
+    if (usedOfferings.has(key))
       issues.push({
         code: "DUPLICATE_OFFERING",
-        message: "A subject offering is scheduled more than once.",
+        message: "This subject and component are already scheduled together.",
         paperId: paper.id,
       });
-    usedOfferings.add(paper.subjectOfferingId);
+    usedOfferings.add(key);
   }
   const offeringById = new Map(offeringRows.map((item) => [String(item.id), item]));
   const minute = (time: string) => {
@@ -547,6 +552,9 @@ export async function saveExaminationEvent(
     ...(input.examinationSchemeId ? { examinationSchemeId: input.examinationSchemeId } : {}),
     startDate: input.startDate,
     endDate: input.endDate,
+    ...(input.attendanceFrom && input.attendanceTo
+      ? { attendanceFrom: input.attendanceFrom, attendanceTo: input.attendanceTo }
+      : {}),
     papers,
     status: existing?.status ?? "DRAFT",
     version: (existing?.version ?? 0) + 1,
@@ -593,6 +601,26 @@ async function requireCurrentSeating(
 ) {
   if (!event.papers.length)
     throw new ConflictError("add examination papers before publishing or starting the event");
+  if (event.mode !== "ON_CAMPUS") {
+    // Remote and external sittings still need an eligible roster for every paper.
+    const total = await store.listPage(
+      "examination_candidates",
+      tenantId,
+      { eventId: event.id, status: "ACTIVE" },
+      { skip: 0, limit: 1, sort: { id: 1 } },
+    );
+    if (total.total !== Number(roster.candidateCount))
+      throw new ConflictError("candidate roster changed; reload it before continuing");
+    for (const paper of event.papers) {
+      const eligible = await paperCandidateIds(store, tenantId, event.id, paper, {
+        campusId: event.campusId,
+        academicYearId: event.academicYearId,
+      });
+      if (!eligible.candidateCount)
+        throw new ConflictError("Each paper must have at least one eligible candidate.");
+    }
+    return;
+  }
   const plans = await Promise.all(
     event.papers.map((paper) =>
       store.get("examination_logistics", tenantId, `exam_logistics_${event.id}_${paper.id}`),

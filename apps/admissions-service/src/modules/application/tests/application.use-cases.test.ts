@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { resolveAuthFromRequest } from "@school-erp/auth";
 import { ConflictError, ForbiddenError, ValidationError } from "@school-erp/errors";
-import { InMemoryEventPublisher } from "@school-erp/events";
+import { InMemoryEventPublisher, type StudentEnrollmentChangedEvent } from "@school-erp/events";
 import { resolveTenantFromRequest } from "@school-erp/tenancy";
 import { InMemoryApplicationRepository } from "../application.repository";
 import {
@@ -16,6 +16,7 @@ import {
   listApplications,
   rejectApplication,
   submitApplication,
+  syncAdmissionPlacement,
   updateApplication,
 } from "../application.service";
 
@@ -621,6 +622,81 @@ test("listing never crosses tenant boundaries and cancellation records its reaso
   );
   assert.equal(cancelled.status, "CANCELLED");
   assert.equal(cancelled.cancellationReason, "Applicant requested cancellation");
+});
+
+test("only a matching confirmed admission follows the latest class and optional section", async () => {
+  const repository = new InMemoryApplicationRepository();
+  const publisher = new InMemoryEventPublisher();
+  const created = await createApplication(input(), context(), { repository });
+  const at = "2026-12-01T12:00:00.000Z";
+  const event: StudentEnrollmentChangedEvent = {
+    id: "change_1",
+    source: "erp.academics",
+    type: "academics.student.enrollment-changed.v1",
+    occurredAt: at,
+    tenantId: created.tenantId,
+    data: {
+      admissionApplicationId: created.id,
+      studentId: "student_1",
+      studentName: created.studentName,
+      registrationNumber: "registration_1",
+      enrollmentId: "enrollment_2",
+      previousEnrollmentId: "enrollment_1",
+      campusId: created.campusId,
+      academicYearId: created.academicYearId,
+      programId: "program_primary",
+      classId: "class_9",
+      enrolledAt: at,
+      createdBy: "admin_1",
+      reason: "Class correction",
+    },
+  };
+  assert.equal(await syncAdmissionPlacement(event, repository), false);
+  await submitApplication(created.id, context(), { repository });
+  await approveApplication(created.id, {}, context(), { repository });
+  const confirmed = await confirmApplication(created.id, {}, context(), {
+    repository,
+    eventPublisher: publisher,
+  });
+  assert.equal(await syncAdmissionPlacement({ ...event, tenantId: "other" }, repository), false);
+  for (const mismatch of [
+    { campusId: "other" },
+    { academicYearId: "2027-2028" },
+    { admissionApplicationId: "other" },
+  ]) {
+    assert.equal(
+      await syncAdmissionPlacement({ ...event, data: { ...event.data, ...mismatch } }, repository),
+      false,
+    );
+  }
+  await assert.rejects(syncAdmissionPlacement({ ...event, source: "other" }, repository));
+  const beforePlacement = (await repository.getById(created.tenantId, created.id))!;
+  assert.equal(await syncAdmissionPlacement(event, repository), true);
+  assert.equal(await repository.replace(created.tenantId, beforePlacement), null);
+  assert.equal(await syncAdmissionPlacement(event, repository), false);
+  const after = await getApplication(created.id, context(), { repository });
+  assert.equal(after.academicTargetId, "class_9");
+  assert.equal(after.sectionId, undefined);
+  assert.equal("placementChangedAt" in after, false);
+  assert.equal(after.admissionNumber, confirmed.admissionNumber);
+  assert.equal(after.confirmedAt, confirmed.confirmedAt);
+  assert.deepEqual(after.stageHistory, confirmed.stageHistory);
+  assert.equal(
+    await syncAdmissionPlacement(
+      {
+        ...event,
+        data: { ...event.data, enrolledAt: "2026-12-02T12:00:00.000Z", sectionId: "section_c" },
+      },
+      repository,
+    ),
+    true,
+  );
+  assert.equal(await syncAdmissionPlacement(event, repository), false);
+  assert.equal(
+    (await getApplication(created.id, context(), { repository })).sectionId,
+    "section_c",
+  );
+  assert.equal(publisher.events.length, 1);
 });
 
 test("confirmation assigns an admission number and publishes one integration event", async () => {

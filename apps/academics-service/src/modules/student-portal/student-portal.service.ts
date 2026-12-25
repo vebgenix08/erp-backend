@@ -1,3 +1,4 @@
+import { institutionDate } from "../examinations/examinations-date";
 import { NotFoundError, ValidationError } from "@school-erp/errors";
 import { classRepository, type ClassRepository } from "../classes/classes.repository";
 import { programRepository, type ProgramRepository } from "../programs/programs.repository";
@@ -307,11 +308,20 @@ async function academicPortalData(
       {
         examinationName: text(event.name) || "Examination",
         publishedAt: text(run.publishedAt),
+        resultVersion: Number(run.resultVersion) || null,
+        gradePointAverage:
+          typeof result.gradePointAverage === "number" ? result.gradePointAverage : null,
+        attendanceFrom: result.attendanceFrom ?? null,
+        attendanceTo: result.attendanceTo ?? null,
         percentage: typeof result.percentage === "number" ? result.percentage : null,
         grade: text(result.grade) || null,
         status: text(result.status),
         subjects: attendanceRows(result.subjects).map((subject) => ({
           subjectName: text(subject.subjectName) || "Subject",
+          credits: subject.credits ?? null,
+          gradePoint: subject.gradePoint ?? null,
+          classesHeld: subject.classesHeld ?? null,
+          classesAttended: subject.classesAttended ?? null,
           percentage: typeof subject.percentage === "number" ? subject.percentage : null,
           grade: text(subject.grade) || null,
           status: text(subject.status),
@@ -359,7 +369,38 @@ async function academicPortalData(
       subjectName: text(update.subjectName) || "Class update",
     }));
 
-  return { timetable, examinations, results, learningResources, notices };
+  const today = institutionDate(new Date());
+  const practice = offeringIds.size
+    ? (
+        await store.list("teacher_coursework", tenantId, {
+          campusId: enrollment.campusId,
+          academicYearId: enrollment.academicYearId,
+          status: "PUBLISHED",
+          subjectOfferingId: { $in: [...offeringIds] },
+          assignedDate: { $lte: today },
+        })
+      )
+        .filter(
+          (row) =>
+            row.status === "PUBLISHED" &&
+            offeringIds.has(text(row.subjectOfferingId)) &&
+            (!row.sectionId || row.sectionId === enrollment.sectionId) &&
+            (!row.subjectBatchId || batchIds.has(text(row.subjectBatchId))) &&
+            validDate(dateOnly(row.assignedDate)) &&
+            dateOnly(row.assignedDate) <= today,
+        )
+        .map((row) => ({
+          title: text(row.title),
+          instructions: text(row.instructions),
+          subjectName: text(row.subjectName),
+          assignedDate: dateOnly(row.assignedDate),
+          submissionDate: validDate(dateOnly(row.submissionDate))
+            ? dateOnly(row.submissionDate)
+            : null,
+        }))
+        .sort((a, b) => b.assignedDate.localeCompare(a.assignedDate))
+    : [];
+  return { timetable, examinations, results, learningResources, notices, practice };
 }
 
 export async function getStudentPortalContext(

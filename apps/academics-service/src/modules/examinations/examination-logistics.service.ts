@@ -556,7 +556,18 @@ export async function saveExaminationLogistics(
       tenantId,
       current?.id ?? id,
     );
-  await validateRoomSelection(store, event, paper, roomIds, candidateCount, tenantId, current?.id);
+  if (event.mode === "ON_CAMPUS" || roomIds.length)
+    await validateRoomSelection(
+      store,
+      event,
+      paper,
+      roomIds,
+      candidateCount,
+      tenantId,
+      current?.id,
+    );
+  else if (!staffInputProvided)
+    throw new ValidationError([{ field: "staff", message: "Choose staff for this paper." }]);
   const now = (dependencies.now ?? (() => new Date()))().toISOString();
   const actorId = actor(context);
   const reservationSlots = roomReservationSlots(paper, roomIds);

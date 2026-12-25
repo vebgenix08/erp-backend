@@ -7,6 +7,9 @@ import {
   closeTeacherAcademicDoubt,
   listTeacherAcademicDoubts,
   listTeacherCoursework,
+  listPracticeQuestions,
+  savePracticeQuestion,
+  schedulePractice,
   listTeacherCourseworkSubmissions,
   replyTeacherAcademicDoubt,
   reviewTeacherCourseworkSubmission,
@@ -259,4 +262,103 @@ test("teacher can answer and close a scoped academic doubt", async () => {
     1,
   );
   assert.equal(await dependencies.repository.getDoubt("another-tenant", doubt.id), null);
+});
+
+const scope = { academicYearId: "year-2026", subjectOfferingId: "offering-math-8a" };
+const question = {
+  ...scope,
+  topic: "Linear equations",
+  prompt: "Solve 3x + 2 = 14.",
+  difficulty: "STANDARD",
+  status: "ACTIVE",
+};
+test("Practice questions are private to the assigned teacher and edits require a current version", async () => {
+  const d = deps(),
+    ctx = context();
+  const row = await savePracticeQuestion(question, ctx, d);
+  assert.equal((await listPracticeQuestions(scope, ctx, d)).total, 1);
+  const other = {
+    ...d,
+    workspaceReader: async () => ({
+      ...workspace,
+      teacher: { ...workspace.teacher, id: "employee-sneha" },
+    }),
+  };
+  assert.equal((await listPracticeQuestions(scope, ctx, other)).total, 0);
+  const change = { ...question, id: row.id, expectedVersion: 1, status: "ARCHIVED" };
+  await assert.rejects(savePracticeQuestion(change, ctx, other), /not found/i);
+  await assert.rejects(
+    savePracticeQuestion({ ...question, subjectOfferingId: "offering-science-8a" }, ctx, d),
+    /not found/i,
+  );
+  await savePracticeQuestion(change, ctx, d);
+  await assert.rejects(savePracticeQuestion(change, ctx, d), /stale/);
+  assert.equal((await listPracticeQuestions(scope, ctx, d)).total, 0);
+  assert.equal(
+    (await listPracticeQuestions({ ...scope, status: "ARCHIVED" }, ctx, d)).items[0]?.version,
+    2,
+  );
+});
+const series = {
+  requestId: "0a9dd36d-e622-4b59-86c0-0d481b495e3b",
+  frequency: "MONTHLY",
+  count: 3,
+  coursework: {
+    ...scope,
+    title: "Linear equations",
+    instructions: question.prompt,
+    assignedDate: "2027-01-31",
+    submissionDate: "2027-02-02",
+  },
+};
+test("Monthly drafts anchor to month end and keep the submission window. A repeated request cannot duplicate them", async () => {
+  const d = deps(),
+    ctx = context();
+  const rows = await schedulePractice(series, ctx, d);
+  assert.deepEqual(
+    rows.map((row) => row.assignedDate),
+    ["2027-01-31", "2027-02-28", "2027-03-31"],
+  );
+  assert.deepEqual(
+    rows.map((row) => row.submissionDate),
+    ["2027-02-02", "2027-03-02", "2027-04-02"],
+  );
+  assert.ok(rows.every((row) => row.status === "DRAFT"));
+  await assert.rejects(schedulePractice(series, ctx, d), /already exists/i);
+  assert.equal(d.repository.coursework.size, 3);
+  await assert.rejects(
+    setTeacherCourseworkStatus({ id: rows[0]!.id, expectedVersion: 1, status: "PUBLISHED" }, ctx, {
+      ...d,
+      workspaceReader: async () => ({ ...workspace, assignments: [] }),
+    }),
+    /not found/i,
+  );
+});
+test("Reject invalid or cross-year schedules before saving any records", async () => {
+  const d = {
+    ...deps(),
+    workspaceReader: async () => ({
+      ...workspace,
+      academicYear: { ...workspace.academicYear, endDate: "2027-03-31" },
+    }),
+  };
+  for (const input of [
+    series,
+    { ...series, count: 15 },
+    {
+      ...series,
+      frequency: "DAILY",
+      coursework: { ...series.coursework, assignedDate: "2027-02-30", submissionDate: undefined },
+    },
+  ])
+    await assert.rejects(schedulePractice(input, context(), d));
+  assert.equal(d.repository.coursework.size, 0);
+  for (const [frequency, date] of [
+    ["DAILY", "2027-02-01"],
+    ["WEEKLY", "2027-02-07"],
+  ])
+    assert.equal(
+      (await schedulePractice({ ...series, frequency }, context(), deps()))[1]?.assignedDate,
+      date,
+    );
 });

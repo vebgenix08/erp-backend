@@ -4,6 +4,9 @@ import type { StudentEnrolledEventData } from "@school-erp/events";
 import { InMemoryFeeConfigurationRepository } from "../../fee-configuration/fee-configuration.repository";
 import { generateFeeOrderFromEnrollment } from "../fee-orders.service";
 import { InMemoryFeeOrderRepository } from "../fee-orders.repository";
+import { InMemoryPaymentRepository } from "../../payments/payments.repository";
+import { getStudentPortalFeeLedger } from "../../student-portal/student-portal.service";
+import { toFeeOrderView } from "../fee-orders.mapper";
 import { InMemoryFeeOrderRecoveryRepository } from "../../fee-order-recovery/fee-order-recovery.repository";
 import {
   recordFeeOrderFailure,
@@ -136,12 +139,13 @@ test("late section placement follows the student without changing the annual fee
     enrollmentId: "enrollment_section_a",
     enrolledAt: "2026-06-02T00:00:00.000Z",
   };
-  await generateFeeOrderFromEnrollment(placement, tenantId, deps);
+  const placed = await generateFeeOrderFromEnrollment(placement, tenantId, deps);
   await generateFeeOrderFromEnrollment(placement, tenantId, deps);
   await generateFeeOrderFromEnrollment(unplaced, tenantId, deps);
   const current = await deps.orders.getById(tenantId, order.id);
   assert.deepEqual(current, {
     ...partial,
+    updatedAt: new Date(placed.updatedAt),
     enrollmentId: placement.enrollmentId,
     sectionId: student.sectionId,
     enrolledAt: placement.enrolledAt,
@@ -159,6 +163,180 @@ test("late section placement follows the student without changing the annual fee
   assert.equal(rows[0]?.enrollmentId, cleared.enrollmentId);
   assert.equal(rows[0]?.sectionId, undefined);
   assert.equal(rows[0]?.paidMinor, payment);
+});
+
+async function configureNewClass(
+  deps: Awaited<ReturnType<typeof configuredRepositories>>,
+  amountMinor = 2_500_001,
+) {
+  const scope = { campusId: student.campusId, academicYearId: student.academicYearId };
+  const snapshot = await deps.configuration.snapshot(tenantId, scope);
+  const structure = await deps.configuration.createStructure(tenantId, "admin_1", {
+    ...scope,
+    name: "Class 9 Annual Fee",
+    components: [{ feeHeadId: snapshot.feeHeads[0]!.id, amountMinor }],
+  });
+  return deps.configuration.createMapping(tenantId, "admin_1", {
+    ...scope,
+    structureId: structure.id,
+    scheduleId: snapshot.schedules[0]!.id,
+    target: { programId: student.programId, classId: "class_9" },
+  });
+}
+
+const { sectionId: _previousSection, ...withoutSection } = student;
+const correction = {
+  ...withoutSection,
+  previousEnrollmentId: student.enrollmentId,
+  enrollmentId: "enrollment_2",
+  enrolledAt: "2026-07-03T12:00:00.000Z",
+  classId: "class_9",
+};
+
+test("a class correction moves a migrated partially paid order and payment filters without rebilling", async () => {
+  const deps = await configuredRepositories();
+  const mapping = await configureNewClass(deps);
+  const first = await generateFeeOrderFromEnrollment(student, tenantId, deps);
+  const payments = new InMemoryPaymentRepository(deps.orders);
+  const payment = await payments.collect(tenantId, "cashier", {
+    studentId: student.studentId,
+    method: "CASH",
+    idempotencyKey: "partial-payment",
+    allocations: [{ feeOrderId: first.id, amountMinor: 1_500_000 }],
+  });
+  const original = (await deps.orders.getById(tenantId, first.id))!;
+  delete original.enrolledAt;
+  original.sourceId = "legacy_order";
+  await deps.orders.replace(tenantId, original);
+  const current = await generateFeeOrderFromEnrollment(correction, tenantId, deps);
+  assert.equal(current.classId, correction.classId);
+  assert.equal(current.enrollmentId, correction.enrollmentId);
+  assert.equal(current.sectionId, undefined);
+  assert.equal(current.mappingId, mapping.id);
+  assert.equal(current.structureId, mapping.structureId);
+  assert.equal(current.structureName, "Class 9 Annual Fee");
+  assert.equal(current.status, "PARTIALLY_PAID");
+  assert.equal(current.id, original.id);
+  assert.equal(current.sourceId, original.sourceId);
+  assert.equal(current.orderNumber, original.orderNumber);
+  assert.deepEqual(current.charges, original.charges);
+  assert.equal(current.balanceMinor, original.balanceMinor);
+  assert.equal(current.paidMinor, payment.amountMinor);
+  assert.deepEqual(await payments.getById(tenantId, payment.id), payment);
+  assert.equal((await payments.listPage(tenantId, { classId: student.classId })).total, 0);
+  assert.equal((await payments.listPage(tenantId, { classId: correction.classId })).total, 1);
+  await generateFeeOrderFromEnrollment(correction, tenantId, deps);
+  await generateFeeOrderFromEnrollment(student, tenantId, deps);
+  const rows = await deps.orders.list(tenantId);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.classId, correction.classId);
+});
+
+test("non-equivalent fees require review, even on retry, without changing a paid order", async () => {
+  const deps = await configuredRepositories();
+  await configureNewClass(deps, 2_000_000);
+  const first = await generateFeeOrderFromEnrollment(student, tenantId, deps);
+  const payments = new InMemoryPaymentRepository(deps.orders);
+  await payments.collect(tenantId, "cashier", {
+    studentId: student.studentId,
+    method: "CASH",
+    idempotencyKey: "full-payment",
+    allocations: [{ feeOrderId: first.id, amountMinor: first.totalMinor }],
+  });
+  const before = (await deps.orders.getById(tenantId, first.id))!;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(
+      generateFeeOrderFromEnrollment(correction, tenantId, deps),
+      /Review the annual fee mapping/,
+    );
+  }
+  const after = (await deps.orders.getById(tenantId, first.id))!;
+  assert.equal(after.classId, correction.classId);
+  assert.equal(after.placementReviewRequired, true);
+  assert.equal(toFeeOrderView(after).structureName, "Annual fee (under review)");
+  const ledger = await getStudentPortalFeeLedger(
+    tenantId,
+    student.studentId,
+    student.academicYearId,
+    undefined,
+    { orders: deps.orders, payments },
+  );
+  assert.equal(ledger.orders[0]?.title, "Annual fee (under review)");
+  assert.equal(after.mappingId, before.mappingId);
+  assert.equal(after.totalMinor, before.totalMinor);
+  assert.deepEqual(after.charges, before.charges);
+  assert.equal(after.paidMinor, before.paidMinor);
+  assert.equal(after.status, "PAID");
+  assert.equal(after.balanceMinor, 0);
+  assert.equal((await deps.orders.list(tenantId)).length, 1);
+});
+
+test("an enrollment event leaves a closed or cancelled annual order intact", async () => {
+  for (const status of ["CLOSED", "CANCELLED"] as const) {
+    const deps = await configuredRepositories();
+    const first = await generateFeeOrderFromEnrollment(student, tenantId, deps);
+    const original = (await deps.orders.getById(tenantId, first.id))!;
+    const closed = { ...original, status, balanceMinor: 0 };
+    await deps.orders.replace(tenantId, closed);
+    await generateFeeOrderFromEnrollment(correction, tenantId, deps);
+    assert.deepEqual(await deps.orders.list(tenantId), [closed]);
+  }
+});
+
+test("a missing mapping can be recovered after placement, keeping other charges and ignoring older changes", async () => {
+  const deps = await configuredRepositories();
+  const first = await generateFeeOrderFromEnrollment(student, tenantId, deps);
+  const original = (await deps.orders.getById(tenantId, first.id))!;
+  const { id: _id, tenantId: _tenantId, orderNumber: _orderNumber, ...source } = original;
+  const extra = await deps.orders.create(tenantId, {
+    ...source,
+    sourceType: "GENERAL",
+    sourceId: "extra",
+    enrollmentId: "general:extra:student_1",
+    structureName: "Library fee",
+  });
+  const other = await deps.orders.create(tenantId, {
+    ...source,
+    sourceType: "GENERAL",
+    sourceId: "elsewhere",
+    enrollmentId: "general:other:student_1",
+    campusId: "campus_other",
+  });
+  const recoveries = new InMemoryFeeOrderRecoveryRepository();
+  await assert.rejects(
+    generateFeeOrderFromEnrollment(correction, tenantId, deps),
+    /Review the annual fee mapping/,
+  );
+  await recordFeeOrderFailure(tenantId, "class_change", correction, new Error("mapping missing"), {
+    repository: recoveries,
+  });
+  const mapping = await configureNewClass(deps);
+  assert.deepEqual(
+    await retryFeeOrderRecoveriesForMapping(tenantId, mapping, "admin_1", {
+      repository: recoveries,
+      generate: (payload, owner) => generateFeeOrderFromEnrollment(payload, owner, deps),
+    }),
+    { attempted: 1, resolved: 1 },
+  );
+  const delayed = {
+    ...student,
+    previousEnrollmentId: student.enrollmentId,
+    enrollmentId: "old",
+    enrolledAt: "2026-06-02T00:00:00.000Z",
+  };
+  await generateFeeOrderFromEnrollment(delayed, tenantId, deps);
+  const order = (await deps.orders.getById(tenantId, first.id))!;
+  assert.equal(order.classId, correction.classId);
+  assert.equal(order.mappingId, mapping.id);
+  assert.equal(order.placementReviewRequired, undefined);
+  assert.equal(order.balanceMinor, first.totalMinor);
+  const additional = (await deps.orders.getById(tenantId, extra.id))!;
+  assert.equal(additional.classId, correction.classId);
+  assert.equal(additional.structureName, extra.structureName);
+  assert.equal(additional.enrollmentId, extra.enrollmentId);
+  assert.equal(additional.sectionId, undefined);
+  assert.deepEqual(await deps.orders.getById(tenantId, other.id), other);
+  assert.equal((await deps.orders.list(tenantId)).length, 3);
 });
 
 test("promotion before class mapping automatically creates the missing annual order", async () => {

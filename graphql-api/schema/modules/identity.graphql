@@ -380,6 +380,10 @@ type PortalResultComponent {
   status: String!
 }
 type PortalSubjectResult {
+  credits: Float
+  gradePoint: Float
+  classesHeld: Int
+  classesAttended: Int
   subjectName: String!
   percentage: Float
   grade: String
@@ -387,12 +391,23 @@ type PortalSubjectResult {
   components: [PortalResultComponent!]!
 }
 type PortalPublishedResult {
+  attendanceFrom: AWSDate
+  attendanceTo: AWSDate
+  gradePointAverage: Float
+  resultVersion: Int
   examinationName: String!
   publishedAt: AWSDateTime!
   percentage: Float
   grade: String
   status: String!
   subjects: [PortalSubjectResult!]!
+}
+type PortalPractice {
+  title: String!
+  instructions: String!
+  assignedDate: AWSDate!
+  submissionDate: AWSDate
+  subjectName: String!
 }
 type PortalLearningResource {
   title: String!
@@ -434,6 +449,7 @@ type PortalStudentContext {
   timetable: [PortalTimetableEntry!]!
   examinations: [PortalExamination!]!
   results: [PortalPublishedResult!]!
+  practice: [PortalPractice!]
   learningResources: [PortalLearningResource!]!
   notices: [PortalNotice!]!
 }

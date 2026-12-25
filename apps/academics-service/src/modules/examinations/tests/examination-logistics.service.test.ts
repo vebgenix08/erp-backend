@@ -731,3 +731,21 @@ test("requires examination read or manage permission within campus scope", async
     ForbiddenError,
   );
 });
+
+test("online exam staff can be assigned without booking a campus room", async () => {
+  const deps = await fixture();
+  await deps.events.save({ ...deps.exam, mode: "ONLINE", version: 4 }, deps.exam.version);
+  const plan = await saveExaminationLogistics(
+    {
+      eventId,
+      paperId,
+      roomIds: [],
+      invigilatorEmployeeIds: [],
+      evaluatorEmployeeIds: ["teacher-ada"],
+    },
+    context(),
+    deps,
+  );
+  assert.deepEqual(plan.roomIds, []);
+  assert.deepEqual(plan.evaluatorEmployeeIds, ["teacher-ada"]);
+});

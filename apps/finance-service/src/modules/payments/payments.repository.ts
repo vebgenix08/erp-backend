@@ -10,6 +10,7 @@ import {
 import { issueConfiguredNumber, synchronizeConfiguredNumber } from "@school-erp/service-client";
 import { paymentDateBoundary } from "../../lib/india-date";
 import type { FeeOrderRecord } from "../fee-orders/fee-orders.model";
+import { feeStructureLabel } from "../fee-orders/fee-orders.mapper";
 import {
   feeOrderRepository,
   InMemoryFeeOrderRepository,
@@ -166,7 +167,7 @@ function allocate(
     },
     allocation: {
       feeOrderId: order.id,
-      label: `${order.orderNumber} · ${order.structureName}`,
+      label: `${order.orderNumber} · ${feeStructureLabel(order)}`,
       amountMinor,
       chargeAllocations,
     },

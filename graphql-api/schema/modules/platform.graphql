@@ -322,6 +322,7 @@ type Query {
   teacherLessonPlans(input: TeacherContentPageInput!): LessonPlanPage!
   teacherDiaryEntries(input: TeacherContentPageInput!): TeachingDiaryPage!
   teacherResources(input: TeacherContentPageInput!): TeachingResourcePage!
+  teacherPracticeQuestions(input: TeacherEngagementPageInput!): PracticeQuestionPage!
   teacherCoursework(input: TeacherEngagementPageInput!): CourseworkPage!
   teacherCourseworkSubmissions(input: TeacherEngagementPageInput!): CourseworkSubmissionPage!
   teacherAcademicDoubts(input: TeacherEngagementPageInput!): AcademicDoubtPage!
@@ -528,6 +529,8 @@ type Mutation {
   setTeacherDiaryStatus(input: TeacherContentTransitionInput!): TeachingDiaryEntry!
   saveTeacherResource(input: SaveTeachingResourceInput!): TeachingResource!
   archiveTeacherResource(input: TeacherContentTransitionInput!): TeachingResource!
+  saveTeacherPracticeQuestion(input: SavePracticeQuestionInput!): PracticeQuestion!
+  scheduleTeacherPractice(input: PracticeSeriesInput!): [Coursework!]!
   saveTeacherCoursework(input: SaveCourseworkInput!): Coursework!
   setTeacherCourseworkStatus(input: TeacherEngagementTransitionInput!): Coursework!
   reviewTeacherCourseworkSubmission(input: ReviewCourseworkSubmissionInput!): CourseworkSubmission!

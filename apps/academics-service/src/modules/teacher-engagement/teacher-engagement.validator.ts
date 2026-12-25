@@ -25,7 +25,11 @@ const bounded = (value: unknown, field: string, maximum: number) => {
 };
 const date = (value: unknown, field: string) => {
   const result = requiredText(value, field, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(result) || Number.isNaN(Date.parse(`${result}T00:00:00.000Z`)))
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(result) ||
+    Number.isNaN(Date.parse(result)) ||
+    new Date(result).toISOString().slice(0, 10) !== result
+  )
     throw new ValidationError([{ field, message: `${field} must be a valid YYYY-MM-DD date` }]);
   return result;
 };
@@ -131,4 +135,40 @@ function requiredVersion(value: unknown) {
       { field: "expectedVersion", message: "expectedVersion must be a positive integer" },
     ]);
   return result;
+}
+
+export function validateQuestion(value: unknown) {
+  const input = object(value);
+  const id = optionalText(input.id);
+  const difficulty = input.difficulty,
+    status = input.status;
+  if (difficulty !== "FOUNDATION" && difficulty !== "STANDARD" && difficulty !== "CHALLENGE")
+    throw new ValidationError([{ field: "difficulty", message: "Choose a difficulty level" }]);
+  if (status !== "ACTIVE" && !(id && status === "ARCHIVED"))
+    throw new ValidationError([{ field: "status", message: "Invalid question status" }]);
+  return {
+    academicYearId: requiredText(input.academicYearId, "academicYearId", 160),
+    subjectOfferingId: requiredText(input.subjectOfferingId, "subjectOfferingId", 160),
+    topic: requiredText(input.topic, "Topic", 120),
+    prompt: requiredText(input.prompt, "Question", 1500),
+    difficulty,
+    status,
+    ...(id ? { id, expectedVersion: requiredVersion(input.expectedVersion) } : {}),
+  } as const;
+}
+export function validatePracticeSeries(value: unknown) {
+  const data = object(value),
+    input = validateSaveCourseworkInput(data.coursework),
+    count = Number(data.count),
+    frequency = data.frequency;
+  if (input.id || input.expectedVersion || !Number.isInteger(count) || count < 2 || count > 12)
+    throw new ValidationError([
+      { field: "count", message: "Create between 2 and 12 new practice drafts." },
+    ]);
+  if (frequency !== "DAILY" && frequency !== "WEEKLY" && frequency !== "MONTHLY")
+    throw new ValidationError([{ field: "frequency", message: "Choose a practice interval." }]);
+  const key = requiredText(data.requestId, "requestId", 36);
+  if (!/^[a-f0-9-]{36}$/i.test(key))
+    throw new ValidationError([{ field: "requestId", message: "Invalid schedule reference." }]);
+  return { input, frequency, count, key } as const;
 }

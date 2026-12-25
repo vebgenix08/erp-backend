@@ -32,6 +32,8 @@ export interface ExaminationResultComponent {
 export interface ExaminationSubjectResult {
   subjectOfferingId: string;
   subjectName: string;
+  classesHeld?: number;
+  classesAttended?: number;
   credits?: number;
   components: ExaminationResultComponent[];
   percentage?: number;
@@ -81,6 +83,8 @@ export interface ExaminationResultRecord {
   admissionNumber: string;
   registrationNumber: string;
   rollNumber?: string;
+  attendanceFrom?: string;
+  attendanceTo?: string;
   subjects: ExaminationSubjectResult[];
   percentage?: number;
   grade?: string;

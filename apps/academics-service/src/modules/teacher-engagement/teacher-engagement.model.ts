@@ -82,3 +82,13 @@ export interface EngagementPage<T> {
   total: number;
   totalPages: number;
 }
+
+export type QuestionStatus = "ACTIVE" | "ARCHIVED";
+export interface PracticeQuestion extends AcademicScope, AuditVersion {
+  id: string;
+  employeeId: string;
+  topic: string;
+  prompt: string;
+  difficulty: "FOUNDATION" | "STANDARD" | "CHALLENGE";
+  status: QuestionStatus;
+}

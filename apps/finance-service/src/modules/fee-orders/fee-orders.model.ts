@@ -27,8 +27,10 @@ export interface FeeOrderRecord {
   studentName: string;
   registrationNumber: string;
   enrollmentId: string;
-  /** Enrollment event time, used to ignore late section updates on existing orders. */
+  /** Enrollment event time, used to ignore late placement updates on existing orders. */
   enrolledAt?: string;
+  /** Class changed but the frozen charges have no equivalent active mapping yet. */
+  placementReviewRequired?: boolean;
   admissionApplicationId: string;
   campusId: string;
   academicYearId: string;

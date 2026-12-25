@@ -62,6 +62,8 @@ export interface ExaminationEventRecord {
   examinationSchemeId?: string;
   startDate: string;
   endDate: string;
+  attendanceFrom?: string;
+  attendanceTo?: string;
   papers: ExaminationPaperRecord[];
   status: ExaminationEventStatus;
   version: number;

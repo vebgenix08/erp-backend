@@ -2070,7 +2070,9 @@ type AssessmentDefinition {
   campusId: ID!
   academicYearId: ID!
   classId: ID
-  """Academic subject offering that owns this institution test; null remains valid for legacy tests."""
+  """
+  Academic subject offering that owns this institution test; null remains valid for legacy tests.
+  """
   subjectOfferingId: ID
   name: String!
   assessmentKind: AssessmentKind!
@@ -2114,6 +2116,8 @@ input ExaminationPaperInput {
   passingMarks: Float!
 }
 input SaveExaminationEventInput {
+  attendanceFrom: AWSDate
+  attendanceTo: AWSDate
   id: ID
   campusId: ID!
   academicYearId: ID!
@@ -2178,6 +2182,8 @@ type ExaminationEventHistoryEntry {
   occurredAt: AWSDateTime!
 }
 type ExaminationEvent {
+  attendanceFrom: AWSDate
+  attendanceTo: AWSDate
   id: ID!
   campusId: ID!
   academicYearId: ID!
@@ -2952,6 +2958,8 @@ type ExaminationResultComponent {
   passed: Boolean
 }
 type ExaminationSubjectResult {
+  classesHeld: Int
+  classesAttended: Int
   subjectOfferingId: ID!
   subjectName: String!
   credits: Float
@@ -3006,6 +3014,8 @@ type ExaminationResultRunHistoryPage {
   totalPages: Int!
 }
 type ExaminationResult {
+  attendanceFrom: AWSDate
+  attendanceTo: AWSDate
   id: ID!
   eventId: ID!
   runId: ID!
@@ -3498,6 +3508,51 @@ input TeacherEngagementPageInput {
   status: String
   page: Int
   pageSize: Int
+}
+enum PracticeDifficulty {
+  FOUNDATION
+  STANDARD
+  CHALLENGE
+}
+enum PracticeQuestionStatus {
+  ACTIVE
+  ARCHIVED
+}
+enum PracticeFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+input PracticeSeriesInput {
+  coursework: SaveCourseworkInput!
+  count: Int!
+  frequency: PracticeFrequency!
+  requestId: ID!
+}
+input SavePracticeQuestionInput {
+  id: ID
+  expectedVersion: Int
+  academicYearId: ID!
+  subjectOfferingId: ID!
+  topic: String!
+  prompt: String!
+  difficulty: PracticeDifficulty!
+  status: PracticeQuestionStatus!
+}
+type PracticeQuestion {
+  id: ID!
+  topic: String!
+  prompt: String!
+  difficulty: PracticeDifficulty!
+  status: PracticeQuestionStatus!
+  version: Int!
+}
+type PracticeQuestionPage {
+  items: [PracticeQuestion!]!
+  page: Int!
+  pageSize: Int!
+  total: Int!
+  totalPages: Int!
 }
 input SaveCourseworkInput {
   id: ID

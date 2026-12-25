@@ -316,8 +316,8 @@ test("blocks planning until every required result component has a scheduled pape
       papers: [
         { ...eventInput().papers[0], schemeComponentId: "component-final" },
         {
-          id: "paper-science",
-          subjectOfferingId: "offering-science-a",
+          id: "paper-math-internal",
+          subjectOfferingId: offeringId,
           schemeComponentId: "component-internal",
           examDate: "2026-11-24",
           startTime: "12:30",
@@ -751,4 +751,62 @@ test("filters examination pages by the selected class and section", async () => 
     ),
     (error: unknown) => error instanceof ValidationError,
   );
+});
+
+test("a reporting period needs both dates in order", async () => {
+  const deps = await fixture();
+  for (const fields of [
+    { attendanceFrom: "2026-06-01" },
+    { attendanceFrom: "2026-11-01", attendanceTo: "2026-09-01" },
+  ]) {
+    await assert.rejects(
+      saveExaminationEvent(eventInput(fields), context(), deps),
+      ValidationError,
+    );
+  }
+  const created = await saveExaminationEvent(
+    eventInput({ attendanceFrom: "2026-06-01", attendanceTo: "2026-11-01" }),
+    context(),
+    deps,
+  );
+  assert.equal(created.attendanceTo, "2026-11-01");
+});
+
+test("online and external events require real roster entries without local seating", async () => {
+  for (const mode of ["ONLINE", "EXTERNAL"]) {
+    const deps = await fixture();
+    let item = await saveExaminationEvent(eventInput({ mode }), context(), deps);
+    const transition = (action: string) =>
+      transitionExaminationEvent(
+        { id: item.id, action, expectedVersion: item.version },
+        context(),
+        deps,
+      );
+    item = await transition("PLAN");
+    item = await transition("VALIDATE");
+    await assert.rejects(transition("PUBLISH"), /roster/);
+    const id = "exam_roster_" + item.id;
+    await deps.store.insert("examination_rosters", tenantId, {
+      id,
+      _id: id,
+      tenantId,
+      eventId: item.id,
+      status: "FROZEN",
+      candidateCount: 1,
+      version: 1,
+    });
+    await assert.rejects(transition("PUBLISH"), /roster/);
+    await deps.store.insert("examination_candidates", tenantId, {
+      id: "candidate",
+      _id: "candidate",
+      tenantId,
+      eventId: item.id,
+      status: "ACTIVE",
+      sectionId: "section-a",
+      classId,
+    });
+    item = await transition("PUBLISH");
+    item = await transition("START");
+    assert.equal(item.status, "IN_PROGRESS");
+  }
 });

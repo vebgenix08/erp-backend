@@ -2,7 +2,11 @@ import type { ApplicationRecord, ApplicationView } from "./application.model";
 
 export function toApplicationView(record: ApplicationRecord | null): ApplicationView | null {
   if (!record) return null;
-  const { pendingEvents: _pendingEvents, ...publicRecord } = record;
+  const {
+    pendingEvents: _pendingEvents,
+    placementChangedAt: _placementChangedAt,
+    ...publicRecord
+  } = record;
   return {
     ...publicRecord,
     dateOfBirth: record.dateOfBirth?.toISOString(),

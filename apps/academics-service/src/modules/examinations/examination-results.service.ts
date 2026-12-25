@@ -1,3 +1,4 @@
+import { institutionDate } from "./examinations-date";
 import type { RequestContext } from "@school-erp/api";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@school-erp/errors";
 import {
@@ -345,11 +346,57 @@ function subjectResult(
   };
 }
 
+// Teaching sessions are distinct from examination attendance. Missing records stay unknown.
+export function teachingCounts(sessions: PlanningDocument[], from: string, to: string) {
+  const byOffering = new Map<
+    string,
+    Map<string, { classesHeld: number; classesAttended: number }>
+  >();
+  const seen = new Set<string>();
+  for (const session of sessions) {
+    if (
+      session.status !== "SUBMITTED" ||
+      !Array.isArray(session.students) ||
+      typeof session.date !== "string" ||
+      session.date < from ||
+      session.date > to ||
+      seen.has(session.id) ||
+      typeof session.subjectOfferingId !== "string"
+    )
+      continue;
+    seen.add(session.id);
+    const counts =
+      byOffering.get(session.subjectOfferingId) ??
+      new Map<string, { classesHeld: number; classesAttended: number }>();
+    byOffering.set(session.subjectOfferingId, counts);
+    const recorded = new Set<string>();
+    for (const entry of session.students) {
+      if (
+        !entry ||
+        typeof entry.enrollmentId !== "string" ||
+        typeof entry.studentId !== "string" ||
+        !["PRESENT", "ABSENT"].includes(entry.status)
+      )
+        continue;
+      const key = JSON.stringify([entry.enrollmentId, entry.studentId]);
+      if (recorded.has(key)) continue;
+      recorded.add(key);
+      const totals = counts.get(key) ?? { classesHeld: 0, classesAttended: 0 };
+      totals.classesHeld++;
+      if (entry.status === "PRESENT") totals.classesAttended++;
+      counts.set(key, totals);
+    }
+  }
+  return byOffering;
+}
+
 async function calculateCandidateResults(
   event: ExaminationEventRecord,
   scheme: ExaminationSchemeRecord,
   store: PlanningStore,
   markByKey: Map<string, ExaminationMarkRecord>,
+  paperCandidates: Map<string, Set<string>>,
+  teaching: ReturnType<typeof teachingCounts>,
   now: string,
 ) {
   const tenantId = event.tenantId;
@@ -359,19 +406,6 @@ async function calculateCandidateResults(
     listAll(store, "curriculum_subjects", tenantId, { status: "ACTIVE" }),
     listAll(store, "subject_catalogue", tenantId, {}),
   ]);
-  const eligibleByPaper = await Promise.all(
-    event.papers.map(
-      async (paper) =>
-        [
-          paper.id,
-          await paperCandidateIds(store, tenantId, event.id, paper, {
-            campusId: event.campusId,
-            academicYearId: event.academicYearId,
-          }),
-        ] as const,
-    ),
-  );
-  const paperCandidates = new Map(eligibleByPaper);
   const offeringById = new Map(offerings.map((row) => [row.id, row]));
   const curriculumById = new Map(curriculumSubjects.map((row) => [row.id, row]));
   const subjectNameById = new Map(catalogue.map((row) => [row.id, String(row.name ?? "Subject")]));
@@ -385,8 +419,7 @@ async function calculateCandidateResults(
     let rawMarksEarned = 0;
     let rawMarksMaximum = 0;
     for (const paper of event.papers) {
-      const ids = paperCandidates.get(paper.id)?.candidateIds ?? [];
-      if (!ids.includes(candidateRow.id)) continue;
+      if (!paperCandidates.get(paper.id)?.has(candidateRow.id)) continue;
       const mark = markByKey.get(`${paper.id}:${candidateRow.id}`);
       if (!mark)
         throw new ConflictError("a paper mark is missing; the result snapshot is incomplete");
@@ -413,7 +446,11 @@ async function calculateCandidateResults(
       const credits = Number.isFinite(Number(curriculum?.credits))
         ? Number(curriculum?.credits)
         : undefined;
-      return subjectResult(offeringId, subjectName, credits, papers, scheme);
+      const calculated = subjectResult(offeringId, subjectName, credits, papers, scheme);
+      const counts = teaching
+        .get(offeringId)
+        ?.get(JSON.stringify([candidate.enrollmentId, candidate.studentId]));
+      return { ...calculated, subject: { ...calculated.subject, ...counts } };
     });
     if (!subjects.length) continue;
     if (
@@ -498,6 +535,9 @@ async function calculateCandidateResults(
       admissionNumber: String(candidate.admissionNumber),
       registrationNumber: String(candidate.registrationNumber),
       ...(typeof candidate.rollNumber === "string" ? { rollNumber: candidate.rollNumber } : {}),
+      ...(event.attendanceFrom && event.attendanceTo
+        ? { attendanceFrom: event.attendanceFrom, attendanceTo: event.attendanceTo }
+        : {}),
       subjects: subjectRows,
       ...(overallPercentage === undefined ? {} : { percentage: overallPercentage }),
       ...(overallGrade ? { grade: overallGrade.code } : {}),
@@ -770,6 +810,20 @@ export async function calculateExaminationResults(
       `Schedule at least one paper for each missing required result component: ${names.join(", ")}.`,
     );
   }
+  for (const id of new Set(event.papers.map((paper) => paper.subjectOfferingId))) {
+    const missing = scheme.components.find(
+      (component) =>
+        component.mandatory !== false &&
+        !event.papers.some(
+          (paper) => paper.subjectOfferingId === id && paper.schemeComponentId === component.id,
+        ),
+    );
+    if (missing)
+      throw new ConflictError(
+        "Every subject needs a paper for " + missing.name + " before results can be calculated.",
+      );
+  }
+  const paperCandidates = new Map<string, Set<string>>();
   const sourceVersions: ExaminationResultRunRecord["sourceMarkVersions"] = [];
   const markByKey = new Map<string, ExaminationMarkRecord>();
   const canonicalSources: string[] = [
@@ -780,6 +834,7 @@ export async function calculateExaminationResults(
       campusId: event.campusId,
       academicYearId: event.academicYearId,
     });
+    paperCandidates.set(paper.id, new Set(eligible.candidateIds));
     if (eligible.candidateCount === 0)
       throw new ConflictError(`paper ${paper.id} has no eligible candidates`);
     const attendance = await listAll(store, "examination_attendance", tenantId, {
@@ -849,12 +904,32 @@ export async function calculateExaminationResults(
       markCount: eligible.candidateCount,
     });
   }
+  const now = (dependencies.now ?? (() => new Date()))().toISOString();
+  let teaching: ReturnType<typeof teachingCounts> = new Map();
+  if (event.attendanceFrom && event.attendanceTo) {
+    if (event.attendanceTo > institutionDate(new Date(now)))
+      throw new ConflictError("The teaching attendance period has not ended yet.");
+    const sessions = await listAll(store, "attendance_sessions", tenantId, {
+      campusId: event.campusId,
+      academicYearId: event.academicYearId,
+      status: "SUBMITTED",
+      subjectOfferingId: { $in: [...new Set(event.papers.map((p) => p.subjectOfferingId))] },
+      date: { $gte: event.attendanceFrom, $lte: event.attendanceTo },
+    });
+    teaching = teachingCounts(sessions, event.attendanceFrom, event.attendanceTo);
+    canonicalSources.push(
+      JSON.stringify([
+        event.attendanceFrom,
+        event.attendanceTo,
+        sessions.map((s) => [s.id, s.version]),
+      ]),
+    );
+  }
   const hash = await sourceHash(canonicalSources.sort().join("|"));
   if (latest?.resultHash === hash && latest?.status === "PUBLISHED")
     throw new ConflictError("these marks are already published as the latest result version");
   const nextVersion = (latest?.resultVersion ?? 0) + 1;
   const id = runId(eventId, nextVersion);
-  const now = (dependencies.now ?? (() => new Date()))().toISOString();
   const run: ExaminationResultRunRecord = {
     id,
     tenantId,
@@ -883,7 +958,15 @@ export async function calculateExaminationResults(
     createdAt: now,
     updatedAt: now,
   };
-  const rows = await calculateCandidateResults(event, scheme, store, markByKey, now);
+  const rows = await calculateCandidateResults(
+    event,
+    scheme,
+    store,
+    markByKey,
+    paperCandidates,
+    teaching,
+    now,
+  );
   const finalRows = rows.map((row) => ({
     ...row,
     id: `exam_result_${id}_${row.candidateId}`,

@@ -917,6 +917,21 @@ export class LambdaServicesStack extends Stack {
       ],
     });
 
+    new events.Rule(this, "AdmissionPlacementChangedEventRule", {
+      eventBus,
+      ruleName: `admission-placement-changed-${props.config.environment}`,
+      eventPattern: {
+        source: ["erp.academics"],
+        detailType: ["academics.student.enrollment-changed.v1"],
+      },
+      targets: [
+        new eventTargets.LambdaFunction(this.admissionsGraphqlFunction, {
+          retryAttempts: 2,
+          deadLetterQueue: studentEnrolledDeadLetterQueue,
+        }),
+      ],
+    });
+
     const studentProfileUpdatedFunction = new NodejsFunction(
       this,
       "StudentProfileUpdatedFunction",

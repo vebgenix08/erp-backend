@@ -1,4 +1,5 @@
 import { BadRequestError } from "@school-erp/errors";
+import { feeStructureLabel } from "../fee-orders/fee-orders.mapper";
 import { feeOrderRepository, type FeeOrderRepository } from "../fee-orders/fee-orders.repository";
 import { paymentRepository, type PaymentRepository } from "../payments/payments.repository";
 
@@ -36,7 +37,7 @@ export async function getStudentPortalFeeLedger(
   const orderItems = orders.items.map((order) => ({
     feeOrderId: order.id,
     orderNumber: order.orderNumber,
-    title: order.structureName || order.scheduleName || "Fee order",
+    title: feeStructureLabel(order) || order.scheduleName || "Fee order",
     academicYear: academicYear ?? null,
     totalAmount: order.totalMinor / 100,
     paidAmount: order.paidMinor / 100,

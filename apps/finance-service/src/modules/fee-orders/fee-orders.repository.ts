@@ -21,6 +21,27 @@ export type FeeOrderCreateInput = Omit<
 > &
   Partial<Pick<FeeOrderRecord, "sourceType" | "sourceId">>;
 
+export type PlacementMapping =
+  | Pick<FeeOrderRecord, "mappingId" | "structureId" | "structureCode" | "structureName">
+  | "REVIEW";
+
+function placementFields(
+  order: FeeOrderRecord,
+  placement: StudentEnrolledEventData,
+  mapping?: PlacementMapping,
+) {
+  // General charges have a unique synthetic enrollment key of their own.
+  return {
+    ...(order.sourceType === "ANNUAL" ? { enrollmentId: placement.enrollmentId } : {}),
+    enrolledAt: placement.enrolledAt,
+    programId: placement.programId,
+    classId: placement.classId,
+    ...(placement.sectionId ? { sectionId: placement.sectionId } : {}),
+    ...(mapping === "REVIEW" ? { placementReviewRequired: true } : mapping),
+    updatedAt: new Date(),
+  };
+}
+
 export interface FeeOrderRepository {
   create(tenantId: string, record: FeeOrderCreateInput): Promise<FeeOrderRecord>;
   getById(tenantId: string, id: string): Promise<FeeOrderRecord | null>;
@@ -38,10 +59,11 @@ export interface FeeOrderRepository {
   ): Promise<FeeOrderRecord | null>;
   list(tenantId: string, filter?: FeeOrderFilter): Promise<FeeOrderRecord[]>;
   listPage(tenantId: string, filter?: FeeOrderFilter): Promise<FeeOrderPage>;
-  assignSection(
+  assignPlacement(
     tenantId: string,
     order: FeeOrderRecord,
     placement: StudentEnrolledEventData,
+    mapping?: PlacementMapping,
   ): Promise<FeeOrderRecord | null>;
   updateStudentIdentity(
     tenantId: string,
@@ -193,19 +215,29 @@ export class InMemoryFeeOrderRepository implements FeeOrderRepository {
       offset,
     };
   }
-  async assignSection(
+  async assignPlacement(
     tenantId: string,
     order: FeeOrderRecord,
     placement: StudentEnrolledEventData,
+    mapping?: PlacementMapping,
   ) {
-    const current = await this.getById(tenantId, order.id);
-    if (!current || current.enrollmentId !== order.enrollmentId) return null;
-    current.enrollmentId = placement.enrollmentId;
-    current.enrolledAt = placement.enrolledAt;
-    if (placement.sectionId) current.sectionId = placement.sectionId;
-    else delete current.sectionId;
-    this.records.set(current.id, clone(current));
-    return current;
+    const current = this.records.get(order.id);
+    if (
+      !current ||
+      current.tenantId !== tenant(tenantId) ||
+      current.studentId !== placement.studentId ||
+      current.campusId !== placement.campusId ||
+      current.academicYearId !== placement.academicYearId ||
+      current.enrollmentId !== order.enrollmentId ||
+      current.enrolledAt !== order.enrolledAt ||
+      current.status === "CLOSED" ||
+      current.status === "CANCELLED"
+    )
+      return null;
+    Object.assign(current, placementFields(current, placement, mapping));
+    if (!placement.sectionId) delete current.sectionId;
+    if (mapping && mapping !== "REVIEW") delete current.placementReviewRequired;
+    return clone(current);
   }
   async updateStudentIdentity(
     tenantId: string,
@@ -419,26 +451,34 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     ]);
     return { items: documents.map((item) => clone(item.record)), total, limit, offset };
   }
-  async assignSection(
+  async assignPlacement(
     tenantId: string,
     order: FeeOrderRecord,
     placement: StudentEnrolledEventData,
+    mapping?: PlacementMapping,
   ) {
-    // A payment may arrive while this event is in flight. Patch placement fields only.
+    // Payments can arrive concurrently. Never replace the order or its charge allocations.
+    const fields = placementFields(order, placement, mapping);
+    const unset = {
+      ...(!placement.sectionId ? { "record.sectionId": "" } : {}),
+      ...(mapping && mapping !== "REVIEW" ? { "record.placementReviewRequired": "" } : {}),
+    };
     const document = await this.orders.findOneAndUpdate(
       {
         tenantId: tenant(tenantId),
         _id: order.id,
+        "record.studentId": placement.studentId,
+        "record.campusId": placement.campusId,
+        "record.academicYearId": placement.academicYearId,
         "record.enrollmentId": order.enrollmentId,
+        "record.enrolledAt": order.enrolledAt ?? { $exists: false },
         "record.status": { $nin: ["CLOSED", "CANCELLED"] },
       },
       {
-        $set: {
-          "record.enrollmentId": placement.enrollmentId,
-          "record.enrolledAt": placement.enrolledAt,
-          ...(placement.sectionId ? { "record.sectionId": placement.sectionId } : {}),
-        },
-        ...(!placement.sectionId ? { $unset: { "record.sectionId": "" } } : {}),
+        $set: Object.fromEntries(
+          Object.entries(fields).map(([key, value]) => [`record.${key}`, value]),
+        ),
+        ...(Object.keys(unset).length ? { $unset: unset } : {}),
       },
       { returnDocument: "after" },
     );

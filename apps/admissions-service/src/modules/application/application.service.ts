@@ -4,6 +4,7 @@ import type {
   AdmissionConfirmedEvent,
   AdmissionConfirmedEventData,
   EventPublisher,
+  StudentEnrollmentChangedEvent,
 } from "@school-erp/events";
 import type { StructuredLogger } from "@school-erp/logger";
 import type { NumberingContext, NumberingStream } from "@school-erp/numbering";
@@ -471,6 +472,35 @@ export async function checkApplicationDuplicates(
     matches,
     checkedAt: now(deps).toISOString(),
   };
+}
+
+/** Only the confirmed application for the same campus and admission year follows a correction. */
+export async function syncAdmissionPlacement(
+  event: StudentEnrollmentChangedEvent,
+  repository: ApplicationRepository = applicationRepository,
+) {
+  const placement = event?.data;
+  if (
+    event?.source !== "erp.academics" ||
+    event.type !== "academics.student.enrollment-changed.v1" ||
+    !placement ||
+    ![
+      event.tenantId,
+      placement.admissionApplicationId,
+      placement.studentId,
+      placement.enrollmentId,
+      placement.previousEnrollmentId,
+      placement.campusId,
+      placement.academicYearId,
+      placement.classId,
+      placement.enrolledAt,
+    ].every((value) => typeof value === "string" && value.trim()) ||
+    (placement.sectionId !== undefined &&
+      (typeof placement.sectionId !== "string" || !placement.sectionId.trim())) ||
+    !Number.isFinite(Date.parse(placement.enrolledAt))
+  )
+    throw new BadRequestError("invalid student enrollment change");
+  return repository.syncConfirmedPlacement(event.tenantId, placement);
 }
 
 export async function confirmApplication(

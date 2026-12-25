@@ -22,8 +22,10 @@ export async function handler(event: EventBridgeEnvelope): Promise<void> {
   )
     throw new Error("unsupported academics event");
   try {
-    await generateFeeOrderFromEnrollment(domainEvent.data, domainEvent.tenantId);
-    await synchronizeStudentIdentity(domainEvent.tenantId, domainEvent.data);
+    const order = await generateFeeOrderFromEnrollment(domainEvent.data, domainEvent.tenantId);
+    // A late event may carry the old student name as well as the old class.
+    if (order.enrollmentId === domainEvent.data.enrollmentId)
+      await synchronizeStudentIdentity(domainEvent.tenantId, domainEvent.data);
     await resolveFeeOrderRecoveryForEvent(
       domainEvent.tenantId,
       domainEvent.id,

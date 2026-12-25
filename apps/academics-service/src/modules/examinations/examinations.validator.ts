@@ -107,6 +107,20 @@ export function validateSaveExaminationEvent(value: unknown) {
     throw new ValidationError([
       { field: "endDate", message: "endDate cannot be before startDate" },
     ]);
+  const attendanceFrom = input.attendanceFrom
+    ? date(input.attendanceFrom, "attendanceFrom")
+    : undefined;
+  const attendanceTo = input.attendanceTo ? date(input.attendanceTo, "attendanceTo") : undefined;
+  if (
+    Boolean(attendanceFrom) !== Boolean(attendanceTo) ||
+    (attendanceFrom && attendanceTo && attendanceFrom > attendanceTo)
+  )
+    throw new ValidationError([
+      {
+        field: "attendanceTo",
+        message: "Choose both teaching dates, with the end on or after the start.",
+      },
+    ]);
   const programIds = Array.isArray(input.programIds)
     ? input.programIds.map((id, index) => text(id, `programIds.${index}`))
     : [];
@@ -162,9 +176,7 @@ export function validateSaveExaminationEvent(value: unknown) {
       : {}),
     startDate,
     endDate,
-    ...(optionalText(input.examinationSchemeId)
-      ? { examinationSchemeId: optionalText(input.examinationSchemeId)! }
-      : {}),
+    ...(attendanceFrom && attendanceTo ? { attendanceFrom, attendanceTo } : {}),
     papers,
     ...(input.expectedVersion === undefined
       ? {}

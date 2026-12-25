@@ -304,6 +304,27 @@ function input(orderId: string, amountMinor = 250_000) {
   };
 }
 
+test("a regenerated receipt uses the corrected fee label without editing the payment", async () => {
+  const { orders, order, payments } = await repositories();
+  const payment = await collectPayment(input(order.id), context(), { repository: payments });
+  const originalPayment = await payments.getById("tenant_one", payment.id);
+  const current = (await orders.getById("tenant_one", order.id))!;
+  await orders.replace("tenant_one", {
+    ...current,
+    classId: "class_9",
+    structureName: "Class 9 Annual Fee",
+  });
+  const receipt = await getReceipt(payment.id, context(), {
+    repository: payments,
+    feeOrderRepository: orders,
+    receiptBranding: { ...receiptBranding, className: "Class 9" },
+  });
+  assert.equal(receipt.allocations[0]?.label, `${order.orderNumber} · Class 9 Annual Fee`);
+  assert.match(receipt.documentHtml, /Class 9 Annual Fee/);
+  assert.doesNotMatch(receipt.documentHtml, /Class 10 Annual Fee/);
+  assert.deepEqual(await payments.getById("tenant_one", payment.id), originalPayment);
+});
+
 test("payment reports enrich class, section, and collector names only when requested", async () => {
   const { orders, order, payments } = await repositories();
   const payment = await collectPayment(input(order.id), context(), { repository: payments });

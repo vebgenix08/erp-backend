@@ -320,6 +320,27 @@ test("student portal shows only linked scope, published timetable, released resu
         subjects: [],
       },
     ],
+    teacher_coursework: [
+      ...["PUBLISHED", "DRAFT", "CLOSED", "ARCHIVED"].map((status) => ({
+        status,
+        title: status,
+        instructions: "Try the exercise",
+        subjectOfferingId: "offering-1",
+        assignedDate: "2026-09-01",
+      })),
+      {
+        status: "PUBLISHED",
+        title: "Other section",
+        subjectOfferingId: "offering-2",
+        assignedDate: "2026-09-01",
+      },
+      {
+        status: "PUBLISHED",
+        title: "Future",
+        subjectOfferingId: "offering-1",
+        assignedDate: "2099-11-01",
+      },
+    ],
     teacher_resources: [
       {
         id: "resource-1",
@@ -399,6 +420,10 @@ test("student portal shows only linked scope, published timetable, released resu
   ]);
   assert.equal(result.examinations.length, 1);
   assert.equal(result.examinations[0]?.papers[0]?.subjectName, "Mathematics");
+  assert.deepEqual(
+    result.practice.map((item) => item.title),
+    ["PUBLISHED"],
+  );
   assert.equal(result.results.length, 1);
   assert.equal(result.results[0]?.percentage, 82);
   assert.deepEqual(

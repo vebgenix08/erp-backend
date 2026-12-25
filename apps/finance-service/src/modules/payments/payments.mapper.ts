@@ -1,6 +1,7 @@
 import type { PaymentRecord, ReceiptView } from "./payments.model";
 import type { ReceiptTemplateRecord } from "../receipt-template/receipt-template.model";
 import type { FeeOrderRecord } from "../fee-orders/fee-orders.model";
+import { feeStructureLabel } from "../fee-orders/fee-orders.mapper";
 import type { ReceiptBranding } from "./receipt-branding.repository";
 import {
   gatewayTransactionId as getGatewayTransactionId,
@@ -198,7 +199,18 @@ export function toReceiptView(
     signatureLabel: template.signatureLabel,
     accentColor: template.accentColor,
   };
-  const particulars = record.allocations.flatMap((allocation) => [
+  // Resolve generated labels from the current order without rewriting any payment.
+  const allocations = record.allocations.map((item) => {
+    const order = orders.find((row) => row.id === item.feeOrderId);
+    if (
+      !order ||
+      order.sourceType !== "ANNUAL" ||
+      !(item.label === order.orderNumber || item.label.startsWith(`${order.orderNumber} · `))
+    )
+      return { ...item };
+    return { ...item, label: `${order.orderNumber} · ${feeStructureLabel(order)}` };
+  });
+  const particulars = allocations.flatMap((allocation) => [
     { label: allocation.label, amountMinor: allocation.amountMinor },
     ...allocation.chargeAllocations.map((charge) => ({
       label: `  ${charge.label}`,
@@ -287,7 +299,7 @@ export function toReceiptView(
     currency: record.currency,
     amountMinor: record.amountMinor,
     method: record.method,
-    allocations: record.allocations.map((item) => ({ ...item })),
+    allocations,
     paidAt: record.paidAt.toISOString(),
     issuedAt: record.createdAt.toISOString(),
     collectedBy: record.collectedBy,

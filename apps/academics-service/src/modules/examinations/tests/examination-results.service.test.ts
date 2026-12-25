@@ -882,3 +882,149 @@ test("resumes a correction after marks were saved but the correction audit updat
     1,
   );
 });
+
+test("statement counts are frozen by offering, enrollment and reporting period", async () => {
+  const deps = await fixture();
+  const stored = await deps.store.get("examination_events", tenantId, eventId);
+  if (!stored) throw new Error("Expected event");
+  await deps.store.replace("examination_events", tenantId, eventId, 7, {
+    ...stored,
+    _id: eventId,
+    version: 8,
+    attendanceFrom: "2026-08-01",
+    attendanceTo: "2026-11-15",
+  });
+  for (const [i, date] of [
+    "2026-08-01",
+    "2026-11-15",
+    "2026-11-16",
+    "2026-09-01",
+    "2026-09-03",
+    "2026-10-10",
+  ].entries()) {
+    const id = "session" + i;
+    await deps.store.insert("attendance_sessions", tenantId, {
+      id,
+      _id: id,
+      tenantId,
+      campusId,
+      academicYearId: event.academicYearId,
+      subjectOfferingId: i === 4 ? "elsewhere" : offeringId,
+      date,
+      status: i === 3 ? "DRAFT" : "SUBMITTED",
+      version: 1,
+      students: [
+        {
+          studentId: "student-result-test",
+          enrollmentId: i === 5 ? "other" : "enrollment-result-test",
+          status: i === 1 ? "ABSENT" : "PRESENT",
+        },
+      ],
+    });
+  }
+  await calculateExaminationResults(
+    { eventId },
+    context("ACADEMIC_COORDINATOR", "calculator", manage),
+    { ...deps, now },
+  );
+  const result = (
+    await getExaminationResultsWorkspace({ eventId }, context("PRINCIPAL", "review", approve), deps)
+  ).results.items[0]!;
+  assert.equal(result.subjects[0]!.classesHeld, 2);
+  assert.equal(result.subjects[0]!.classesAttended, 1);
+  assert.equal(result.percentage, 85);
+});
+
+test("combines two components of the same subject once and enforces the lab minimum", async () => {
+  for (const [internal, written, status] of [
+    [18, 68, "PASS"],
+    [10, 60, "FAIL"],
+  ] as const) {
+    const deps = await fixture();
+    const store = deps.store;
+    const exam = await store.get("examination_events", tenantId, eventId);
+    const scheme = await store.get("examination_schemes", tenantId, "scheme-result-test");
+    if (!exam || !scheme) throw new Error("fixture");
+    const second = internal === 10;
+    const max = second ? 30 : 20;
+    await store.replace("examination_events", tenantId, eventId, 7, {
+      ...exam,
+      _id: eventId,
+      version: 8,
+      papers: [
+        { ...event.papers[0], maximumMarks: 100 - max },
+        {
+          ...event.papers[0],
+          id: secondPaperId,
+          schemeComponentId: "internal",
+          startTime: "13:00",
+          maximumMarks: max,
+        },
+      ],
+    });
+    await store.replace("examination_schemes", tenantId, scheme.id, Number(scheme.version), {
+      ...scheme,
+      _id: scheme.id,
+      version: Number(scheme.version) + 1,
+      components: [
+        {
+          id: "final",
+          code: "FINAL",
+          name: "Written",
+          maximumMarks: 100 - max,
+          passingMarks: 28,
+          weightagePercentage: 100 - max,
+          mandatory: true,
+        },
+        {
+          id: "internal",
+          code: "IA",
+          name: "Internal",
+          maximumMarks: max,
+          passingMarks: second ? 12 : 8,
+          weightagePercentage: max,
+          mandatory: true,
+        },
+      ],
+    });
+    for (const collection of [
+      "examination_marks",
+      "examination_attendance",
+      "examination_mark_sheets",
+    ] as const) {
+      const row = (await store.list(collection, tenantId, { eventId, paperId }))[0]!;
+      const id = row.id.replace(paperId, secondPaperId);
+      await store.insert(collection, tenantId, {
+        ...row,
+        id,
+        _id: id,
+        paperId: secondPaperId,
+        ...(collection === "examination_marks"
+          ? { score: internal, schemeComponentId: "internal" }
+          : {}),
+      });
+      if (collection === "examination_marks")
+        await store.replace(collection, tenantId, row.id, 1, {
+          ...row,
+          _id: row.id,
+          version: 2,
+          score: written,
+        });
+    }
+    await calculateExaminationResults(
+      { eventId },
+      context("ACADEMIC_COORDINATOR", "calculator", manage),
+      { ...deps, now },
+    );
+    const result = (
+      await getExaminationResultsWorkspace(
+        { eventId },
+        context("PRINCIPAL", "review", approve),
+        deps,
+      )
+    ).results.items[0]!;
+    assert.equal(result.subjects.length, 1);
+    assert.equal(result.subjects[0]!.percentage, internal + written);
+    assert.equal(result.status, status);
+  }
+});
