@@ -2511,6 +2511,7 @@ input TeacherMenteeWorkspaceInput {
   assignmentId: ID!
 }
 input AssignStudentMentorInput {
+  expectedAssignmentId: ID
   academicYearId: ID!
   mentorEmployeeId: ID!
   studentId: ID!
@@ -2661,6 +2662,8 @@ type SectionStudentFollowUp {
   resolvedAt: AWSDateTime
 }
 type TeacherSectionStudent {
+  mentorAssignmentId: ID
+  mentorEmployeeId: ID
   mentorName: String
   studentId: ID!
   studentName: String!

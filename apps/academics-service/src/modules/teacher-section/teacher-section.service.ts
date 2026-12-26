@@ -286,22 +286,27 @@ export async function getTeacherSectionWorkspace(
   const openCounts = new Map<string, number>();
   for (const item of followUps.filter((record) => record.status === "OPEN"))
     openCounts.set(item.studentId, (openCounts.get(item.studentId) ?? 0) + 1);
-  const mappings = mentorOptions.length
-    ? await (deps.mentoring ?? teacherMentoringRepository()).listAssignmentsForMentors(
+  const mappings = canAssignMentor
+    ? await (deps.mentoring ?? teacherMentoringRepository()).listAssignmentsForStudents(
         tenantId,
-        mentorOptions.map((m) => m.employeeId),
+        studentPage.items.map(({ student }) => student.id),
         target.academicYearId,
       )
     : [];
   const mentorNames = new Map(mentorOptions.map((m) => [m.employeeId, m.name]));
   const byStudent = new Map(
-    mappings
-      .filter((m) => m.campusId === target.campusId)
-      .map((m) => [m.studentId, mentorNames.get(m.mentorEmployeeId)]),
+    mappings.map((m) => [
+      m.studentId,
+      {
+        mentorAssignmentId: m.id,
+        mentorEmployeeId: m.mentorEmployeeId,
+        mentorName: mentorNames.get(m.mentorEmployeeId) ?? "Previous mentor unavailable",
+      },
+    ]),
   );
   const students = studentPage.items.map(({ student, enrollment }) => ({
     studentId: student.id,
-    ...(byStudent.get(student.id) ? { mentorName: byStudent.get(student.id)! } : {}),
+    ...byStudent.get(student.id),
     studentName: student.name,
     admissionNumber: student.admissionNumber,
     registrationNumber: student.registrationNumber,

@@ -20,6 +20,7 @@ export interface StudentMentorAssignment extends AuditVersion {
   studentId: string;
   effectiveFrom: string;
   effectiveUntil?: string;
+  previousAssignmentId?: string;
   status: MentorAssignmentStatus;
 }
 

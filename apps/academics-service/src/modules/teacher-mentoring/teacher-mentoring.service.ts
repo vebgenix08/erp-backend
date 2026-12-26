@@ -17,6 +17,7 @@ import {
   type TeacherWorkloadDependencies,
 } from "../teacher-workload/teacher-workload.service";
 import type {
+  StudentMentorAssignment,
   MentorInteraction,
   TeacherMenteeSummary,
   TeacherMenteeWorkspace,
@@ -356,6 +357,8 @@ export async function assignStudentMentor(
           (!r.effectiveUntil || Date.parse(r.effectiveUntil) >= Date.parse(currentTime)),
       );
     if (!owns) throw new ForbiddenError("This student is outside your assigned section.");
+  }
+  if (!admin || input.expectedAssignmentId) {
     const candidates = await sectionMentors(
       tenantId,
       target,
@@ -384,24 +387,29 @@ export async function assignStudentMentor(
     input.studentId,
     input.academicYearId,
   );
+  if (input.expectedAssignmentId && current?.id !== input.expectedAssignmentId)
+    throw new ConflictError("The mentor has changed. Refresh the class list and try again.");
   if (current?.mentorEmployeeId === input.mentorEmployeeId) return current;
-  if (current) throw new ConflictError("student already has an active mentor assignment");
-  const now = timestamp(deps);
+  if (current && !input.expectedAssignmentId)
+    throw new ConflictError("student already has an active mentor assignment");
+  const now = currentTime;
   const userId = actor(context);
-  return repository.saveAssignment({
+  const next: StudentMentorAssignment = {
     id: `mentor_assignment_${crypto.randomUUID()}`,
     tenantId,
     academicYearId: input.academicYearId,
     campusId: student.enrollment.campusId,
     mentorEmployeeId: input.mentorEmployeeId,
     studentId: input.studentId,
-    effectiveFrom: input.effectiveFrom,
-    ...(input.effectiveUntil ? { effectiveUntil: input.effectiveUntil } : {}),
+    effectiveFrom: current ? now.slice(0, 10) : input.effectiveFrom,
+    ...(current ? { previousAssignmentId: current.id } : {}),
+    ...(!current && input.effectiveUntil ? { effectiveUntil: input.effectiveUntil } : {}),
     status: "ACTIVE",
     version: 1,
     createdBy: userId,
     createdAt: now,
     updatedBy: userId,
     updatedAt: now,
-  });
+  };
+  return current ? repository.replaceAssignment(current, next) : repository.saveAssignment(next);
 }

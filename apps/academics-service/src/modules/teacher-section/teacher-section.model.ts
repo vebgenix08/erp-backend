@@ -26,6 +26,8 @@ export interface SectionStudentFollowUp {
 }
 
 export interface TeacherSectionStudent {
+  mentorAssignmentId?: string;
+  mentorEmployeeId?: string;
   mentorName?: string;
   studentId: string;
   studentName: string;

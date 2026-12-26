@@ -71,6 +71,15 @@ export function validateAssignStudentMentorInput(value: unknown) {
     ]);
   return {
     academicYearId: requiredText(input.academicYearId, "academicYearId", 160),
+    ...(input.expectedAssignmentId != null
+      ? {
+          expectedAssignmentId: requiredText(
+            input.expectedAssignmentId,
+            "expectedAssignmentId",
+            160,
+          ),
+        }
+      : {}),
     mentorEmployeeId: requiredText(input.mentorEmployeeId, "mentorEmployeeId", 160),
     studentId: requiredText(input.studentId, "studentId", 160),
     effectiveFrom,
