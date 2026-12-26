@@ -16,6 +16,7 @@ import {
   submitMyPractice,
   setMyPortalProfilePhoto,
   getMyPortalFeeLedger,
+  getMyPortalSemesterAttendance,
   getMyPortalPaymentAvailability,
   getMyPortalReceiptPdf,
   createMyPortalRazorpayOrder,
@@ -456,6 +457,10 @@ test("portal fee ledger only invokes finance for a student linked to the authent
   await assert.rejects(
     () => getMyPortalFeeLedger("student-1", requestContext, fixture.deps, "unlinked-year"),
     /outside/,
+  );
+  await assert.rejects(
+    () => getMyPortalSemesterAttendance("student-2", "term-1", requestContext, fixture.deps),
+    /not linked/,
   );
   const ledger = await getMyPortalFeeLedger("student-1", requestContext, fixture.deps);
   assert.equal(ledger.studentName, "Student student-1");

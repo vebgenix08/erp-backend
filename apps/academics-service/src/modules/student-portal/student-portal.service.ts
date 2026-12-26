@@ -1,3 +1,4 @@
+import type { DegreePlacement } from "../degree/degree.service";
 import { enrichAcademicResults } from "../examinations/academic-record";
 import { paperComponentNames } from "../examinations/paper-components";
 import type {
@@ -108,7 +109,7 @@ async function academicPortalData(
   enrollment: {
     campusId: string;
     academicYearId: string;
-    degree?: unknown;
+    degree?: DegreePlacement;
     programId: string;
     classId: string;
     sectionId?: string;
@@ -178,6 +179,11 @@ async function academicPortalData(
   const versionCandidates = versions
     .filter((version) => {
       if (version.status !== "PUBLISHED") return false;
+      if (enrollment.degree) {
+        if (version.sectionId) return version.sectionId === enrollment.sectionId;
+        const classId = text(version.classId ?? version.academicLevelId);
+        if (classId) return classId === enrollment.classId;
+      }
       if (enrollment.sectionId && version.sectionId === enrollment.sectionId) return true;
       if (
         text(version.classId ?? version.academicLevelId) === enrollment.classId ||
@@ -187,6 +193,11 @@ async function academicPortalData(
       return false;
     })
     .sort((left, right) => {
+      if (enrollment.degree) {
+        const rank = (v: PlanningDocument) =>
+          v.sectionId ? 2 : v.classId || v.academicLevelId ? 1 : 0;
+        if (rank(left) !== rank(right)) return rank(right) - rank(left);
+      }
       const leftSection = left.sectionId === enrollment.sectionId ? 1 : 0;
       const rightSection = right.sectionId === enrollment.sectionId ? 1 : 0;
       return (
@@ -582,6 +593,89 @@ async function academicPortalData(
   return { timetable, examinations, results, learningResources, notices, practice };
 }
 
+function summarizeAttendance(
+  attendanceSessions: PlanningDocument[],
+  studentId: string,
+  degree?: DegreePlacement,
+) {
+  const sessions = attendanceSessions
+    .flatMap((session) => {
+      const entry = attendanceRows(session.students).find((row) => row.studentId === studentId);
+      if (!entry || (entry.status !== "PRESENT" && entry.status !== "ABSENT")) return [];
+      const date = String(session.date ?? "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
+      if (degree && (date < degree.startDate || date > degree.endDate)) return [];
+      return [
+        {
+          date,
+          subjectName: String(session.subjectName ?? "Subject"),
+          status: entry.status,
+        },
+      ];
+    })
+    .sort((left, right) => right.date.localeCompare(left.date));
+
+  const bySubject = new Map<string, { held: number; attended: number }>();
+  for (const session of sessions) {
+    const current = bySubject.get(session.subjectName) ?? { held: 0, attended: 0 };
+    current.held += 1;
+    if (session.status === "PRESENT") current.attended += 1;
+    bySubject.set(session.subjectName, current);
+  }
+
+  const attended = sessions.filter((session) => session.status === "PRESENT").length;
+  const absent = sessions.length - attended;
+  return {
+    held: sessions.length,
+    attended,
+    absent,
+    percentage: sessions.length ? Math.round((attended / sessions.length) * 10000) / 100 : null,
+    bySubject: [...bySubject.entries()]
+      .map(([subjectName, values]) => ({
+        subjectName,
+        ...values,
+        percentage: Math.round((values.attended / values.held) * 10000) / 100,
+      }))
+      .sort((left, right) => left.subjectName.localeCompare(right.subjectName)),
+    recentSessions: sessions.slice(0, 50),
+  };
+}
+
+// Load only the selected term. Choosing a semester never accepts a caller-supplied date range.
+export async function getPortalSemesterAttendance(
+  tenantId: string,
+  studentId: string,
+  semesterId: string,
+  deps: StudentPortalContextDependencies = {},
+) {
+  const students = await (deps.students ?? studentRepository());
+  const record = await students.getById(tenantId, studentId);
+  const current = record?.enrollment;
+  if (!current?.degree || current.status !== "ACTIVE" || !semesterId)
+    throw new NotFoundError("Semester is unavailable.");
+  const batchId = current.degree.batchId;
+  const placements = (await students.degreeHistory?.(tenantId, studentId)) ?? [];
+  const term = [current, ...placements].find(
+    (e) =>
+      e.tenantId === tenantId &&
+      e.studentId === studentId &&
+      e.campusId === current.campusId &&
+      e.programId === current.programId &&
+      e.status !== "CANCELLED" &&
+      e.degree?.batchId === batchId &&
+      e.degree.semesterId === semesterId,
+  );
+  if (!term?.degree) throw new NotFoundError("Semester is unavailable.");
+  const sessions = await (deps.store ?? planningStore()).list("attendance_sessions", tenantId, {
+    campusId: term.campusId,
+    academicYearId: term.academicYearId,
+    status: "SUBMITTED",
+    "students.studentId": studentId,
+    date: { $gte: term.degree.startDate, $lte: term.degree.endDate },
+  });
+  return summarizeAttendance(sessions, studentId, term.degree);
+}
+
 export async function getStudentPortalContext(
   tenantIdValue: string,
   studentIdValue: string,
@@ -639,37 +733,6 @@ export async function getStudentPortalContext(
       }),
     ).values(),
   );
-  const sessions = attendanceSessions
-    .flatMap((session) => {
-      const entry = attendanceRows(session.students).find((row) => row.studentId === studentId);
-      if (!entry || (entry.status !== "PRESENT" && entry.status !== "ABSENT")) return [];
-      const date = String(session.date ?? "");
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
-      if (
-        enrollment.degree &&
-        (date < enrollment.degree.startDate || date > enrollment.degree.endDate)
-      )
-        return [];
-      return [
-        {
-          date,
-          subjectName: String(session.subjectName ?? "Subject"),
-          status: entry.status,
-        },
-      ];
-    })
-    .sort((left, right) => right.date.localeCompare(left.date));
-
-  const bySubject = new Map<string, { held: number; attended: number }>();
-  for (const session of sessions) {
-    const current = bySubject.get(session.subjectName) ?? { held: 0, attended: 0 };
-    current.held += 1;
-    if (session.status === "PRESENT") current.attended += 1;
-    bySubject.set(session.subjectName, current);
-  }
-
-  const attended = sessions.filter((session) => session.status === "PRESENT").length;
-  const absent = sessions.length - attended;
   const dateOfBirth = student.dateOfBirth?.toISOString().slice(0, 10);
 
   return {
@@ -693,20 +756,16 @@ export async function getStudentPortalContext(
     programName: program?.name ?? null,
     academicUnitId: program?.academicUnitId ?? null,
     ...(enrollment.rollNumber ? { rollNumber: enrollment.rollNumber } : {}),
-    attendance: {
-      held: sessions.length,
-      attended,
-      absent,
-      percentage: sessions.length ? Math.round((attended / sessions.length) * 10000) / 100 : null,
-      bySubject: [...bySubject.entries()]
-        .map(([subjectName, values]) => ({
-          subjectName,
-          ...values,
-          percentage: Math.round((values.attended / values.held) * 10000) / 100,
-        }))
-        .sort((left, right) => left.subjectName.localeCompare(right.subjectName)),
-      recentSessions: sessions.slice(0, 50),
-    },
+    attendance: summarizeAttendance(attendanceSessions, studentId, enrollment.degree),
+    ...(enrollment.degree
+      ? {
+          studySemesters: [
+            ...new Map(
+              [...history, enrollment].map((e) => [e.degree!.semesterId, e.degree!]),
+            ).values(),
+          ].sort((a, b) => b.semesterNumber - a.semesterNumber),
+        }
+      : {}),
     ...academicData,
   };
 }

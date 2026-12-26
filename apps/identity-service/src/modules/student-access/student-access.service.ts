@@ -437,6 +437,24 @@ export async function setMyPortalProfilePhoto(
   return updated.profilePhotoFileId ?? null;
 }
 
+export async function getMyPortalSemesterAttendance(
+  studentId: string,
+  semesterId: string,
+  context: RequestContext,
+  deps: Deps,
+) {
+  const { tenantId, account } = await activePortalAccount(context, deps);
+  if (!account.studentIds.includes(studentId))
+    throw new ForbiddenError("This student is not linked to the signed-in portal account.");
+  return (deps.invoker ?? internalServiceInvoker()).invoke<
+    Record<string, string>,
+    Record<string, unknown>
+  >(deps.academicsFunctionName, {
+    operation: "GET_PORTAL_SEMESTER_ATTENDANCE",
+    payload: { tenantId, studentId, semesterId },
+  });
+}
+
 export async function getMyPortalFeeLedger(
   studentIdValue: string,
   context: RequestContext,

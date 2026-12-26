@@ -456,6 +456,7 @@ type PortalStudyYear {
   studyYear: Int!
 }
 type PortalStudentContext {
+  studySemesters: [DegreePlacement!]
   studyYears: [PortalStudyYear!]
   currentAcademicYearId: ID
   degree: DegreePlacement

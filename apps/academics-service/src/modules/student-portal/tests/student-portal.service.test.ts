@@ -6,7 +6,11 @@ import type { ProgramRepository } from "../../programs/programs.repository";
 import type { SectionRepository } from "../../sections/sections.repository";
 import type { PlanningStore } from "../../planning-store/planning-store.repository";
 import { InMemoryTeacherEngagementRepository } from "../../teacher-engagement/teacher-engagement.repository";
-import { getStudentPortalContext, submitPracticeResponse } from "../student-portal.service";
+import {
+  getPortalSemesterAttendance,
+  getStudentPortalContext,
+  submitPracticeResponse,
+} from "../student-portal.service";
 
 function dependencies(options: { sectionId?: string } = {}) {
   const requested: Array<{
@@ -99,6 +103,53 @@ function dependencies(options: { sectionId?: string } = {}) {
     },
   };
 }
+
+test("prior semester attendance is limited to linked placements and term dates", async () => {
+  const { record, dependencies: deps } = dependencies();
+  const degree = {
+    batchId: "a",
+    semesterId: "second",
+    semesterNumber: 2,
+    studyYear: 1,
+    batchName: "2026-2030",
+    startDate: "2026-11-24",
+    endDate: "2027-05-01",
+  };
+  Object.assign(record.enrollment, { degree });
+  const first = {
+    ...record.enrollment,
+    status: "COMPLETED",
+    degree: {
+      ...degree,
+      semesterId: "one",
+      semesterNumber: 1,
+      startDate: "2026-06-01",
+      endDate: "2026-11-23",
+    },
+  };
+  Object.assign(deps.students, {
+    degreeHistory: async () => [
+      first,
+      { ...first, degree: { ...first.degree, semesterId: "wrong", batchId: "b" } },
+      { ...first, status: "CANCELLED", degree: { ...first.degree, semesterId: "cancelled" } },
+    ],
+  });
+  const current = await getStudentPortalContext("tenant-1", "student-1", deps);
+  assert.deepEqual(
+    current.studySemesters?.map((t) => t.semesterNumber),
+    [2, 1],
+  );
+  assert.equal(current.attendance.attended, 1);
+  assert.equal(current.attendance.held, 1);
+  const prior = await getPortalSemesterAttendance("tenant-1", "student-1", "one", deps);
+  assert.equal(prior.held, 1);
+  assert.equal(prior.absent, 1);
+  for (const id of ["wrong", "cancelled", "missing"])
+    await assert.rejects(
+      () => getPortalSemesterAttendance("tenant-1", "student-1", id, deps),
+      /unavailable/,
+    );
+});
 
 test("student portal context resolves friendly enrollment and submitted attendance data", async () => {
   const fixture = dependencies({ sectionId: "section-1" });

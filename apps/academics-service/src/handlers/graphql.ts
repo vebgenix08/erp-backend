@@ -175,6 +175,7 @@ import {
 import { getStudentAcademicProgress } from "../modules/student-academic-progress/student-academic-progress.service";
 import {
   getStudentPortalContext,
+  getPortalSemesterAttendance,
   submitPracticeResponse,
 } from "../modules/student-portal/student-portal.service";
 import {
@@ -1184,6 +1185,16 @@ export async function handler(event: Event): Promise<unknown> {
     }
     if (event.source === "erp.internal" && event.operation === "SUBMIT_PRACTICE_RESPONSE")
       return { result: await submitPracticeResponse(event.payload ?? {}) };
+    if (event.source === "erp.internal" && event.operation === "GET_PORTAL_SEMESTER_ATTENDANCE") {
+      const { tenantId, studentId, semesterId } = event.payload ?? {};
+      if (
+        typeof tenantId !== "string" ||
+        typeof studentId !== "string" ||
+        typeof semesterId !== "string"
+      )
+        throw new ForbiddenError("A linked student and semester are required.");
+      return { result: await getPortalSemesterAttendance(tenantId, studentId, semesterId) };
+    }
     if (event.source === "erp.internal" && event.operation === "GET_STUDENT_PORTAL_CONTEXT") {
       const tenantId = event.payload?.tenantId;
       const studentId = event.payload?.studentId;

@@ -212,6 +212,7 @@ export class AppSyncStack extends Stack {
       "institutionAccessSettings",
       "studentPortalAccess",
       "myPortalContext",
+      "myPortalSemesterAttendance",
       "myPortalFeeLedger",
       "myPortalPaymentAvailability",
       "myPortalReceiptPdf",

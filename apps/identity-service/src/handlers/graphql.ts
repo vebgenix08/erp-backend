@@ -45,6 +45,7 @@ import {
   submitMyPractice,
   setMyPortalProfilePhoto,
   getMyPortalFeeLedger,
+  getMyPortalSemesterAttendance,
   getMyPortalPaymentAvailability,
   getMyPortalReceiptPdf,
   createMyPortalRazorpayOrder,
@@ -261,6 +262,14 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
         portalDeps,
       );
     }
+    case "myPortalSemesterAttendance":
+      if (!portalDeps) throw new Error("portal account service is not configured");
+      return getMyPortalSemesterAttendance(
+        requiredStringArgument(args, "studentId"),
+        requiredStringArgument(args, "semesterId"),
+        context,
+        portalDeps,
+      );
     case "myPortalFeeLedger":
       if (!portalDeps) throw new Error("portal account service is not configured");
       return getMyPortalFeeLedger(

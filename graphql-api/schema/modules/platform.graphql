@@ -366,6 +366,7 @@ type Query {
   institutionAccessSettings: InstitutionAccessSettings
   studentPortalAccess(id: ID!): StudentPortalAccess!
   myPortalContext: MyPortalContext!
+  myPortalSemesterAttendance(studentId: ID!, semesterId: ID!): PortalAttendanceSummary!
   myPortalFeeLedger(studentId: ID!, academicYearId: ID): PortalFeeLedger!
   myPortalPaymentAvailability: PortalPaymentAvailability!
   myPortalReceiptPdf(paymentId: ID!): PortalReceiptFile!
