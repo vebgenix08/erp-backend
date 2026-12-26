@@ -1,4 +1,5 @@
 import { enrichAcademicResults } from "../examinations/academic-record";
+import { paperComponentNames } from "../examinations/paper-components";
 import type {
   ExaminationResultRecord,
   ExaminationResultRunRecord,
@@ -280,7 +281,10 @@ async function academicPortalData(
         : programIds.includes(enrollment.programId);
     })
     .sort((left, right) => text(left.startDate).localeCompare(text(right.startDate)));
-  const [publishedRuns, studentResults] = visibleEvents.length
+  const schemeIds = [
+    ...new Set(visibleEvents.map((event) => text(event.examinationSchemeId)).filter(Boolean)),
+  ];
+  const [publishedRuns, studentResults, schemes] = visibleEvents.length
     ? await Promise.all([
         store.list("examination_result_runs", tenantId, {
           campusId: enrollment.campusId,
@@ -288,8 +292,20 @@ async function academicPortalData(
           status: "PUBLISHED",
         }),
         store.list("examination_results", tenantId, { studentId }),
+        schemeIds.length
+          ? store.list("examination_schemes", tenantId, {
+              campusId: enrollment.campusId,
+              academicYearId: enrollment.academicYearId,
+              id: { $in: schemeIds },
+            })
+          : [],
       ])
-    : [[], []];
+    : [[], [], []];
+  const componentName = paperComponentNames(
+    schemes,
+    enrollment.campusId,
+    enrollment.academicYearId,
+  );
   const resultRunByEvent = new Map<string, PlanningDocument>();
   for (const run of publishedRuns) {
     if (run.status !== "PUBLISHED") continue;
@@ -313,6 +329,7 @@ async function academicPortalData(
         )
         .filter((paper) => validDate(dateOnly(paper.examDate)))
         .map((paper) => ({
+          componentName: componentName(event.examinationSchemeId, paper.schemeComponentId),
           subjectName:
             text(paper.subjectName) ||
             subjectName(

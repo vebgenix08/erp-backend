@@ -2169,6 +2169,7 @@ input DeleteExaminationEventInput {
 }
 type ExaminationPaper {
   courseCode: String
+  componentName: String
   programId: ID
   id: ID!
   subjectOfferingId: ID!

@@ -360,6 +360,7 @@ type PortalTimetableEntry {
 }
 type PortalExamPaper {
   subjectName: String!
+  componentName: String
   date: AWSDate!
   startTime: String!
   durationMinutes: Int!

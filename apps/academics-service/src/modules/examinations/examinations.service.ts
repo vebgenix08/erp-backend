@@ -1,4 +1,5 @@
 import { examinationLetterhead } from "./exam-documents";
+import { paperComponentNames } from "./paper-components";
 import type { RequestContext } from "@school-erp/api";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@school-erp/errors";
 import {
@@ -453,16 +454,21 @@ export async function getExaminationEventWorkspace(
         .filter((id): id is string => !!id),
     ]),
   ];
+  const componentName = paperComponentNames(schemes, event.campusId, event.academicYearId);
   const eventWithSubjectNames = {
     ...(input.includeLetterhead
       ? { letterhead: await examinationLetterhead(event, store, documentPrograms) }
       : {}),
     ...event,
-    papers: event.papers.map((paper) => ({
-      ...paper,
-      subjectName: scopeLabels.get(paper.subjectOfferingId)?.subjectName ?? "Subject",
-      ...scopeLabels.get(paper.subjectOfferingId),
-    })),
+    papers: event.papers.map((paper) => {
+      const name = componentName(event.examinationSchemeId, paper.schemeComponentId);
+      return {
+        ...paper,
+        ...(name ? { componentName: name } : {}),
+        subjectName: scopeLabels.get(paper.subjectOfferingId)?.subjectName ?? "Subject",
+        ...scopeLabels.get(paper.subjectOfferingId),
+      };
+    }),
   };
   return {
     event: { ...eventWithSubjectNames, paperCount: event.papers.length },

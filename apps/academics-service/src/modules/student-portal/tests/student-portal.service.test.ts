@@ -234,9 +234,24 @@ test("student portal shows only linked scope, published timetable, released resu
       },
     ],
     rooms: [],
+    examination_schemes: [
+      {
+        id: "term-scheme",
+        campusId: "campus-1",
+        academicYearId: "year-1",
+        components: [{ id: "written", name: "Final examination" }],
+      },
+      {
+        id: "other-scheme",
+        campusId: "campus-1",
+        academicYearId: "year-1",
+        components: [{ id: "written", name: "First internal" }],
+      },
+    ],
     examination_events: [
       {
         id: "exam-1",
+        examinationSchemeId: "term-scheme",
         tenantId: "tenant-1",
         campusId: "campus-1",
         academicYearId: "year-1",
@@ -251,6 +266,7 @@ test("student portal shows only linked scope, published timetable, released resu
           {
             subjectOfferingId: "offering-1",
             subjectName: "Mathematics",
+            schemeComponentId: "written",
             examDate: "2026-10-02",
             startTime: "09:00",
             durationMinutes: 90,
@@ -444,6 +460,7 @@ test("student portal shows only linked scope, published timetable, released resu
   ]);
   assert.equal(result.examinations.length, 1);
   assert.equal(result.examinations[0]?.papers[0]?.subjectName, "Mathematics");
+  assert.equal(result.examinations[0]?.papers[0]?.componentName, "Final examination");
   assert.deepEqual(
     result.practice.map((item) => item.title),
     ["PUBLISHED"],

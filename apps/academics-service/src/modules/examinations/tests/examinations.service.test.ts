@@ -187,6 +187,7 @@ test("creates an audited draft event with a versioned paper schedule", async () 
   assert.equal(workspace.canManage, true);
   assert.deepEqual(workspace.issues, []);
   assert.equal(workspace.event.papers[0]?.subjectName, "Applied Mathematics");
+  assert.equal(workspace.event.papers[0]?.componentName, "Final examination");
   assert.equal(workspace.event.papers[0]?.className, "Grade 2");
   assert.equal(workspace.event.papers[0]?.sectionName, "A");
 });

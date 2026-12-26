@@ -34,6 +34,7 @@ export interface ExaminationPaperRecord {
 }
 
 export interface ExaminationPaperWorkspaceRecord extends ExaminationPaperRecord {
+  componentName?: string;
   className?: string;
   sectionName?: string;
 }

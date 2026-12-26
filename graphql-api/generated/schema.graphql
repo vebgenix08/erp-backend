@@ -388,6 +388,7 @@ type PortalTimetableEntry {
 }
 type PortalExamPaper {
   subjectName: String!
+  componentName: String
   date: AWSDate!
   startTime: String!
   durationMinutes: Int!
@@ -3489,6 +3490,7 @@ input DeleteExaminationEventInput {
 }
 type ExaminationPaper {
   courseCode: String
+  componentName: String
   programId: ID
   id: ID!
   subjectOfferingId: ID!
