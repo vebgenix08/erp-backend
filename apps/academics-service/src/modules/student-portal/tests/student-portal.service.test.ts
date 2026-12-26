@@ -331,6 +331,7 @@ test("student portal shows only linked scope, published timetable, released resu
     examination_results: [
       {
         id: "result-1",
+        candidateId: "frozen-candidate",
         tenantId: "tenant-1",
         eventId: "exam-1",
         runId: "run-published",
@@ -507,8 +508,28 @@ test("student portal shows only linked scope, published timetable, released resu
     classId: "class-3",
     degree: { semesterNumber: 3 },
   });
+  rows.examination_candidates.push({
+    id: "frozen-candidate",
+    studentId: "student-1",
+    eventId: "exam-1",
+    classId: "class-1",
+    academicYearId: "year-1",
+    status: "ACTIVE",
+  });
+  rows.academics_classes = [{ id: "class-1", name: "Semester 1" }];
+  rows.degree_batches = [
+    {
+      admissionYear: 2025,
+      semesters: [
+        { academicYearId: "year-1", classId: "class-1", semesterNumber: 1, studyYear: 1 },
+      ],
+    },
+  ];
   const progressed = await getStudentPortalContext("tenant-1", "student-1", fixture.dependencies);
   assert.equal(progressed.results[0]?.percentage, 82);
+  assert.equal(progressed.results[0]?.academicYear, "2025-2026");
+  assert.equal(progressed.results[0]?.semesterNumber, 1);
+  assert.equal(progressed.results[0]?.className, "Semester 1");
   assert.equal(progressed.examinations.length, 0);
   assert.deepEqual(
     result.learningResources.map((resource) => resource.title),

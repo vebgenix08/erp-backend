@@ -161,11 +161,17 @@ async function student(
   context: RequestContext,
   deps: Deps,
   classTeacherEmployeeId?: string,
+  includeYears = false,
 ) {
   if (!studentId.trim())
     throw new ValidationError([{ field: "studentId", message: "studentId is required" }]);
   return (deps.invoker ?? internalServiceInvoker()).invoke<
-    { tenantId: string; studentId: string; classTeacherEmployeeId?: string },
+    {
+      tenantId: string;
+      studentId: string;
+      classTeacherEmployeeId?: string;
+      includeYears?: boolean;
+    },
     StudentAccessContext
   >(deps.academicsFunctionName, {
     operation: "GET_STUDENT_ACCESS_CONTEXT",
@@ -173,6 +179,7 @@ async function student(
       tenantId: tenant(context),
       studentId: studentId.trim(),
       ...(classTeacherEmployeeId ? { classTeacherEmployeeId } : {}),
+      ...(includeYears ? { includeYears: true } : {}),
     },
   });
 }
@@ -434,6 +441,7 @@ export async function getMyPortalFeeLedger(
   studentIdValue: string,
   context: RequestContext,
   deps: Deps,
+  requestedYear?: string,
 ) {
   const studentId = studentIdValue.trim();
   if (!studentId)
@@ -444,7 +452,10 @@ export async function getMyPortalFeeLedger(
   if (!account.studentIds.includes(studentId))
     throw new ForbiddenError("this student is not linked to the signed-in portal account");
   const invoker = deps.invoker ?? internalServiceInvoker();
-  const studentContext = await student(studentId, context, deps);
+  const studentContext = await student(studentId, context, deps, undefined, Boolean(requestedYear));
+  const yearId = requestedYear || studentContext.academicYearId;
+  if (yearId !== studentContext.academicYearId && !studentContext.degreeYearIds?.includes(yearId))
+    throw new ForbiddenError("This academic year is outside the linked student's enrolment.");
   let academicYear: string | undefined;
   if (deps.settingsFunctionName) {
     const institution = await invoker.invoke<Record<string, string>, Record<string, unknown>>(
@@ -454,7 +465,7 @@ export async function getMyPortalFeeLedger(
         payload: {
           tenantId,
           campusId: studentContext.campusId,
-          academicYearId: studentContext.academicYearId,
+          academicYearId: yearId,
         },
       },
     );
@@ -467,7 +478,7 @@ export async function getMyPortalFeeLedger(
     payload: {
       tenantId,
       studentId,
-      academicYearId: studentContext.academicYearId,
+      academicYearId: yearId,
       ...(academicYear ? { academicYear } : {}),
     },
   });

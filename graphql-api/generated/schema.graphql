@@ -421,6 +421,11 @@ type PortalSubjectResult {
   components: [PortalResultComponent!]!
 }
 type PortalPublishedResult {
+  academicYear: String
+  semesterNumber: Int
+  rollNumber: String
+  className: String
+  sectionName: String
   cumulativeGradePointAverage: Float
   attendanceFrom: AWSDate
   attendanceTo: AWSDate
@@ -473,7 +478,14 @@ type PortalNotice {
   message: String!
   subjectName: String!
 }
+type PortalStudyYear {
+  id: ID!
+  name: String!
+  studyYear: Int!
+}
 type PortalStudentContext {
+  studyYears: [PortalStudyYear!]
+  currentAcademicYearId: ID
   degree: DegreePlacement
   institutionName: String
   campusAddress: String
@@ -7074,7 +7086,7 @@ type Query {
   institutionAccessSettings: InstitutionAccessSettings
   studentPortalAccess(id: ID!): StudentPortalAccess!
   myPortalContext: MyPortalContext!
-  myPortalFeeLedger(studentId: ID!): PortalFeeLedger!
+  myPortalFeeLedger(studentId: ID!, academicYearId: ID): PortalFeeLedger!
   myPortalPaymentAvailability: PortalPaymentAvailability!
   myPortalReceiptPdf(paymentId: ID!): PortalReceiptFile!
   enquiries(filter: EnquiryFilter): [Enquiry!]!

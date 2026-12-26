@@ -263,7 +263,12 @@ export async function handleIdentityGraphql(event: IdentityGraphqlEvent): Promis
     }
     case "myPortalFeeLedger":
       if (!portalDeps) throw new Error("portal account service is not configured");
-      return getMyPortalFeeLedger(requiredStringArgument(args, "studentId"), context, portalDeps);
+      return getMyPortalFeeLedger(
+        requiredStringArgument(args, "studentId"),
+        context,
+        portalDeps,
+        typeof args.academicYearId === "string" ? args.academicYearId : undefined,
+      );
     case "myPortalPaymentAvailability":
       if (!portalDeps) throw new Error("portal account service is not configured");
       return getMyPortalPaymentAvailability(context, portalDeps);

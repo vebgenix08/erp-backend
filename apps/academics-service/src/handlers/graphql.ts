@@ -1139,6 +1139,10 @@ export async function handler(event: Event): Promise<unknown> {
       const students = await studentRepository();
       const record = await students.getById(tenantId.trim(), studentId.trim());
       if (!record) throw new NotFoundError("student was not found");
+      const previous =
+        record.enrollment.degree && event.payload?.includeYears === true
+          ? ((await students.degreeHistory?.(tenantId.trim(), studentId.trim())) ?? [])
+          : [];
       const employeeId = event.payload?.classTeacherEmployeeId;
       const classTeacherAccess =
         typeof employeeId === "string" &&
@@ -1147,6 +1151,22 @@ export async function handler(event: Event): Promise<unknown> {
         (await ownsCurrentSection(tenantId.trim(), employeeId, record.enrollment));
       return {
         result: {
+          ...(previous.length
+            ? {
+                degreeYearIds: [
+                  ...new Set(
+                    previous
+                      .filter(
+                        (e) =>
+                          e.campusId === record.enrollment.campusId &&
+                          e.degree?.batchId === record.enrollment.degree?.batchId &&
+                          e.status !== "CANCELLED",
+                      )
+                      .map((e) => e.academicYearId),
+                  ),
+                ],
+              }
+            : {}),
           ...(classTeacherAccess
             ? { classTeacherAccess: true, programId: record.enrollment.programId }
             : {}),

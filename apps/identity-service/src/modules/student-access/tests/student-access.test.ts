@@ -453,6 +453,10 @@ test("portal fee ledger only invokes finance for a student linked to the authent
   fixture.deps.financeFunctionName = "finance";
   fixture.deps.settingsFunctionName = "settings";
 
+  await assert.rejects(
+    () => getMyPortalFeeLedger("student-1", requestContext, fixture.deps, "unlinked-year"),
+    /outside/,
+  );
   const ledger = await getMyPortalFeeLedger("student-1", requestContext, fixture.deps);
   assert.equal(ledger.studentName, "Student student-1");
   assert.ok(operations.includes("GET_STUDENT_PORTAL_FEE_LEDGER"));

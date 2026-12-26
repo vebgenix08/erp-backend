@@ -401,6 +401,25 @@ async function academicPortalData(
     publishedRuns as unknown as ExaminationResultRunRecord[],
     studentResults,
   );
+  // Use the frozen candidate placement even when the student has moved to a different year.
+  const gradedCandidates =
+    enrollment.degree && enriched.length
+      ? await store.list("examination_candidates", tenantId, {
+          studentId,
+          id: { $in: enriched.map((r) => r.candidateId) },
+        })
+      : [];
+  const [recordClasses, recordSections, degreeBatches] = gradedCandidates.length
+    ? await Promise.all([
+        store.list("academics_classes", tenantId, {
+          id: { $in: gradedCandidates.map((c) => c.classId) },
+        }),
+        store.list("academics_sections", tenantId, {
+          id: { $in: gradedCandidates.map((c) => c.sectionId).filter(Boolean) },
+        }),
+        store.list("degree_batches", tenantId, { programId: enrollment.programId }),
+      ])
+    : [[], [], []];
   const results = resultEvents.flatMap((event) => {
     const run = resultRunByEvent.get(text(event.id));
     if (!run || !validDateTime(run.publishedAt)) return [];
@@ -408,8 +427,32 @@ async function academicPortalData(
       (row) => row.eventId === event.id && row.runId === run.id && row.studentId === studentId,
     );
     if (!result) return [];
+    const candidate = gradedCandidates.find(
+      (c) => c.id === result.candidateId && c.studentId === studentId,
+    );
+    const batch = candidate
+      ? degreeBatches.find((b) =>
+          attendanceRows(b.semesters).some(
+            (t) => t.classId === candidate.classId && t.academicYearId === candidate.academicYearId,
+          ),
+        )
+      : undefined;
+    const term = attendanceRows(batch?.semesters).find(
+      (t) => t.classId === candidate?.classId && t.academicYearId === candidate?.academicYearId,
+    );
+    const year = Number(batch?.admissionYear) + Number(term?.studyYear) - 1;
     return [
       {
+        ...(candidate
+          ? {
+              className: recordClasses.find((c) => c.id === candidate.classId)?.name ?? null,
+              sectionName: recordSections.find((c) => c.id === candidate.sectionId)?.name ?? null,
+              rollNumber: result.rollNumber ?? null,
+              ...(term
+                ? { academicYear: year + "-" + (year + 1), semesterNumber: term.semesterNumber }
+                : {}),
+            }
+          : {}),
         examinationName: text(event.name) || "Examination",
         publishedAt: text(run.publishedAt),
         resultVersion: Number(run.resultVersion) || null,
@@ -558,21 +601,44 @@ export async function getStudentPortalContext(
 
   const { student, enrollment } = studentRecord;
   const store = dependencies.store ?? (await planningStore());
-  const [academicClass, section, program, attendanceSessions, academicData] = await Promise.all([
-    (dependencies.classes ?? classRepository).getById(tenantId, enrollment.classId),
-    enrollment.sectionId
-      ? (dependencies.sections ?? sectionRepository).getById(tenantId, enrollment.sectionId)
-      : Promise.resolve(null),
-    (dependencies.programs ?? programRepository).getById(tenantId, enrollment.programId),
-    store.list("attendance_sessions", tenantId, {
-      campusId: enrollment.campusId,
-      academicYearId: enrollment.academicYearId,
-      status: "SUBMITTED",
-      "students.studentId": studentId,
-    }),
-    academicPortalData(tenantId, studentId, enrollment, store),
-  ]);
+  const [academicClass, section, program, attendanceSessions, academicData, placements] =
+    await Promise.all([
+      (dependencies.classes ?? classRepository).getById(tenantId, enrollment.classId),
+      enrollment.sectionId
+        ? (dependencies.sections ?? sectionRepository).getById(tenantId, enrollment.sectionId)
+        : Promise.resolve(null),
+      (dependencies.programs ?? programRepository).getById(tenantId, enrollment.programId),
+      store.list("attendance_sessions", tenantId, {
+        campusId: enrollment.campusId,
+        academicYearId: enrollment.academicYearId,
+        status: "SUBMITTED",
+        "students.studentId": studentId,
+      }),
+      academicPortalData(tenantId, studentId, enrollment, store),
+      enrollment.degree ? (students.degreeHistory?.(tenantId, studentId) ?? []) : [],
+    ]);
 
+  const history = placements.filter(
+    (e) =>
+      e.degree &&
+      e.degree.batchId === enrollment.degree?.batchId &&
+      e.campusId === enrollment.campusId &&
+      e.status !== "CANCELLED",
+  );
+  const studyYears = Array.from(
+    new Map(
+      history.map((e) => {
+        const start = Number(e.degree!.startDate.slice(0, 4));
+        const end = Number(e.degree!.endDate.slice(0, 4));
+        const first = Number(e.degree!.batchName.slice(0, 4)) + e.degree!.studyYear - 1;
+        const year = Number.isInteger(first) && first >= start - 1 && first <= end ? first : start;
+        return [
+          e.academicYearId,
+          { id: e.academicYearId, studyYear: e.degree!.studyYear, name: year + "-" + (year + 1) },
+        ];
+      }),
+    ).values(),
+  );
   const sessions = attendanceSessions
     .flatMap((session) => {
       const entry = attendanceRows(session.students).find((row) => row.studentId === studentId);
@@ -621,6 +687,7 @@ export async function getStudentPortalContext(
     campusId: enrollment.campusId,
     academicYearId: enrollment.academicYearId,
     degree: enrollment.degree ?? null,
+    ...(enrollment.degree ? { currentAcademicYearId: enrollment.academicYearId, studyYears } : {}),
     className: academicClass?.name ?? null,
     sectionName: section?.name ?? null,
     programName: program?.name ?? null,
