@@ -108,6 +108,7 @@ async function academicPortalData(
   enrollment: {
     campusId: string;
     academicYearId: string;
+    degree?: unknown;
     programId: string;
     classId: string;
     sectionId?: string;
@@ -284,23 +285,40 @@ async function academicPortalData(
   const schemeIds = [
     ...new Set(visibleEvents.map((event) => text(event.examinationSchemeId)).filter(Boolean)),
   ];
-  const [publishedRuns, studentResults, schemes] = visibleEvents.length
-    ? await Promise.all([
-        store.list("examination_result_runs", tenantId, {
-          campusId: enrollment.campusId,
-          academicYearId: enrollment.academicYearId,
-          status: "PUBLISHED",
-        }),
-        store.list("examination_results", tenantId, { studentId }),
-        schemeIds.length
-          ? store.list("examination_schemes", tenantId, {
-              campusId: enrollment.campusId,
-              academicYearId: enrollment.academicYearId,
-              id: { $in: schemeIds },
-            })
-          : [],
-      ])
-    : [[], [], []];
+  const eventIds = visibleEvents.map((e) => e.id);
+  const [publishedRuns, studentResults, schemes, rosters, candidates] =
+    visibleEvents.length || enrollment.degree
+      ? await Promise.all([
+          store.list("examination_result_runs", tenantId, {
+            campusId: enrollment.campusId,
+            ...(!enrollment.degree ? { academicYearId: enrollment.academicYearId } : {}),
+            status: "PUBLISHED",
+          }),
+          store.list("examination_results", tenantId, { studentId }),
+          schemeIds.length
+            ? store.list("examination_schemes", tenantId, {
+                campusId: enrollment.campusId,
+                academicYearId: enrollment.academicYearId,
+                id: { $in: schemeIds },
+              })
+            : [],
+          store.list("examination_rosters", tenantId, {
+            eventId: { $in: eventIds },
+            status: { $in: ["FROZEN", "AMENDED"] },
+          }),
+          store.list("examination_candidates", tenantId, {
+            eventId: { $in: eventIds },
+            studentId,
+            status: "ACTIVE",
+          }),
+        ])
+      : [[], [], [], [], []];
+  const registered = new Set(
+    candidates
+      .filter((c) => c.studentId === studentId && c.status === "ACTIVE")
+      .map((c) => c.eventId),
+  );
+  const frozen = new Set(rosters.map((r) => r.eventId));
   const componentName = paperComponentNames(
     schemes,
     enrollment.campusId,
@@ -317,6 +335,7 @@ async function academicPortalData(
   // Only a matching paper belongs on the learner's schedule. Keep published
   // results independent of the current list of offerings and sections.
   const examinations = visibleEvents
+    .filter((event) => !frozen.has(event.id) || registered.has(event.id))
     .map((event) => ({
       name: text(event.name) || "Examination",
       mode: text(event.mode),
@@ -345,11 +364,34 @@ async function academicPortalData(
         })),
     }))
     .filter((event) => event.papers.length > 0);
+  // Read released results for this learner across prior placements. Do not add old events to the current timetable.
+  const pastIds = enrollment.degree
+    ? [
+        ...new Set(
+          studentResults
+            .filter(
+              (r) =>
+                r.studentId === studentId &&
+                resultRunByEvent.get(text(r.eventId))?.id === r.runId &&
+                !eventIds.includes(text(r.eventId)),
+            )
+            .map((r) => text(r.eventId)),
+        ),
+      ]
+    : [];
+  const past = pastIds.length
+    ? await store.list("examination_events", tenantId, {
+        campusId: enrollment.campusId,
+        id: { $in: pastIds },
+        status: { $in: ["RESULTS_PUBLISHED", "CLOSED"] },
+      })
+    : [];
+  const resultEvents = [...visibleEvents, ...past];
   const published = studentResults.filter(
     (r) =>
       resultRunByEvent.get(text(r.eventId))?.id === r.runId &&
       r.studentId === studentId &&
-      visibleEvents.some((event) => event.id === r.eventId),
+      resultEvents.some((event) => event.id === r.eventId),
   );
   const enriched = await enrichAcademicResults(
     store,
@@ -359,7 +401,7 @@ async function academicPortalData(
     publishedRuns as unknown as ExaminationResultRunRecord[],
     studentResults,
   );
-  const results = visibleEvents.flatMap((event) => {
+  const results = resultEvents.flatMap((event) => {
     const run = resultRunByEvent.get(text(event.id));
     if (!run || !validDateTime(run.publishedAt)) return [];
     const result = enriched.find(
@@ -537,6 +579,11 @@ export async function getStudentPortalContext(
       if (!entry || (entry.status !== "PRESENT" && entry.status !== "ABSENT")) return [];
       const date = String(session.date ?? "");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
+      if (
+        enrollment.degree &&
+        (date < enrollment.degree.startDate || date > enrollment.degree.endDate)
+      )
+        return [];
       return [
         {
           date,
@@ -573,6 +620,7 @@ export async function getStudentPortalContext(
     ...(student.guardian.relation ? { guardianRelation: student.guardian.relation } : {}),
     campusId: enrollment.campusId,
     academicYearId: enrollment.academicYearId,
+    degree: enrollment.degree ?? null,
     className: academicClass?.name ?? null,
     sectionName: section?.name ?? null,
     programName: program?.name ?? null,

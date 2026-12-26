@@ -4506,7 +4506,49 @@ type StudentGuardian {
   phone: String
   relation: String
 }
+type DegreeSemester {
+  id: ID!
+  semesterNumber: Int!
+  studyYear: Int!
+  academicYearId: ID!
+  classId: ID!
+  startDate: AWSDate!
+  endDate: AWSDate!
+}
+type DegreeBatch {
+  id: ID!
+  programId: ID!
+  campusId: ID!
+  admissionYear: Int!
+  graduationYear: Int!
+  durationYears: Int!
+  semesters: [DegreeSemester!]!
+  version: Int!
+}
+input DegreeSemesterInput {
+  academicYearId: ID!
+  classId: ID!
+  startDate: AWSDate!
+  endDate: AWSDate!
+}
+input DegreeBatchInput {
+  programId: ID!
+  admissionYear: Int!
+  durationYears: Int!
+  version: Int!
+  semesters: [DegreeSemesterInput!]!
+}
+type DegreePlacement {
+  startDate: AWSDate!
+  endDate: AWSDate!
+  batchId: ID!
+  batchName: String!
+  semesterId: ID!
+  semesterNumber: Int!
+  studyYear: Int!
+}
 type StudentEnrollment {
+  degree: DegreePlacement
   id: ID!
   campusId: ID!
   academicYearId: ID!
@@ -4577,6 +4619,8 @@ type StudentDirectorySummary {
   missingSection: Int!
 }
 input StudentFilter {
+  batchId: ID
+  semesterNumber: Int
   campusId: ID
   academicYearId: ID
   classId: ID
@@ -4591,6 +4635,9 @@ input StudentFilter {
   sortDirection: SortDirection
 }
 input ChangeStudentEnrollmentInput {
+  batchId: ID
+  semesterNumber: Int
+  expectedEnrollmentId: ID
   campusId: ID!
   academicYearId: ID!
   classId: ID!

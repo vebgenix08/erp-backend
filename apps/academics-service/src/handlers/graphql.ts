@@ -1,6 +1,7 @@
 import type { RequestContext } from "@school-erp/api";
 import { normalizePermissions } from "@school-erp/auth";
 import { ForbiddenError, NotFoundError, ValidationError, toGraphqlError } from "@school-erp/errors";
+import { listDegreeBatches, saveDegreeBatch } from "../modules/degree/degree.service";
 import { academicsPermissions } from "../permissions";
 import {
   createProgram,
@@ -29,6 +30,7 @@ import {
 } from "../modules/subjects/subjects.service";
 import {
   changeStudentEnrollment,
+  degreeHistory,
   generateClassRegistrationNumbers,
   generateSectionRollNumbers,
   getStudent,
@@ -384,6 +386,12 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return listCurricula(ctx, filter(args));
     case "academicOfferings":
       return listAcademicOfferings(ctx, filter(args));
+    case "degreeBatches":
+      return listDegreeBatches(id(args), ctx);
+    case "degreeHistory":
+      return degreeHistory(id(args), ctx);
+    case "saveDegreeBatch":
+      return saveDegreeBatch(input(args), ctx);
     case "academicPrograms":
       return listPrograms(ctx, undefined, filter(args));
     case "academicClasses":

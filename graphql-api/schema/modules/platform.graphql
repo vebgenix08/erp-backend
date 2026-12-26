@@ -254,6 +254,8 @@ type Query {
   twilioMessagingIntegration: TwilioMessagingIntegration!
   curricula(filter: CurriculumFilter): [Curriculum!]!
   academicOfferings(filter: AcademicOfferingFilter): [AcademicOffering!]!
+  degreeBatches(id: ID!): [DegreeBatch!]!
+  degreeHistory(id: ID!): [StudentEnrollment!]!
   academicPrograms(filter: AcademicProgramFilter): [AcademicProgram!]!
   academicClasses(filter: AcademicClassFilter): [AcademicClass!]!
   academicSections(filter: AcademicSectionFilter): [AcademicSection!]!
@@ -565,6 +567,7 @@ type Mutation {
   deactivateTeachingAssignment(id: ID!): TeachingAssignment!
   issueStudentDocument(input: IssueStudentDocumentInput!): StudentDocument!
   revokeStudentDocument(id: ID!, reason: String!): StudentDocument!
+  saveDegreeBatch(input: DegreeBatchInput!): DegreeBatch!
   changeStudentEnrollment(id: ID!, input: ChangeStudentEnrollmentInput!): Student!
   updateStudent(id: ID!, input: UpdateStudentInput!): Student!
   setClassRepresentative(input: SetClassRepresentativeInput!): Student!

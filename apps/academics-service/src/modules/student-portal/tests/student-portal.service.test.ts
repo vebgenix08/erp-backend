@@ -483,6 +483,33 @@ test("student portal shows only linked scope, published timetable, released resu
   );
   assert.equal(changedSection.examinations[0]?.papers[0]?.subjectName, "Science");
   assert.equal(changedSection.results[0]?.percentage, 82);
+  rows.examination_rosters = [{ eventId: "exam-other-section", status: "FROZEN" }];
+  rows.examination_candidates = [
+    { eventId: "exam-other-section", status: "ACTIVE", studentId: "student-2" },
+  ];
+  assert.equal(
+    (await getStudentPortalContext("tenant-1", "student-1", fixture.dependencies)).examinations
+      .length,
+    0,
+  );
+  rows.examination_candidates.push({
+    eventId: "exam-other-section",
+    status: "ACTIVE",
+    studentId: "student-1",
+  });
+  assert.equal(
+    (await getStudentPortalContext("tenant-1", "student-1", fixture.dependencies)).examinations
+      .length,
+    1,
+  );
+  Object.assign(fixture.record.enrollment, {
+    academicYearId: "year-2",
+    classId: "class-3",
+    degree: { semesterNumber: 3 },
+  });
+  const progressed = await getStudentPortalContext("tenant-1", "student-1", fixture.dependencies);
+  assert.equal(progressed.results[0]?.percentage, 82);
+  assert.equal(progressed.examinations.length, 0);
   assert.deepEqual(
     result.learningResources.map((resource) => resource.title),
     ["Fractions revision"],

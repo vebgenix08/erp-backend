@@ -31,10 +31,13 @@ interface SequenceDocument {
 export interface CreateStudentPersistenceInput extends CreateStudentFromAdmissionInput {
   studentId?: string;
   enrollmentId?: string;
+  degree?: EnrollmentRecord["degree"];
+  expectedEnrollmentId?: string;
   registrationNumber?: string;
   rollNumber?: string;
 }
 export interface StudentRepository {
+  degreeHistory?(tenantId: string, studentId: string): Promise<EnrollmentRecord[]>;
   createFromAdmission(
     tenantId: string,
     input: CreateStudentPersistenceInput,
@@ -57,6 +60,8 @@ export interface StudentRepository {
     studentId: string,
     input: {
       enrollmentId?: string;
+      degree?: EnrollmentRecord["degree"];
+      expectedEnrollmentId?: string;
       campusId: string;
       academicYearId: string;
       programId: string;
@@ -177,6 +182,7 @@ export class InMemoryStudentRepository implements StudentRepository {
         academicYearId: input.academicYearId,
         programId,
         classId: input.classId,
+        ...(input.degree ? { degree: input.degree } : {}),
         status: "ACTIVE",
         enrolledAt: new Date(input.confirmedAt),
         createdBy: input.confirmedBy,
@@ -231,6 +237,7 @@ export class InMemoryStudentRepository implements StudentRepository {
       academicYearId: input.academicYearId,
       programId,
       classId: input.classId,
+      ...(input.degree ? { degree: input.degree } : {}),
       status: "ACTIVE",
       enrolledAt: at,
       createdBy: input.confirmedBy,
@@ -242,6 +249,11 @@ export class InMemoryStudentRepository implements StudentRepository {
     this.students.set(student.id, cloneStudent(student));
     this.enrollments.set(enrollment.id, cloneEnrollment(enrollment));
     return pair(student, enrollment);
+  }
+  async degreeHistory(tenantId: string, studentId: string) {
+    return [...this.enrollments.values()]
+      .filter((row) => row.tenantId === tenantId && row.studentId === studentId && row.degree)
+      .map(cloneEnrollment);
   }
   async getById(tenantId: string, id: string) {
     const student = this.students.get(id);
@@ -285,6 +297,8 @@ export class InMemoryStudentRepository implements StudentRepository {
         continue;
       scopedRows.push(pair(student, enrollment));
       if (
+        (filter.batchId && enrollment.degree?.batchId !== filter.batchId) ||
+        (filter.semesterNumber && enrollment.degree?.semesterNumber !== filter.semesterNumber) ||
         (filter.status && student.status !== filter.status) ||
         (filter.classId && enrollment.classId !== filter.classId) ||
         (filter.sectionId && enrollment.sectionId !== filter.sectionId)
@@ -351,6 +365,8 @@ export class InMemoryStudentRepository implements StudentRepository {
     studentId: string,
     input: {
       enrollmentId?: string;
+      degree?: EnrollmentRecord["degree"];
+      expectedEnrollmentId?: string;
       campusId: string;
       academicYearId: string;
       programId: string;
@@ -382,6 +398,8 @@ export class InMemoryStudentRepository implements StudentRepository {
     )
       throw new ConflictError("roll number already belongs to this section");
     const previous = this.enrollments.get(existing.enrollment.id)!;
+    if (input.expectedEnrollmentId && input.expectedEnrollmentId !== previous.id)
+      throw new ConflictError("Placement changed. Refresh before continuing.");
     previous.status = "COMPLETED";
     previous.updatedAt = new Date();
     this.enrollments.set(previous.id, cloneEnrollment(previous));
@@ -394,6 +412,7 @@ export class InMemoryStudentRepository implements StudentRepository {
         academicYearId: input.academicYearId,
         programId: input.programId,
         classId: input.classId,
+        ...(input.degree ? { degree: input.degree } : {}),
         status: "ACTIVE",
         enrolledAt: now,
         createdBy: input.changedBy,
@@ -586,6 +605,12 @@ class MongoStudentRepository implements StudentRepository {
     private readonly sequences: TenantMongoCollection<SequenceDocument>,
     private readonly env: MongoEnvLike,
   ) {}
+  async degreeHistory(tenantId: string, studentId: string) {
+    return this.enrollments
+      .find({ tenantId, studentId, degree: { $exists: true } })
+      .sort({ enrolledAt: 1 })
+      .toArray();
+  }
   private async enrollment(tenantId: string, studentId: string, session?: ClientSession) {
     return this.enrollments.findOne(
       { tenantId, studentId, status: "ACTIVE" },
@@ -627,6 +652,7 @@ class MongoStudentRepository implements StudentRepository {
               academicYearId: input.academicYearId,
               programId,
               classId: input.classId,
+              ...(input.degree ? { degree: input.degree } : {}),
               status: "ACTIVE",
               enrolledAt: new Date(input.confirmedAt),
               createdBy: input.confirmedBy,
@@ -703,6 +729,7 @@ class MongoStudentRepository implements StudentRepository {
           academicYearId: input.academicYearId,
           programId,
           classId: input.classId,
+          ...(input.degree ? { degree: input.degree } : {}),
           status: "ACTIVE",
           enrolledAt: new Date(input.confirmedAt),
           createdBy: input.confirmedBy,
@@ -754,10 +781,13 @@ class MongoStudentRepository implements StudentRepository {
     if (filter.academicYearId) overallEnrollmentFilter.academicYearId = filter.academicYearId;
     const overallEnrollments = await this.enrollments.find(overallEnrollmentFilter).toArray();
     const enrollmentFilter: TenantFilter<EnrollmentDocument> = { ...overallEnrollmentFilter };
+    if (filter.batchId) Object.assign(enrollmentFilter, { "degree.batchId": filter.batchId });
+    if (filter.semesterNumber)
+      Object.assign(enrollmentFilter, { "degree.semesterNumber": filter.semesterNumber });
     if (filter.classId) enrollmentFilter.classId = filter.classId;
     if (filter.sectionId) enrollmentFilter.sectionId = filter.sectionId;
     const enrollments =
-      filter.classId || filter.sectionId
+      filter.classId || filter.sectionId || filter.batchId || filter.semesterNumber
         ? await this.enrollments.find(enrollmentFilter).toArray()
         : overallEnrollments;
     const page = filter.page ?? 1;
@@ -855,6 +885,8 @@ class MongoStudentRepository implements StudentRepository {
     studentId: string,
     input: {
       enrollmentId?: string;
+      degree?: EnrollmentRecord["degree"];
+      expectedEnrollmentId?: string;
       campusId: string;
       academicYearId: string;
       programId: string;
@@ -875,6 +907,8 @@ class MongoStudentRepository implements StudentRepository {
         if (!student) throw new NotFoundError("student was not found");
         const previous = await this.enrollment(tid, studentId, session ?? undefined);
         if (!previous) throw new NotFoundError("active enrollment was not found");
+        if (input.expectedEnrollmentId && input.expectedEnrollmentId !== previous.id)
+          throw new ConflictError("Placement changed. Refresh before continuing.");
         const now = new Date();
         if (input.registrationNumber) {
           await this.students.updateOne(
@@ -901,6 +935,7 @@ class MongoStudentRepository implements StudentRepository {
           academicYearId: input.academicYearId,
           programId: input.programId,
           classId: input.classId,
+          ...(input.degree ? { degree: input.degree } : {}),
           status: "ACTIVE",
           enrolledAt: now,
           createdBy: input.changedBy,
@@ -1131,6 +1166,10 @@ export async function createStudentRepository(
   await students.createIndex({ tenantId: 1, admissionApplicationId: 1 }, { unique: true });
   await students.createIndex({ tenantId: 1, registrationNumber: 1 }, { unique: true });
   await students.createIndex({ tenantId: 1, admissionNumber: 1 }, { unique: true });
+  await enrollments.createIndex(
+    { tenantId: 1, "degree.batchId": 1, "degree.semesterNumber": 1, status: 1 },
+    { partialFilterExpression: { degree: { $exists: true } } },
+  );
   await enrollments.dropIndex("tenantId_1_studentId_1_academicYearId_1").catch(() => undefined);
   await enrollments.createIndex(
     { tenantId: 1, studentId: 1 },

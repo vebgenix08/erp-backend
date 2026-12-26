@@ -555,6 +555,29 @@ export async function createSubjectOfferingRecord(
       subjectBatchId,
       "subject batch was not found",
     );
+  const effectiveFrom = date(input, "effectiveFrom"),
+    effectiveUntil = optionalDate(input, "effectiveUntil");
+  if (effectiveUntil && effectiveFrom > effectiveUntil)
+    throw new BadRequestError("End date must follow the start date.");
+  const existing = await store.list("subject_offerings", tenantId, {
+    subjectPlanId,
+    subjectComponentId,
+    targetType,
+    ...(sectionId ? { sectionId } : { subjectBatchId }),
+    status: "ACTIVE",
+  });
+  if (
+    existing.some(
+      (row) =>
+        (!effectiveUntil ||
+          String(row.effectiveFrom ?? "").slice(0, 10) <= String(effectiveUntil).slice(0, 10)) &&
+        (!row.effectiveUntil ||
+          String(row.effectiveUntil).slice(0, 10) >= String(effectiveFrom).slice(0, 10)),
+    )
+  )
+    throw new ConflictError(
+      "An active offering already covers this subject and group. Edit the existing offering.",
+    );
   const requiredConsecutiveSlots = positive(
     input,
     "requiredConsecutiveSlots",

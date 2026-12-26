@@ -10,6 +10,7 @@ export const planningCollections = [
   "settings_campuses",
   "settings_academic_years",
   "academics_programs",
+  "degree_batches",
   "subject_catalogue",
   "curriculum_subjects",
   "subject_components",
@@ -300,6 +301,16 @@ class MongoPlanningStore implements PlanningStore {
           throw new Error(`${name} must be read through its owning service`);
         }
         const collection = await getCollection<PlanningDocument>(name, this.runtime);
+        if (name === "degree_batches") {
+          await collection.createIndex(
+            { tenantId: 1, programId: 1, admissionYear: 1 },
+            { unique: true },
+          );
+          await collection.createIndex(
+            { tenantId: 1, programId: 1, placementKeys: 1 },
+            { unique: true },
+          );
+        }
         if (name === "assessment_definitions") {
           await Promise.all([
             collection.createIndex({

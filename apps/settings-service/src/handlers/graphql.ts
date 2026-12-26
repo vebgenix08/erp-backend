@@ -406,6 +406,14 @@ export async function handler(event: SettingsGraphqlEvent): Promise<unknown> {
       if (typeof tenantId !== "string" || !tenantId.trim()) {
         throw new ValidationError([{ field: "tenantId", message: "tenantId is required" }]);
       }
+      if (event.operation === "GET_PROGRAM_UNIT") {
+        const unit = await campusAcademicUnitRepository.getById(
+          tenantId.trim(),
+          String(event.payload?.academicUnitId ?? ""),
+        );
+        if (!unit) throw new NotFoundError("Academic unit was not found");
+        return { result: { type: unit.type, status: unit.status, campusId: unit.campusId } };
+      }
       if (event.operation === "GET_ACADEMIC_YEAR") {
         const academicYearId = event.payload?.academicYearId;
         if (typeof academicYearId !== "string" || !academicYearId.trim()) {

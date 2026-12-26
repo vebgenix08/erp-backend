@@ -1,3 +1,5 @@
+import { planningStore, type PlanningStore } from "../planning-store/planning-store.repository";
+import { resolveDegreePlacement } from "../degree/degree.service";
 import type { RequestContext } from "@school-erp/api";
 import { getPermissionScopes, type AuthAccessScope, type Permission } from "@school-erp/auth";
 import {
@@ -30,6 +32,7 @@ import {
 } from "./students.validator";
 
 export interface StudentServiceDependencies {
+  degreeStore?: PlanningStore;
   repository?: StudentRepository | Promise<StudentRepository>;
   classes?: ClassRepository | Promise<ClassRepository>;
   sections?: SectionRepository | Promise<SectionRepository>;
@@ -243,6 +246,12 @@ export async function createStudentFromAdmission(
     throw new BadRequestError("academic class does not belong to the admission campus");
   if (payload.sectionId)
     await assertSectionMatchesClass(tid, payload.sectionId, payload.campusId, academicClass, deps);
+  const degree = await resolveDegreePlacement(
+    deps?.degreeStore ?? planningStore(),
+    tid,
+    academicClass.programId,
+    payload,
+  );
   const studentId = `student_${crypto.randomUUID()}`;
   const enrollmentId = `enrollment_${crypto.randomUUID()}`;
   const issue = deps?.numberIssuer ?? (!deps?.repository ? issueConfiguredNumber : undefined);
@@ -298,6 +307,7 @@ export async function createStudentFromAdmission(
           tid,
           {
             ...payload,
+            ...(degree ? { degree } : {}),
             studentId,
             enrollmentId,
             ...(registrationNumber ? { registrationNumber } : {}),
@@ -417,6 +427,25 @@ export async function getStudent(
   assertStudentRecordScope(context, studentPermissions.read as Permission, value);
   return toStudentView(value);
 }
+export async function degreeHistory(
+  id: string,
+  context: RequestContext,
+  deps?: StudentServiceDependencies,
+) {
+  const student = await getStudent(id, context, deps);
+  const history = (await (await repo(deps)).degreeHistory?.(tenantId(context), student.id)) ?? [];
+  const scopes = getPermissionScopes(
+    context.authContext?.user,
+    studentPermissions.read as Permission,
+  );
+  return history
+    .filter((e) => scopes.some((s) => studentRecordWithinScope(s.scope, e)))
+    .map((e) => ({
+      ...e,
+      enrolledAt: e.enrolledAt.toISOString(),
+      isClassRepresentative: Boolean(e.isClassRepresentative),
+    }));
+}
 export async function getStudentByAdmissionApplicationId(
   applicationId: string,
   context: RequestContext,
@@ -500,26 +529,67 @@ export async function changeStudentEnrollment(
     throw new BadRequestError("academic class does not belong to the selected campus");
   if (payload.sectionId)
     await assertSectionMatchesClass(tid, payload.sectionId, payload.campusId, academicClass, deps);
-  const enrollmentId = `enrollment_${crypto.randomUUID()}`;
+  const current = await (await repo(deps)).getById(tid, id.trim());
+  if (!current) throw new NotFoundError("Student was not found.");
+  const prior = current.enrollment;
+  const degree = await resolveDegreePlacement(
+    deps?.degreeStore ?? planningStore(),
+    tid,
+    academicClass.programId,
+    payload,
+    prior.degree,
+  );
+  if (degree) {
+    assertStudentRecordScope(context, studentPermissions.enroll as Permission, current);
+    const destination = { ...prior, ...payload, programId: academicClass.programId };
+    if (!payload.sectionId) delete destination.sectionId;
+    assertStudentRecordScope(context, studentPermissions.enroll as Permission, {
+      ...current,
+      enrollment: destination,
+    });
+    if (
+      prior.programId !== academicClass.programId ||
+      prior.campusId !== payload.campusId ||
+      current.student.status !== "ACTIVE"
+    )
+      throw new BadRequestError("Select an active student in this programme.");
+    if (payload.expectedEnrollmentId && payload.expectedEnrollmentId !== prior.id)
+      throw new BadRequestError("Placement changed. Refresh the student list.");
+    if (
+      prior.degree &&
+      prior.degree.semesterId !== degree.semesterId &&
+      !payload.expectedEnrollmentId
+    )
+      throw new BadRequestError("Use Degree batches to advance this student.");
+    if (prior.degree?.semesterId === degree.semesterId && prior.sectionId === payload.sectionId)
+      return toStudentView(current);
+  }
+  const enrollmentId = "enrollment_" + crypto.randomUUID();
   const issue = deps?.numberIssuer ?? (!deps?.repository ? issueConfiguredNumber : undefined);
   const generatedRollNumber =
-    payload.sectionId && issue
-      ? await issue({
-          tenantId: tid,
-          stream: "ROLL_NUMBER",
-          idempotencyKey: `section-assignment:${enrollmentId}`,
-          campusId: payload.campusId,
-          academicYearId: payload.academicYearId,
-          programId: academicClass.programId,
-          classId: payload.classId,
-          classCode: academicClass.code,
-          sectionId: payload.sectionId,
-        })
-      : undefined;
+    degree &&
+    prior.classId === payload.classId &&
+    prior.sectionId === payload.sectionId &&
+    prior.academicYearId === payload.academicYearId
+      ? prior.rollNumber
+      : payload.sectionId && issue
+        ? await issue({
+            tenantId: tid,
+            stream: "ROLL_NUMBER",
+            idempotencyKey: `section-assignment:${enrollmentId}`,
+            campusId: payload.campusId,
+            academicYearId: payload.academicYearId,
+            programId: academicClass.programId,
+            classId: payload.classId,
+            classCode: academicClass.code,
+            sectionId: payload.sectionId,
+          })
+        : undefined;
   const changed = await (
     await repo(deps)
   ).changeEnrollment(tid, id.trim(), {
     ...payload,
+    ...(degree ? { degree, expectedEnrollmentId: prior.id } : {}),
     enrollmentId,
     ...(generatedRollNumber ? { rollNumber: generatedRollNumber } : {}),
     programId: academicClass.programId,

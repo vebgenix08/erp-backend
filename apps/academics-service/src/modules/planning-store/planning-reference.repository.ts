@@ -21,6 +21,10 @@ export interface PlanningReferenceReader {
     totalPages: number;
   }>;
   getEmployeeByPrincipal(tenantId: string, principalId: string): Promise<PlanningDocument | null>;
+  getProgramUnit?(
+    tenantId: string,
+    academicUnitId: string,
+  ): Promise<{ type: string; status: string; campusId: string }>;
   getAcademicYear(tenantId: string, academicYearId: string): Promise<PlanningDocument>;
   listAcademicYears(tenantId: string): Promise<PlanningDocument[]>;
   listCampuses(tenantId: string): Promise<PlanningDocument[]>;
@@ -112,6 +116,15 @@ export class InternalPlanningReferenceReader implements PlanningReferenceReader 
     );
   }
 
+  getProgramUnit(tenantId: string, academicUnitId: string) {
+    return this.invoker.invoke<
+      { tenantId: string; academicUnitId: string },
+      { type: string; status: string; campusId: string }
+    >(this.settingsFunctionName, {
+      operation: "GET_PROGRAM_UNIT",
+      payload: { tenantId, academicUnitId },
+    });
+  }
   listAcademicYears(tenantId: string) {
     return this.invoker.invoke<{ tenantId: string }, PlanningDocument[]>(
       this.settingsFunctionName,

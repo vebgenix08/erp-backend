@@ -116,6 +116,25 @@ test("teacher assignment listing can be scoped to a batch of subject offerings",
     version: 1,
   });
 
+  await store.insert("subject_offerings", "tenant", {
+    id: "offering-two",
+    _id: "offering-two",
+    tenantId: "tenant",
+    campusId: "north",
+    academicYearId: "current",
+  });
+  for (const [campusId, count] of [
+    ["north", 1],
+    ["south", 0],
+  ] as const) {
+    const scoped = await listFacultyRecords(
+      "teaching_assignments_v2",
+      { campusId, academicYearId: "current", subjectOfferingIds: ["offering-two"] },
+      ctx,
+      { store },
+    );
+    assert.equal(scoped.length, count);
+  }
   const assignments = await listFacultyRecords(
     "teaching_assignments_v2",
     { subjectOfferingIds: ["offering-two"] },

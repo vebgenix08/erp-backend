@@ -25,6 +25,7 @@ export interface StudentRecord {
   updatedAt: Date;
 }
 export interface EnrollmentRecord {
+  degree?: import("../degree/degree.service").DegreePlacement;
   id: string;
   tenantId: string;
   studentId: string;
@@ -65,6 +66,9 @@ export interface StudentWithEnrollment {
   enrollment: EnrollmentRecord;
 }
 export interface ChangeStudentEnrollmentInput {
+  batchId?: string;
+  semesterNumber?: number;
+  expectedEnrollmentId?: string;
   campusId: string;
   academicYearId: string;
   classId: string;
@@ -119,6 +123,8 @@ export interface StudentNumberingBatchResult {
   students: StudentWithEnrollment[];
 }
 export interface StudentListFilter {
+  batchId?: string;
+  semesterNumber?: number;
   campusId?: string;
   academicYearId?: string;
   classId?: string;

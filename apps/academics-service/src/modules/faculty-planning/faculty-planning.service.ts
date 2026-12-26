@@ -111,6 +111,18 @@ export async function listFacultyRecords(
   ) {
     query.subjectOfferingId = { $in: subjectOfferingIds };
   }
+  if (collection === "teaching_assignments_v2" && (query.campusId || query.academicYearId)) {
+    const scope = {
+      ...(query.campusId ? { campusId: query.campusId } : {}),
+      ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
+      ...(query.subjectOfferingId ? { id: query.subjectOfferingId } : {}),
+    };
+    const offerings = await store(deps).list("subject_offerings", tenant(ctx), scope);
+    if (!offerings.length) return [];
+    delete query.campusId;
+    delete query.academicYearId;
+    query.subjectOfferingId = { $in: offerings.map((item) => item.id) };
+  }
   return (await store(deps).list(collection, tenant(ctx), query)).map((document) => {
     const record = view(document);
     if (collection === "teaching_assignments_v2") {

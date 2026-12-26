@@ -146,6 +146,13 @@ export function validateChangeStudentEnrollment(input: unknown): ChangeStudentEn
     academicYearId: required(value.academicYearId, "academicYearId"),
     classId: required(value.classId, "classId"),
     reason: required(value.reason, "reason"),
+    ...(value.batchId
+      ? {
+          batchId: required(value.batchId, "batchId"),
+          semesterNumber: Number(value.semesterNumber),
+          expectedEnrollmentId: required(value.expectedEnrollmentId, "expectedEnrollmentId"),
+        }
+      : {}),
   };
   const sectionId = optional(value.sectionId);
   if (sectionId) result.sectionId = sectionId;
@@ -157,9 +164,22 @@ export function validateStudentFilter(input: unknown): StudentListFilter {
     throw new ValidationError([{ field: "filter", message: "filter must be an object" }]);
   const value = input as Record<string, unknown>,
     result: StudentListFilter = {};
-  for (const key of ["campusId", "academicYearId", "classId", "sectionId", "search"] as const) {
+  for (const key of [
+    "campusId",
+    "academicYearId",
+    "classId",
+    "sectionId",
+    "search",
+    "batchId",
+  ] as const) {
     const normalized = optional(value[key]);
     if (normalized) result[key] = normalized;
+  }
+  if (value.semesterNumber !== undefined) {
+    const number = Number(value.semesterNumber);
+    if (!Number.isInteger(number) || number < 1 || number > 20)
+      throw new ValidationError([{ field: "semesterNumber", message: "Invalid semester" }]);
+    result.semesterNumber = number;
   }
   const status = optional(value.status)?.toUpperCase() as StudentStatus | undefined;
   if (status) {

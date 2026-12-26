@@ -1,3 +1,6 @@
+import { InMemoryPlanningStore } from "../../planning-store/planning-store.repository";
+import { saveDegreeBatch, resolveDegreePlacement } from "../../degree/degree.service";
+import type { PlanningReferenceReader } from "../../planning-store/planning-reference.repository";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { InMemoryEventPublisher, type StudentProfileUpdatedEvent } from "@school-erp/events";
@@ -833,4 +836,131 @@ test("generates and regenerates roll numbers only inside the selected section", 
   );
   assert.equal(regenerated.updated, 1);
   assert.equal(regenerated.students[0]?.enrollment.rollNumber, "02");
+});
+
+test("four degree intakes share a year, preserve placements and isolate school and PU programmes", async () => {
+  const ctx = context(),
+    store = new InMemoryPlanningStore(),
+    tid = "tenant_one",
+    programId = "program_1",
+    campusId = "campus_1";
+  const user = ctx.authContext!.user!;
+  user.permissions!.push("academics.programs.update");
+  user.scopes![0]!.permissions!.push("academics.programs.update");
+  const students = await dependencies();
+  const ids = [
+    students.academicClass!.id,
+    students.nextClass!.id,
+    ...[3, 4, 5, 6, 7, 8].map((i) => "class" + i),
+  ];
+  for (const id of [programId, ...ids])
+    await store.insert(id === programId ? "academics_programs" : "academics_classes", tid, {
+      _id: id,
+      id,
+      tenantId: tid,
+      campusId,
+      programId,
+      status: "ACTIVE",
+      academicUnitId: "degree",
+    });
+  let type = "SCHOOL";
+  const refs = {
+    getProgramUnit: async () => ({ campusId, status: "ACTIVE", type }),
+    getAcademicYear: async (_: string, id: string) => ({
+      startDate: id + "-06-01",
+      endDate: Number(id) + 1 + "-05-31",
+    }),
+  } as unknown as PlanningReferenceReader;
+  const save = (year: number, version: number) =>
+    saveDegreeBatch(
+      {
+        admissionYear: year,
+        programId,
+        version,
+        durationYears: 4,
+        semesters: [0, 1].map((i) => ({
+          classId: ids[version * 2 + i],
+          academicYearId: String(year + version),
+          startDate: i ? year + version + 1 + "-01-01" : year + version + "-06-01",
+          endDate: i ? year + version + 1 + "-05-31" : year + version + "-12-31",
+        })),
+      },
+      ctx,
+      { store, refs },
+    );
+  for (type of ["SCHOOL", "PU"]) await assert.rejects(() => save(2021, 0), /degree programme/);
+  type = "DEGREE";
+  for (let year = 2021; year <= 2024; year++) {
+    for (let version = 0; version < 4; version++) await save(year, version);
+    const i = 2 * (2024 - year);
+    const result = await resolveDegreePlacement(store, tid, programId, {
+      classId: ids[i]!,
+      academicYearId: "2024",
+    });
+    assert.equal(result?.studyYear, 2025 - year);
+    assert.equal(result?.semesterNumber, i + 1);
+    assert.equal(result?.batchName, year + "–" + (year + 4));
+  }
+  await assert.rejects(() => save(2024, 0), /Refresh/);
+  const deps = { ...students, degreeStore: store, publisher: new InMemoryEventPublisher() };
+  const student = await createStudentFromAdmissionUseCase(
+    { ...input, classId: ids[0], academicYearId: "2021" },
+    tid,
+    deps,
+  );
+  const original = student.enrollment.degree!;
+  assert.equal(original.semesterNumber, 1);
+  const move = {
+    campusId,
+    academicYearId: "2021",
+    classId: ids[1],
+    batchId: original.batchId,
+    semesterNumber: 2,
+    expectedEnrollmentId: student.enrollment.id,
+    reason: "Semester complete",
+  };
+  const second = await changeStudentEnrollment(student.id, move, ctx, deps);
+  assert.equal(second.enrollment.degree?.batchId, original.batchId);
+  assert.equal(second.enrollment.degree?.semesterNumber, 2);
+  await assert.rejects(() => changeStudentEnrollment(student.id, move, ctx, deps), /Refresh/);
+  await assert.rejects(
+    () =>
+      resolveDegreePlacement(
+        store,
+        tid,
+        programId,
+        { academicYearId: "2022", classId: ids[3]! },
+        original,
+      ),
+    /one semester/,
+  );
+  await assert.rejects(
+    () =>
+      resolveDegreePlacement(
+        store,
+        tid,
+        programId,
+        { academicYearId: "2022", classId: ids[0]! },
+        original,
+      ),
+    /original admission/,
+  );
+  const next = await resolveDegreePlacement(
+    store,
+    tid,
+    programId,
+    { academicYearId: "2022", classId: ids[2]! },
+    second.enrollment.degree,
+  );
+  assert.equal(next?.studyYear, 2);
+  assert.equal(next?.batchId, original.batchId);
+  assert.equal((await deps.repository.degreeHistory(tid, student.id)).length, 2);
+  assert.equal(
+    (await deps.repository.listPage(tid, { batchId: original.batchId, semesterNumber: 1 })).total,
+    0,
+  );
+  assert.equal(
+    (await deps.repository.listPage(tid, { batchId: original.batchId, semesterNumber: 2 })).total,
+    1,
+  );
 });
