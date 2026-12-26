@@ -574,3 +574,62 @@ test("student practice rejects another learner and derives tenant and author fro
   );
   assert.equal(result.version, 1);
 });
+
+test("scoped class teachers can issue student credentials only while responsible for the current section", async () => {
+  const fixture = setup((id) => ({ ...profile(id), classTeacherAccess: id === "student-1" }));
+  const deps = {
+    ...fixture.deps,
+    classEmployee: async () => ({ id: "staff-1", status: "ACTIVE" }),
+  };
+  const ctx = context();
+  const permission = "identity.student-access.manage-class";
+  ctx.authContext!.user = {
+    id: "teacher",
+    role: "CLASS_TEACHER",
+    source: "request",
+    permissions: [permission],
+    scopes: [
+      {
+        roleCode: "CLASS_TEACHER",
+        roleId: "r",
+        assignmentId: "a",
+        permissions: [permission],
+        scope: { scopeType: "SECTION", sectionIds: ["section-1"] },
+      },
+    ],
+  };
+  await configureInstitutionAccess({ institutionCode: "TBL" }, context(), deps);
+  const issue = (studentId: string, accountType = "STUDENT") =>
+    provisionPortalAccount({ studentId, accountType }, ctx, deps);
+  await assert.rejects(issue("student-2"), /outside your assigned section/);
+  await assert.rejects(issue("student-1", "PARENT"), /saved profile/);
+  await assert.rejects(
+    provisionPortalAccount(
+      { studentId: "student-1", accountType: "STUDENT", email: "alternate@example.com" },
+      ctx,
+      deps,
+    ),
+    /saved profile/,
+  );
+  const res = await issue("student-1");
+  const parent = await provisionPortalAccount(
+    { studentId: "student-1", accountType: "PARENT" },
+    context(),
+    deps,
+  );
+  const view = await getStudentPortalAccess("student-1", ctx, deps);
+  assert.equal(view.studentAccount?.loginId, res.account.loginId);
+  assert.equal(view.parentAccount, null);
+  await assert.rejects(resetPortalPassword(parent.account.id, ctx, deps), /student logins/);
+  await resetPortalPassword(res.account.id, ctx, deps);
+  ctx.authContext!.user!.scopes![0]!.scope.sectionIds = ["other"];
+  await assert.rejects(
+    resetPortalPassword(res.account.id, ctx, deps),
+    /outside your assigned section/,
+  );
+  await assert.rejects(
+    getStudentPortalAccess("student-1", ctx, deps),
+    /outside your assigned section/,
+  );
+  assert.equal(fixture.resets.length, 1);
+});

@@ -29,6 +29,8 @@ export interface PortalAccountRecord {
 }
 
 export interface StudentAccessContext {
+  classTeacherAccess?: boolean;
+  programId?: string;
   studentId: string;
   name: string;
   email?: string;

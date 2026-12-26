@@ -26,6 +26,7 @@ export interface SectionStudentFollowUp {
 }
 
 export interface TeacherSectionStudent {
+  mentorName?: string;
   studentId: string;
   studentName: string;
   admissionNumber: string;
@@ -47,6 +48,9 @@ export interface TeacherSectionTimetableEntry {
 }
 
 export interface TeacherSectionWorkspace {
+  canAssignMentor: boolean;
+  canManageStudentLogin: boolean;
+  mentorOptions: Array<{ employeeId: string; name: string }>;
   section: { id: string; name: string; classId: string; className: string; campusId: string };
   availableSections: Array<{ id: string; name: string; className: string; campusId: string }>;
   summary: {

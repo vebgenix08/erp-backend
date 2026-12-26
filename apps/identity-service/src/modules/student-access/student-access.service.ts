@@ -1,5 +1,6 @@
 import type { RequestContext } from "@school-erp/api";
-import { requireAuth, requirePermission } from "@school-erp/auth";
+import { resolveEmployeeByPrincipal } from "../employees/employees.service";
+import { hasPermission, requireAuth, requirePermission } from "@school-erp/auth";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@school-erp/errors";
 import { internalServiceInvoker, type InternalServiceInvoker } from "@school-erp/service-client";
 import { requireTenantId } from "@school-erp/tenancy";
@@ -25,6 +26,10 @@ interface Deps {
   roles?: RoleRepository | Promise<RoleRepository>;
   access?: AccessRepository;
   audit?: IdentityAuditRepository | Promise<IdentityAuditRepository>;
+  classEmployee?: (
+    tenantId: string,
+    principal: string,
+  ) => Promise<{ id: string; status: string } | null>;
   identityGateway: PortalIdentityGateway;
   invoker?: InternalServiceInvoker;
   academicsFunctionName: string;
@@ -99,15 +104,76 @@ function view(account: PortalAccountRecord) {
     passwordResetAt: account.passwordResetAt?.toISOString(),
   };
 }
-async function student(studentId: string, context: RequestContext, deps: Deps) {
+const classLoginPermission = "identity.student-access.manage-class";
+function classAccess(
+  context: RequestContext,
+  permission: (typeof studentAccessPermissions)[keyof typeof studentAccessPermissions],
+) {
+  const user = requireAuth(context.authContext).user!;
+  if (hasPermission(context.authContext, permission)) return false;
+  if (!hasPermission(context.authContext, classLoginPermission))
+    requirePermission(context.authContext, permission);
+  if (
+    !user.scopes?.some(
+      (a) => a.roleCode === "CLASS_TEACHER" && a.permissions?.includes(classLoginPermission),
+    )
+  )
+    throw new ForbiddenError("Only an assigned class teacher can manage student logins.");
+  return true;
+}
+async function assignedStudent(studentId: string, context: RequestContext, deps: Deps) {
+  const employee = await (deps.classEmployee ?? resolveEmployeeByPrincipal)(
+    tenant(context),
+    actor(context),
+  );
+  if (!employee || employee.status !== "ACTIVE")
+    throw new ForbiddenError("An active class teacher assignment is required.");
+  const profile = await student(studentId, context, deps, employee.id);
+  if (
+    !profile.classTeacherAccess ||
+    profile.studentId !== studentId ||
+    !profile.sectionId ||
+    !context.authContext?.user?.scopes?.some(({ roleCode, permissions, scope }) => {
+      if (roleCode !== "CLASS_TEACHER" || !permissions?.includes(classLoginPermission))
+        return false;
+      switch (scope.scopeType) {
+        case "SECTION":
+          return scope.sectionIds?.includes(profile.sectionId!);
+        case "CLASS":
+          return scope.classIds?.includes(profile.classId);
+        case "CAMPUS":
+          return scope.campusIds?.includes(profile.campusId);
+        case "PROGRAM":
+          return !!profile.programId && scope.programIds?.includes(profile.programId);
+        case "ASSIGNED_ONLY":
+        case "TENANT":
+          return true;
+        default:
+          return false;
+      }
+    })
+  )
+    throw new ForbiddenError("This student is outside your assigned section.");
+  return profile;
+}
+async function student(
+  studentId: string,
+  context: RequestContext,
+  deps: Deps,
+  classTeacherEmployeeId?: string,
+) {
   if (!studentId.trim())
     throw new ValidationError([{ field: "studentId", message: "studentId is required" }]);
   return (deps.invoker ?? internalServiceInvoker()).invoke<
-    { tenantId: string; studentId: string },
+    { tenantId: string; studentId: string; classTeacherEmployeeId?: string },
     StudentAccessContext
   >(deps.academicsFunctionName, {
     operation: "GET_STUDENT_ACCESS_CONTEXT",
-    payload: { tenantId: tenant(context), studentId: studentId.trim() },
+    payload: {
+      tenantId: tenant(context),
+      studentId: studentId.trim(),
+      ...(classTeacherEmployeeId ? { classTeacherEmployeeId } : {}),
+    },
   });
 }
 
@@ -198,12 +264,13 @@ export async function getStudentPortalAccess(
   context: RequestContext,
   deps: Deps,
 ) {
-  requirePermission(context.authContext, studentAccessPermissions.read);
+  const classOnly = classAccess(context, studentAccessPermissions.read);
+  if (classOnly) await assignedStudent(studentId, context, deps);
   const repository = await (deps.repository ?? studentAccessRepository()),
     tenantId = tenant(context);
   const [studentAccount, parentAccount] = await Promise.all([
     repository.getAccountByStudent(tenantId, studentId, "STUDENT"),
-    repository.getAccountByStudent(tenantId, studentId, "PARENT"),
+    classOnly ? null : repository.getAccountByStudent(tenantId, studentId, "PARENT"),
   ]);
   return {
     studentAccount: studentAccount ? view(studentAccount) : null,
@@ -526,14 +593,20 @@ export async function provisionPortalAccount(
   context: RequestContext,
   deps: Deps,
 ) {
-  requirePermission(context.authContext, studentAccessPermissions.manage);
+  const classOnly = classAccess(context, studentAccessPermissions.manage);
   const type = input.accountType;
+  if (classOnly && (type !== "STUDENT" || input.email != null || input.displayName != null))
+    throw new ForbiddenError(
+      "Class teachers can only create a login for the enrolled student using the saved profile.",
+    );
   if (type !== "STUDENT" && type !== "PARENT")
     throw new ValidationError([
       { field: "accountType", message: "accountType must be STUDENT or PARENT" },
     ]);
   const studentId = String(input.studentId ?? "").trim();
-  const profile = await student(studentId, context, deps);
+  const profile = classOnly
+    ? await assignedStudent(studentId, context, deps)
+    : await student(studentId, context, deps);
   if (!profile.classId || !profile.sectionId)
     throw new ConflictError("Confirm both class and section before creating portal access");
   const repository = await (deps.repository ?? studentAccessRepository()),
@@ -627,10 +700,22 @@ export async function provisionPortalAccount(
   }
 }
 export async function resetPortalPassword(accountId: string, context: RequestContext, deps: Deps) {
-  requirePermission(context.authContext, studentAccessPermissions.resetPassword);
+  const classOnly = classAccess(context, studentAccessPermissions.resetPassword);
   const repository = await (deps.repository ?? studentAccessRepository()),
     account = await repository.getAccount(tenant(context), accountId);
   if (!account) throw new NotFoundError("portal account was not found");
+  if (classOnly) {
+    if (
+      account.accountType !== "STUDENT" ||
+      account.status === "DISABLED" ||
+      account.studentIds.length !== 1 ||
+      !account.studentIds[0]
+    )
+      throw new ForbiddenError(
+        "Only active or invited student logins in your section can be reset.",
+      );
+    await assignedStudent(account.studentIds[0], context, deps);
+  }
   const password = temporaryPassword();
   await deps.identityGateway.setTemporaryPassword(account.cognitoUsername, password);
   const updated = await repository.updateAccount({

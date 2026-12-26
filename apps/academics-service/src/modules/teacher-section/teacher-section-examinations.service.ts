@@ -1,4 +1,5 @@
 import type { RequestContext } from "@school-erp/api";
+import { loadExaminationPaperScopeLabels } from "../examinations/examination-paper-scope";
 import { requirePermission } from "@school-erp/auth";
 import { BadRequestError, NotFoundError } from "@school-erp/errors";
 import {
@@ -186,13 +187,18 @@ export async function getTeacherSectionExaminationWorkspace(
   const paperRecords = Array.isArray(selectedEvent.papers)
     ? (selectedEvent.papers as Array<Record<string, unknown>>)
     : [];
-  const [sheetRows, latestRunRows] = await Promise.all([
+  const [sheetRows, latestRunRows, scopeLabels] = await Promise.all([
     store.listPage("examination_mark_sheets", tenantId, { eventId }, { skip: 0, limit: 500 }),
     store.listPage(
       "examination_result_runs",
       tenantId,
       { eventId, status: "PUBLISHED" },
       { skip: 0, limit: 1, sort: { resultVersion: -1 } },
+    ),
+    loadExaminationPaperScopeLabels(
+      store,
+      tenantId,
+      paperRecords.map((p) => text(p.subjectOfferingId)),
     ),
   ]);
   const sheetsByPaper = new Map(
@@ -272,7 +278,10 @@ export async function getTeacherSectionExaminationWorkspace(
     const id = text(paper.id);
     return {
       id,
-      subjectName: text(paper.subjectName) || "Subject",
+      subjectName:
+        scopeLabels.get(text(paper.subjectOfferingId))?.subjectName ||
+        text(paper.subjectName) ||
+        "Subject",
       examDate: text(paper.examDate),
       maximumMarks: Number(paper.maximumMarks ?? 0),
       sheetStatus: text(sheetsByPaper.get(id)?.status) || "NOT_STARTED",

@@ -2661,6 +2661,7 @@ type SectionStudentFollowUp {
   resolvedAt: AWSDateTime
 }
 type TeacherSectionStudent {
+  mentorName: String
   studentId: ID!
   studentName: String!
   admissionNumber: String!
@@ -2701,7 +2702,14 @@ type TeacherSectionSummary {
   marksSheetsSubmitted: Int!
   marksSheetsPending: Int!
 }
+type SectionMentorOption {
+  employeeId: ID!
+  name: String!
+}
 type TeacherSectionWorkspace {
+  canAssignMentor: Boolean!
+  canManageStudentLogin: Boolean!
+  mentorOptions: [SectionMentorOption!]!
   section: TeacherSectionIdentity!
   availableSections: [TeacherSectionOption!]!
   summary: TeacherSectionSummary!

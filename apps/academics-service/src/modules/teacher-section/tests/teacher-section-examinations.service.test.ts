@@ -101,6 +101,7 @@ async function fixture(sheetStatus = "DRAFT") {
     id: string,
     fields: Record<string, unknown>,
   ) => planning.insert(collection, tenantId, { _id: id, id, tenantId, ...fields });
+  await insert("subject_offerings", "offering-math", { subjectName: "Mathematics" });
   await insert("examination_events", eventId, {
     campusId,
     academicYearId,
@@ -113,7 +114,7 @@ async function fixture(sheetStatus = "DRAFT") {
       {
         id: "paper-math",
         subjectOfferingId: "offering-math",
-        subjectName: "Mathematics",
+
         examDate: "2026-10-10",
         maximumMarks: 100,
       },
@@ -159,6 +160,7 @@ test("class teacher sees all section paper statuses but not draft scores", async
     context(),
     { planning, workspaceReader: async () => teacherWorkspace },
   );
+  assert.equal(workspace.papers[0]?.subjectName, "Mathematics");
   assert.equal(workspace.candidates.total, 1);
   assert.equal(workspace.candidates.items[0]?.papers[0]?.attendanceStatus, "PRESENT");
   assert.equal(workspace.candidates.items[0]?.papers[0]?.evaluationStatus, "RECORDED");

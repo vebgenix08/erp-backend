@@ -99,6 +99,12 @@ const PERMISSION_ROWS = [
   ["identity.user.update", "Identity", "Users", "Update"],
   ["identity.user.deactivate", "Identity", "Users", "Deactivate"],
   ["identity.user.invite", "Identity", "Users", "Invite"],
+  [
+    "identity.student-access.manage-class",
+    "Identity",
+    "Assigned students only",
+    "Manage student logins",
+  ],
   ["identity.student-access.read", "Identity", "Student and parent access", "Read"],
   ["identity.student-access.manage", "Identity", "Student and parent access", "Manage"],
   [

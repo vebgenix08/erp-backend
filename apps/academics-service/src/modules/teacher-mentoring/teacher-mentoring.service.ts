@@ -1,3 +1,13 @@
+import {
+  currentResponsibility,
+  scopedClassPermission,
+  type SectionTarget,
+} from "../teacher-section/class-responsibility";
+import {
+  planningReferenceReader,
+  type PlanningReferenceReader,
+} from "../planning-store/planning-reference.repository";
+import type { PlanningDocument } from "../planning-store/planning-store.repository";
 import type { RequestContext } from "@school-erp/api";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@school-erp/errors";
 import { planningStore, type PlanningStore } from "../planning-store/planning-store.repository";
@@ -51,7 +61,7 @@ const students = async (deps: TeacherMentoringDependencies) =>
 const store = (deps: TeacherMentoringDependencies) =>
   deps.planning ?? deps.store ?? planningStore();
 const isEffective = (from: string, until: string | undefined, date: string) =>
-  from <= date && (!until || date <= until);
+  from.slice(0, 10) <= date && (!until || date <= until.slice(0, 10));
 
 async function teacherContext(
   academicYearId: string | undefined,
@@ -270,6 +280,41 @@ export async function setTeacherMentorInteractionStatus(
   );
 }
 
+export async function sectionMentors(
+  tenantId: string,
+  target: SectionTarget,
+  now: Date,
+  planning: PlanningStore,
+  reader?: PlanningReferenceReader,
+) {
+  const rows = await planning.list("academic_responsibilities", tenantId, {
+    campusId: target.campusId,
+    academicYearId: target.academicYearId,
+    responsibilityType: "MENTOR",
+    status: "ACTIVE",
+  });
+  const ids = [
+    ...new Set(
+      rows.filter((r) => currentResponsibility(r, target, now)).map((r) => String(r.employeeId)),
+    ),
+  ];
+  if (!ids.length) return [];
+  const references = reader ?? planningReferenceReader();
+  const staff: PlanningDocument[] = references.getEmployees
+    ? await references.getEmployees(tenantId, ids)
+    : await Promise.all(ids.map((id) => references.getEmployee(tenantId, id)));
+  return staff
+    .filter(
+      (e) =>
+        ids.includes(e.id) &&
+        e.status === "ACTIVE" &&
+        typeof e.fullName === "string" &&
+        Array.isArray(e.campusIds) &&
+        e.campusIds.includes(target.campusId),
+    )
+    .map((e) => ({ employeeId: e.id, name: String(e.fullName) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 function requireAssignmentPermission(context: RequestContext) {
   const user = context.authContext?.user;
   const allowedRole = user?.role === "TENANT_ADMIN" || user?.role === "ADMIN";
@@ -291,17 +336,48 @@ export async function assignStudentMentor(
   if (student.enrollment.academicYearId !== input.academicYearId)
     throw new ConflictError("student is not enrolled in the selected academic year");
   const planning = store(deps);
-  const responsibilities = await planning.list("academic_responsibilities", tenantId, {
-    employeeId: input.mentorEmployeeId,
-    academicYearId: input.academicYearId,
-    campusId: student.enrollment.campusId,
-    responsibilityType: "MENTOR",
-    status: "ACTIVE",
-  });
-  if (!responsibilities.length)
-    throw new ConflictError(
-      "employee does not have an active mentor responsibility for this campus and academic year",
+  const user = context.authContext?.user;
+  const target = student.enrollment;
+  const currentTime = timestamp(deps);
+  const admin = user?.role === "TENANT_ADMIN" || user?.role === "ADMIN";
+  if (!admin) {
+    if (!scopedClassPermission(context, target, "academics.mentoring.assign"))
+      throw new ForbiddenError("Only the assigned class teacher can assign a mentor here.");
+    const workspace = await teacherContext(input.academicYearId, context, deps);
+    const owns =
+      workspace.academicYear.id === input.academicYearId &&
+      workspace.responsibilities.some(
+        (r) =>
+          r.responsibilityType === "CLASS_TEACHER" &&
+          r.sectionId === target.sectionId &&
+          r.campusId === target.campusId &&
+          r.classId === target.classId &&
+          Date.parse(r.effectiveFrom) <= Date.parse(currentTime) &&
+          (!r.effectiveUntil || Date.parse(r.effectiveUntil) >= Date.parse(currentTime)),
+      );
+    if (!owns) throw new ForbiddenError("This student is outside your assigned section.");
+    const candidates = await sectionMentors(
+      tenantId,
+      target,
+      new Date(currentTime),
+      planning,
+      deps.references,
     );
+    if (!candidates.some((m) => m.employeeId === input.mentorEmployeeId))
+      throw new ConflictError("Choose an active mentor for this section.");
+  } else {
+    const responsibilities = await planning.list("academic_responsibilities", tenantId, {
+      employeeId: input.mentorEmployeeId,
+      academicYearId: input.academicYearId,
+      campusId: student.enrollment.campusId,
+      responsibilityType: "MENTOR",
+      status: "ACTIVE",
+    });
+    if (!responsibilities.length)
+      throw new ConflictError(
+        "employee does not have an active mentor responsibility for this campus and academic year",
+      );
+  }
   const repository = records(deps);
   const current = await repository.findActiveAssignment(
     tenantId,

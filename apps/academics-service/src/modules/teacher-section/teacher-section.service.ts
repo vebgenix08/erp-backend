@@ -1,3 +1,9 @@
+import { scopedClassPermission } from "./class-responsibility";
+import { sectionMentors } from "../teacher-mentoring/teacher-mentoring.service";
+import {
+  teacherMentoringRepository,
+  type TeacherMentoringRepository,
+} from "../teacher-mentoring/teacher-mentoring.repository";
 import type { RequestContext } from "@school-erp/api";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@school-erp/errors";
 import {
@@ -30,6 +36,7 @@ import {
 
 export interface TeacherSectionDependencies extends TeacherWorkloadDependencies {
   repository?: TeacherSectionRepository;
+  mentoring?: TeacherMentoringRepository;
   students?: StudentRepository;
   planning?: PlanningStore;
   referenceReader?: PlanningReferenceReader;
@@ -226,7 +233,22 @@ export async function getTeacherSectionWorkspace(
   const tenantId = tenant(context),
     sectionId = selected.sectionId!,
     classId = selected.classId!;
-  const [studentPage, attendance, marks, timetable, followUps] = await Promise.all([
+  const target = {
+    campusId: selected.campusId,
+    academicYearId: workspace.academicYear.id,
+    classId,
+    sectionId,
+    ...(selected.programId ? { programId: selected.programId } : {}),
+  };
+  const now = new Date(timestamp(deps));
+  const current =
+    Date.parse(selected.effectiveFrom) <= now.getTime() &&
+    (!selected.effectiveUntil || Date.parse(selected.effectiveUntil) >= now.getTime());
+  const canAssignMentor =
+    current && scopedClassPermission(context, target, "academics.mentoring.assign");
+  const canManageStudentLogin =
+    current && scopedClassPermission(context, target, "identity.student-access.manage-class");
+  const [studentPage, attendance, marks, timetable, followUps, mentorOptions] = await Promise.all([
     (await studentStore(deps)).listPage(tenantId, {
       academicYearId: workspace.academicYear.id,
       campusId: selected.campusId,
@@ -249,6 +271,9 @@ export async function getTeacherSectionWorkspace(
     }),
     sectionTimetable(tenantId, workspace.academicYear.id, selected.campusId, sectionId, deps),
     repo(deps).listFollowUps(tenantId, workspace.teacher.id, workspace.academicYear.id, sectionId),
+    canAssignMentor
+      ? sectionMentors(tenantId, target, now, plan(deps), refs(deps))
+      : Promise.resolve([]),
   ]);
   const submittedAttendance = attendance.filter((item) => item.status === "SUBMITTED");
   const latestStudentStatus = new Map<string, "PRESENT" | "ABSENT">();
@@ -261,8 +286,22 @@ export async function getTeacherSectionWorkspace(
   const openCounts = new Map<string, number>();
   for (const item of followUps.filter((record) => record.status === "OPEN"))
     openCounts.set(item.studentId, (openCounts.get(item.studentId) ?? 0) + 1);
+  const mappings = mentorOptions.length
+    ? await (deps.mentoring ?? teacherMentoringRepository()).listAssignmentsForMentors(
+        tenantId,
+        mentorOptions.map((m) => m.employeeId),
+        target.academicYearId,
+      )
+    : [];
+  const mentorNames = new Map(mentorOptions.map((m) => [m.employeeId, m.name]));
+  const byStudent = new Map(
+    mappings
+      .filter((m) => m.campusId === target.campusId)
+      .map((m) => [m.studentId, mentorNames.get(m.mentorEmployeeId)]),
+  );
   const students = studentPage.items.map(({ student, enrollment }) => ({
     studentId: student.id,
+    ...(byStudent.get(student.id) ? { mentorName: byStudent.get(student.id)! } : {}),
     studentName: student.name,
     admissionNumber: student.admissionNumber,
     registrationNumber: student.registrationNumber,
@@ -298,6 +337,9 @@ export async function getTeacherSectionWorkspace(
       marksSheetsPending: marks.filter((item) => item.status !== "SUBMITTED").length,
     },
     students,
+    mentorOptions,
+    canAssignMentor,
+    canManageStudentLogin,
     timetable,
     followUps,
   };

@@ -271,6 +271,7 @@ import {
   listCampusTransfers,
   retryCampusTransfer,
 } from "../modules/campus-transfers/campus-transfers.service";
+import { ownsCurrentSection } from "../modules/teacher-section/class-responsibility";
 import { studentRepository } from "../modules/students/students.repository";
 import { classRepository } from "../modules/classes/classes.repository";
 import { sectionRepository } from "../modules/sections/sections.repository";
@@ -1130,8 +1131,17 @@ export async function handler(event: Event): Promise<unknown> {
       const students = await studentRepository();
       const record = await students.getById(tenantId.trim(), studentId.trim());
       if (!record) throw new NotFoundError("student was not found");
+      const employeeId = event.payload?.classTeacherEmployeeId;
+      const classTeacherAccess =
+        typeof employeeId === "string" &&
+        record.student.status === "ACTIVE" &&
+        record.enrollment.status === "ACTIVE" &&
+        (await ownsCurrentSection(tenantId.trim(), employeeId, record.enrollment));
       return {
         result: {
+          ...(classTeacherAccess
+            ? { classTeacherAccess: true, programId: record.enrollment.programId }
+            : {}),
           studentId: record.student.id,
           name: record.student.name,
           ...(record.student.email ? { email: record.student.email } : {}),

@@ -8,6 +8,7 @@ import type { TeacherWorkloadWorkspace } from "../../teacher-workload/teacher-wo
 import { InMemoryTeacherMentoringRepository } from "../teacher-mentoring.repository";
 import {
   getTeacherMenteeWorkspace,
+  assignStudentMentor,
   listTeacherMentees,
   saveTeacherMentorInteraction,
   setTeacherMentorInteractionStatus,
@@ -85,7 +86,7 @@ const workspace = (employeeId = "employee-ananya"): TeacherWorkloadWorkspace => 
       responsibilityType: "MENTOR",
       campusId: "campus-main",
       campusName: "Greenfield Campus",
-      effectiveFrom: "2026-06-01",
+      effectiveFrom: "2026-08-15T00:00:00.000Z",
     },
   ],
 });
@@ -222,4 +223,40 @@ test("a different teacher cannot read or update another mentor assignment", asyn
       ),
     NotFoundError,
   );
+});
+
+test("assigning a mentor requires both class responsibility and the matching permission scope", async () => {
+  const deps = await dependencies();
+  const input = {
+    studentId: "student-aarav",
+    academicYearId: "year-2026",
+    mentorEmployeeId: "employee-ananya",
+    effectiveFrom: "2026-08-15",
+  };
+  const ctx = context();
+  const perm = "academics.mentoring.assign";
+  ctx.authContext!.user!.permissions = [perm];
+  ctx.authContext!.user!.scopes = [
+    {
+      roleCode: "CLASS_TEACHER",
+      roleId: "r",
+      assignmentId: "ct",
+      permissions: [perm],
+      scope: { scopeType: "SECTION", sectionIds: ["section-eight-a"] },
+    },
+  ];
+  await assert.rejects(assignStudentMentor(input, ctx, deps), /outside your assigned section/);
+  const w = workspace();
+  w.responsibilities.push({
+    ...w.responsibilities[0]!,
+    id: "class-8",
+    responsibilityType: "CLASS_TEACHER",
+    classId: "class-eight",
+    sectionId: "section-eight-a",
+  });
+  deps.workspaceReader = async () => w;
+  ctx.authContext!.user!.scopes[0]!.scope.sectionIds = ["section-eight-b"];
+  await assert.rejects(assignStudentMentor(input, ctx, deps), /assigned class teacher/);
+  ctx.authContext!.user!.scopes[0]!.scope.sectionIds = ["section-eight-a"];
+  await assert.rejects(assignStudentMentor(input, ctx, deps), /active mentor/);
 });
