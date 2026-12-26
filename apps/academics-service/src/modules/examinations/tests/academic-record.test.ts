@@ -85,6 +85,34 @@ test("CGPA weights credits across years and excludes old versions, future, draft
   );
   assert.equal(invalid?.cumulativeGradePointAverage, undefined);
 });
+test("suppresses a historical partial grade only on the withheld subject without mutating it", async () => {
+  const old = {
+    ...course("BCA201", 4, 7),
+    grade: "B+",
+    percentage: 63.33,
+    status: "WITHHELD" as const,
+  };
+  const row = {
+    ...makeRow("second", 1, []),
+    subjects: [old, course("BCA202", 3, 9)],
+    status: "WITHHELD" as const,
+  };
+  const [result] = await enrichAcademicResults(
+    new InMemoryPlanningStore(),
+    "institution",
+    "main",
+    [row],
+    [run("second", 1, "2026-01-01")],
+  );
+  const subject = result?.subjects[0];
+  if (subject?.status !== "WITHHELD") throw new Error("Expected a withheld course");
+  assert.equal(subject.gradePoint, undefined);
+  assert.equal(subject.percentage, undefined);
+  assert.equal(subject.grade, undefined);
+  assert.equal(result?.subjects[1]?.gradePoint, 9);
+  assert.equal(old.grade, "B+");
+});
+
 test("historical results use the local code first and catalogue as fallback", async () => {
   const store = new InMemoryPlanningStore();
   for (const id of ["a", "b"]) {

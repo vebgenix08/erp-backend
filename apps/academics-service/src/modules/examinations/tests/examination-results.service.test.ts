@@ -948,6 +948,7 @@ test("combines two components of the same subject once and enforces the lab mini
   for (const [internal, written, status] of [
     [18, 68, "PASS"],
     [10, 60, "FAIL"],
+    [19, undefined, "WITHHELD"],
   ] as const) {
     const deps = await fixture();
     const store = deps.store;
@@ -1018,6 +1019,14 @@ test("combines two components of the same subject once and enforces the lab mini
           _id: row.id,
           version: 2,
           score: written,
+          ...(written === undefined ? { status: "ABSENT" } : {}),
+        });
+      if (collection === "examination_attendance" && written === undefined)
+        await store.replace(collection, tenantId, row.id, 1, {
+          ...row,
+          _id: row.id,
+          version: 2,
+          status: "ABSENT",
         });
     }
     await calculateExaminationResults(
@@ -1033,7 +1042,17 @@ test("combines two components of the same subject once and enforces the lab mini
       )
     ).results.items[0]!;
     assert.equal(result.subjects.length, 1);
-    assert.equal(result.subjects[0]!.percentage, internal + written);
+    if (written === undefined) {
+      const [raw] = await store.list("examination_results", tenantId, { eventId });
+      const subject = (raw!.subjects as Array<Record<string, unknown>>)[0]!;
+      assert.equal(subject.status, "WITHHELD");
+      assert.equal(subject.percentage, undefined);
+      assert.equal(subject.grade, undefined);
+      assert.equal(subject.gradePoint, undefined);
+      assert.equal(result.subjects[0]!.components[1]!.score, internal);
+    } else {
+      assert.equal(result.subjects[0]!.percentage, internal + written);
+    }
     assert.equal(result.status, status);
   }
 });

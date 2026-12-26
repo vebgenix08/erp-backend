@@ -158,11 +158,19 @@ export async function enrichAcademicResults<T extends HistoryRow>(
       text(reference?.localSubjectCode) ||
       codes.get(text(reference?.subjectCatalogueId));
     const curriculumSubjectId = s.curriculumSubjectId || reference?.id;
-    return {
+    const resolved = {
       ...s,
       ...(courseCode ? { courseCode } : {}),
       ...(curriculumSubjectId ? { curriculumSubjectId } : {}),
     };
+    // Older publications may contain a grade based on the scored components alone.
+    // Preserve the original marks and published record for the audit trail.
+    if (resolved.status === "WITHHELD") {
+      delete resolved.percentage;
+      delete resolved.grade;
+      delete resolved.gradePoint;
+    }
+    return resolved;
   }
   function program(row: HistoryRow) {
     const candidate = studentPrograms.get(row.candidateId);

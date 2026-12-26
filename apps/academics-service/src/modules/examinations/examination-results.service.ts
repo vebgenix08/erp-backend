@@ -303,18 +303,20 @@ function subjectResult(
         ?.weightagePercentage ?? 0),
     0,
   );
-  const percentage = weightTotal
-    ? round(
-        applicableComponents.reduce((sum, component) => {
-          const weight =
-            scheme.components.find((configured) => configured.id === component.componentId)
-              ?.weightagePercentage ?? 0;
-          return sum + Number(component.percentage ?? 0) * weight;
-        }, 0) / weightTotal,
-        scheme.decimalPlaces,
-        scheme.roundingMode,
-      )
-    : undefined;
+  // A partial score is not a final course grade when another component is withheld.
+  const percentage =
+    weightTotal && !resultComponents.some((item) => item.status === "WITHHELD")
+      ? round(
+          applicableComponents.reduce((sum, component) => {
+            const weight =
+              scheme.components.find((configured) => configured.id === component.componentId)
+                ?.weightagePercentage ?? 0;
+            return sum + Number(component.percentage ?? 0) * weight;
+          }, 0) / weightTotal,
+          scheme.decimalPlaces,
+          scheme.roundingMode,
+        )
+      : undefined;
   const status = statusFromComponents(resultComponents, percentage, scheme);
   const grade = percentage === undefined ? undefined : gradeFor(percentage, scheme);
   return {
