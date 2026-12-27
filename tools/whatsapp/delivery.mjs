@@ -6,6 +6,7 @@ export async function deliver(job, link, socket) {
     link.tenantId !== job.tenantId ||
     link.state !== "CONNECTED" ||
     link.generation !== job.generation ||
+    (job.automatic && !automaticAllowed(job, link)) ||
     !socket ||
     job.expiresAt <= new Date()
   )
@@ -27,4 +28,14 @@ export async function deliver(job, link, socket) {
   } catch {
     return "UNKNOWN";
   }
+}
+
+function automaticAllowed(job, link) {
+  const enabledAt =
+    job.kind === "RECEIPT"
+      ? link.receiptsSince
+      : job.kind === "ABSENCE"
+        ? link.absencesSince
+        : undefined;
+  return enabledAt instanceof Date && enabledAt <= job.createdAt;
 }

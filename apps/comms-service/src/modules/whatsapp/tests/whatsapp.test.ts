@@ -1,6 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reviewed, compose, requireAdmin, selection, whatsAppPhone } from "../whatsapp";
+import {
+  InMemoryEventPublisher,
+  publishParentNotice,
+  type ParentNoticeEvent,
+} from "@school-erp/events";
+import {
+  automaticSelection,
+  eligibleParents,
+  reviewed,
+  compose,
+  requireAdmin,
+  selection,
+  whatsAppPhone,
+} from "../whatsapp";
 const scope = selection({ campusId: "c", academicYearId: "y", kind: "RECEIPT", day: "2026-12-27" });
 const persons = [{ id: "student", name: "Riya", phone: "9876543210" }];
 const payments = [{ id: "p", studentId: "student", amount: 12500, receipt: "RCP/27/001" }];
@@ -47,4 +60,73 @@ test("bulk submission requires a fresh, reviewed, unique set of valid recipients
   for (const keys of [[], [key, key], [key, "stale"], new Array(101).fill(key), null])
     assert.throws(() => reviewed(rows, keys));
   assert.throws(() => reviewed([{ ...rows[0]!, ready: false }], [key]));
+});
+
+const now = new Date("2026-12-27T10:00:00Z");
+const linked = {
+  _id: "t",
+  tenantId: "t",
+  enabled: true,
+  state: "CONNECTED",
+  generation: "g",
+  receiptsSince: now,
+};
+const event: ParentNoticeEvent = {
+  id: "notice",
+  source: "erp.finance",
+  type: "finance.payment.recorded.v1",
+  tenantId: "t",
+  occurredAt: now.toISOString(),
+  data: { day: "2026-12-25", campusId: "c", academicYearId: "y", recordId: "payment-101" },
+};
+test("automated receipts carry the exact payment ID and the actual backdated payment day", async () => {
+  const publisher = new InMemoryEventPublisher();
+  const payment = {
+    id: "payment-101",
+    tenantId: "t",
+    campusId: "c",
+    academicYearId: "y",
+    studentName: "Private",
+    amountMinor: 50000,
+  };
+  await publishParentNotice(
+    "finance.payment.recorded.v1",
+    payment,
+    event.data.day,
+    now.toISOString(),
+    publisher,
+  );
+  assert.deepEqual(publisher.events[0]?.data, event.data);
+  const selection = automaticSelection(publisher.events[0] as ParentNoticeEvent, linked, now);
+  assert.equal(selection?.paymentId, "payment-101");
+  assert.equal(selection?.day, "2026-12-25");
+  assert.equal(selection?.kind, "RECEIPT");
+});
+test("no automation for disabled, stale, cross-tenant, disconnected or pre-opt-in events", () => {
+  for (const link of [
+    null,
+    { ...linked, tenantId: "x" },
+    { ...linked, enabled: false },
+    { ...linked, state: "DISCONNECTED" },
+    { ...linked, receiptsSince: new Date(+now + 1) },
+  ])
+    assert.equal(automaticSelection(event, link, now), null);
+  assert.equal(automaticSelection(event, linked, new Date(+now + 3600000)), null);
+  assert.throws(() => automaticSelection({ ...event, source: "erp.academics" }, linked, now));
+  assert.throws(() => automaticSelection({ ...event, type: "birthday" as never }, linked, now));
+});
+test("attendance is separately opted in, limited to the submitted class and deduplicated by day", () => {
+  const absence = {
+    ...event,
+    source: "erp.academics",
+    type: "academics.attendance.submitted.v1" as const,
+  };
+  assert.equal(automaticSelection(absence, linked, now), null);
+  const first = automaticSelection(absence, { ...linked, absencesSince: now }, now)!;
+  assert.equal(first.sessionId, event.data.recordId);
+  const rows = compose("t", first, [...persons, { id: "other", name: "Anil", phone: "" }], []);
+  assert.equal(eligibleParents(rows, new Set()).length, 1);
+  const later = compose("t", { ...first, sessionId: "next" }, persons, []);
+  assert.equal(eligibleParents(later, new Set([rows[0]!.id])).length, 0);
+  assert.notEqual(compose("t", { ...first, day: "2026-12-26" }, persons, [])[0]?.id, rows[0]?.id);
 });

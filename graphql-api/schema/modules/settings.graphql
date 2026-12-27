@@ -410,6 +410,8 @@ type TwilioMessagingChannelSettings {
 }
 type WhatsAppLink {
   enabled: Boolean!
+  autoReceipts: Boolean!
+  autoAbsences: Boolean!
   state: String!
   available: Boolean!
   sender: String

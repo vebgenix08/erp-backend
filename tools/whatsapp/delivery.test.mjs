@@ -61,3 +61,19 @@ test("an uncertain submission is never automatically retried", async () => {
   );
   assert.equal(calls, 1);
 });
+
+test("automatic work is cancelled after opt-out or re-enabling, including jobs already claimed", async () => {
+  const createdAt = new Date();
+  const candidate = { ...job, automatic: true, createdAt };
+  const socket = { sendMessage: async () => ({ key: { id: "one" } }) };
+  for (const current of [
+    link,
+    { ...link, absencesSince: new Date(+createdAt + 1) },
+    { ...link, receiptsSince: createdAt },
+  ])
+    assert.equal(await deliver(candidate, current, socket), "CANCELLED");
+  assert.equal(
+    await deliver(candidate, { ...link, absencesSince: createdAt }, socket),
+    "SUBMITTED",
+  );
+});

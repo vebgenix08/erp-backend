@@ -885,6 +885,36 @@ export class LambdaServicesStack extends Stack {
           }),
         ],
       });
+      // Reuse the dispatch queue. No phone numbers, names or documents go through EventBridge.
+      for (const producer of [
+        this.academicsGraphqlFunction,
+        this.financeGraphqlFunction,
+        this.financeRazorpayWebhookFunction,
+        financeRazorpayReconciliationFunction,
+      ]) {
+        producer.addEnvironment("PARENT_NOTICES_ENABLED", "true");
+        if (producer !== this.academicsGraphqlFunction) {
+          producer.addEnvironment("EVENT_BUS_NAME", props.eventBusName);
+          eventBus.grantPutEventsTo(producer);
+        }
+      }
+      for (const [id, source, type] of [
+        ["Payment", "erp.finance", "finance.payment.recorded.v1"],
+        ["Attendance", "erp.academics", "academics.attendance.submitted.v1"],
+      ] as const) {
+        new events.Rule(this, "WhatsApp" + id + "Notice", {
+          eventBus,
+          eventPattern: { source: [source], detailType: [type] },
+          targets: [
+            new eventTargets.SqsQueue(queue, {
+              message: events.RuleTargetInput.fromEventPath("$.detail"),
+              deadLetterQueue: dlq,
+              retryAttempts: 3,
+              maxEventAge: Duration.minutes(10),
+            }),
+          ],
+        });
+      }
       eventBus.grantPutEventsTo(this.commsGraphqlFunction);
       this.commsGraphqlFunction.addEnvironment("EVENT_BUS_NAME", props.eventBusName);
     }

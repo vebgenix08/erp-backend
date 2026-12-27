@@ -1,3 +1,4 @@
+import { InMemoryEventPublisher } from "@school-erp/events";
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { RequestContext } from "@school-erp/api";
@@ -372,7 +373,8 @@ test("teacher cannot add extra sessions outside their assignment or over timetab
 });
 
 test("teacher can save a draft, submit it once and cannot overwrite the submission", async () => {
-  const deps = await dependencies();
+  const noticePublisher = new InMemoryEventPublisher();
+  const deps = { ...(await dependencies()), noticePublisher };
   const draft = await saveTeacherAttendance(
     {
       date,
@@ -397,6 +399,7 @@ test("teacher can save a draft, submit it once and cannot overwrite the submissi
   );
   assert.equal(saved.status, "DRAFT");
   assert.equal(saved.version, 1);
+  assert.equal(noticePublisher.events.length, 0);
 
   const submitted = await saveTeacherAttendance(
     {
@@ -411,6 +414,14 @@ test("teacher can save a draft, submit it once and cannot overwrite the submissi
   );
   assert.equal(submitted.status, "SUBMITTED");
   assert.equal(submitted.version, 2);
+  assert.equal(noticePublisher.events.length, 1);
+  assert.equal(noticePublisher.events[0]?.type, "academics.attendance.submitted.v1");
+  assert.deepEqual(noticePublisher.events[0]?.data, {
+    recordId: submitted.id,
+    day: date,
+    campusId: submitted.campusId,
+    academicYearId: submitted.academicYearId,
+  });
 
   await assert.rejects(
     saveTeacherAttendance(
@@ -420,6 +431,20 @@ test("teacher can save a draft, submit it once and cannot overwrite the submissi
     ),
     /submitted attendance is locked/i,
   );
+  assert.equal(noticePublisher.events.length, 1);
+});
+
+test("present-only attendance does not create an absence alert", async () => {
+  const noticePublisher = new InMemoryEventPublisher();
+  const deps = { ...(await dependencies()), noticePublisher };
+  const roster = await getTeacherAttendanceWorkspace({ date }, context(), deps);
+  const students = roster.students.map((s) => ({ studentId: s.studentId, status: "PRESENT" }));
+  await saveTeacherAttendance(
+    { date, lessonId: "lesson-one", submit: true, students },
+    context(),
+    deps,
+  );
+  assert.equal(noticePublisher.events.length, 0);
 });
 
 test("attendance repository never returns another tenant record", async () => {

@@ -1244,6 +1244,8 @@ type TwilioMessagingChannelSettings {
 }
 type WhatsAppLink {
   enabled: Boolean!
+  autoReceipts: Boolean!
+  autoAbsences: Boolean!
   state: String!
   available: Boolean!
   sender: String
@@ -7232,6 +7234,7 @@ type Mutation {
   saveNumberingPolicy(input: SaveNumberingPolicyInput!): NumberingPolicy!
   updateNotificationPolicy(input: UpdateNotificationPolicyInput!): NotificationPolicy!
   setWhatsAppEnabled(enabled: Boolean!): Boolean!
+  setWhatsAppAutomation(receipts: Boolean!, absences: Boolean!): Boolean!
   connectWhatsApp(phone: String!): Boolean!
   disconnectWhatsApp: Boolean!
   queueWhatsAppBatch(input: WhatsAppSelection!, keys: [ID!]!): Int!

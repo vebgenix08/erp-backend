@@ -1,4 +1,4 @@
-import { releaseWhatsApp, whatsApp } from "../modules/whatsapp/whatsapp";
+import { scheduleParentNotices, releaseWhatsApp, whatsApp } from "../modules/whatsapp/whatsapp";
 import type { AuthContext } from "@school-erp/auth";
 import {
   hydrateConfiguredAuthorization,
@@ -117,6 +117,7 @@ export async function handleCommsGraphql(event: Event) {
     case "whatsAppLink":
     case "whatsAppPreview":
     case "setWhatsAppEnabled":
+    case "setWhatsAppAutomation":
     case "connectWhatsApp":
     case "disconnectWhatsApp":
     case "queueWhatsAppBatch":
@@ -164,7 +165,9 @@ export async function handler(event: Event) {
           !record.eventSourceARN?.endsWith(":whatsapp-dispatch-dev")
         )
           throw new BadRequestError("Unknown dispatch source.");
-        await releaseWhatsApp(JSON.parse(record.body));
+        const message = JSON.parse(record.body);
+        if (message?.type) await scheduleParentNotices(message);
+        else await releaseWhatsApp(message);
       }
       return;
     }

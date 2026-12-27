@@ -149,3 +149,43 @@ export function createRuntimeEventPublisher(source: string): EventPublisher {
     ...(env.AWS_REGION ? { region: env.AWS_REGION } : {}),
   });
 }
+
+type NoticeRecord = {
+  id: string;
+  tenantId: string;
+  campusId: string;
+  academicYearId: string;
+};
+export type ParentNoticeEvent = DomainEvent<
+  "finance.payment.recorded.v1" | "academics.attendance.submitted.v1",
+  { recordId: string; campusId: string; academicYearId: string; day: string }
+>;
+
+// Only publish after the business write is committed. A messaging outage must not
+// turn a successful payment or submitted attendance into an apparent failure.
+export async function publishParentNotice(
+  type: ParentNoticeEvent["type"],
+  record: NoticeRecord,
+  day: string,
+  occurredAt: string,
+  publisher?: EventPublisher,
+) {
+  const env = (globalThis as unknown as { process?: { env?: Record<string, string> } }).process
+    ?.env;
+  if (!publisher && env?.PARENT_NOTICES_ENABLED !== "true") return;
+  const source = type === "finance.payment.recorded.v1" ? "erp.finance" : "erp.academics";
+  const { id: recordId, tenantId, campusId, academicYearId } = record;
+  const event: ParentNoticeEvent = {
+    id: type + ":" + recordId,
+    source,
+    type,
+    tenantId,
+    occurredAt,
+    data: { recordId, campusId, academicYearId, day },
+  };
+  try {
+    await (publisher ?? createRuntimeEventPublisher(source)).publish(event);
+  } catch {
+    console.error("Could not publish parent notification", event.id);
+  }
+}

@@ -2,6 +2,9 @@ import { getCollection } from "@school-erp/mongodb";
 import { BadRequestError } from "@school-erp/errors";
 import type { StudentRecord, EnrollmentRecord } from "../students/students.model";
 import type { AttendanceSessionRecord } from "../attendance/attendance.model";
+export function recipientPhone(s: Pick<StudentRecord, "guardian" | "phone">, kind: unknown) {
+  return s.guardian?.phone || (kind === "BIRTHDAY" ? s.phone : "") || "";
+}
 export async function messageRecipients(scope: Record<string, unknown>) {
   const { tenantId, campusId, academicYearId, day, kind } = scope;
   if (
@@ -19,12 +22,25 @@ export async function messageRecipients(scope: Record<string, unknown>) {
   let ids: string[] = [];
   const absent = new Map<string, Set<string>>();
   if (kind === "ABSENCE") {
-    const sessions = await (await getCollection<AttendanceSessionRecord>("attendance_sessions"))
-      .find({ ...common, date: day, status: "SUBMITTED" })
+    const sessions = await (
+      await getCollection<AttendanceSessionRecord & { _id: string }>("attendance_sessions")
+    )
+      .find({
+        ...common,
+        date: day,
+        status: "SUBMITTED",
+        ...(typeof scope.sessionId === "string" ? { _id: scope.sessionId } : {}),
+        ...(typeof scope.absentStudentId === "string"
+          ? { "students.studentId": scope.absentStudentId }
+          : {}),
+      })
       .toArray();
     for (const s of sessions)
       for (const row of s.students)
-        if (row.status === "ABSENT") {
+        if (
+          row.status === "ABSENT" &&
+          (!scope.absentStudentId || scope.absentStudentId === row.studentId)
+        ) {
           const names = absent.get(row.studentId) ?? new Set<string>();
           names.add(s.subjectName || s.className || "Class");
           absent.set(row.studentId, names);
@@ -53,7 +69,7 @@ export async function messageRecipients(scope: Record<string, unknown>) {
     .map((s) => ({
       id: s.id,
       name: s.name,
-      phone: s.guardian?.phone || s.phone || "",
+      phone: recipientPhone(s, kind),
       detail: [...(absent.get(s.id) ?? [])].sort().join(", "),
     }));
 }

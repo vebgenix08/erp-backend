@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { BadRequestError, ConflictError, ForbiddenError } from "@school-erp/errors";
-import { createRuntimeEventPublisher } from "@school-erp/events";
+import { createRuntimeEventPublisher, type ParentNoticeEvent } from "@school-erp/events";
 import { getCollection, getMongoClient, withTransaction } from "@school-erp/mongodb";
 import { internalServiceInvoker } from "@school-erp/service-client";
 import type { TwilioMessagingContext } from "../twilio-messaging/twilio-messaging.model";
@@ -9,6 +9,9 @@ type Row = {
   tenantId: string;
   state: string;
   enabled?: boolean;
+  receiptsSince?: Date;
+  absencesSince?: Date;
+  automatic?: boolean;
   batch?: string;
   scope?: Scope;
   key?: string;
@@ -34,6 +37,9 @@ type Scope = {
   day: string;
   kind: string;
   search: string;
+  paymentId?: string;
+  sessionId?: string;
+  absentStudentId?: string;
 };
 const env = (globalThis as unknown as { process: { env: Record<string, string> } }).process.env;
 export function whatsAppPhone(input: unknown) {
@@ -196,7 +202,7 @@ export async function whatsApp(
               ? { state: "DISCONNECTING" }
               : {}),
           },
-          $unset: { phone: 1, code: 1 },
+          $unset: { phone: 1, code: 1, receiptsSince: 1, absencesSince: 1 },
         },
       );
       await jobs.updateMany(
@@ -211,8 +217,51 @@ export async function whatsApp(
   }
   if (!link?.enabled) {
     if (field === "whatsAppLink")
-      return { enabled: false, state: "DISCONNECTED", available: false, deliveries: [] };
+      return {
+        enabled: false,
+        autoReceipts: false,
+        autoAbsences: false,
+        state: "DISCONNECTED",
+        available: false,
+        deliveries: [],
+      };
     throw new ForbiddenError("Enable WhatsApp in notification settings first.");
+  }
+  if (field === "setWhatsAppAutomation") {
+    const { receipts, absences } = args;
+    if (typeof receipts !== "boolean" || typeof absences !== "boolean")
+      throw new BadRequestError("Choose which notifications to send.");
+    const disabled = [...(receipts ? [] : ["RECEIPT"]), ...(absences ? [] : ["ABSENCE"])];
+    const result = await links.updateOne(
+      { _id: tenantId, tenantId, enabled: true, state: { $ne: "DISCONNECTING" } },
+      {
+        $set: {
+          updatedAt: now,
+          ...(receipts ? { receiptsSince: link.receiptsSince ?? now } : {}),
+          ...(absences ? { absencesSince: link.absencesSince ?? now } : {}),
+        },
+        ...(disabled.length
+          ? {
+              $unset: {
+                ...(!receipts ? { receiptsSince: 1 as const } : {}),
+                ...(!absences ? { absencesSince: 1 as const } : {}),
+              },
+            }
+          : {}),
+      },
+    );
+    if (!result.matchedCount) throw new ConflictError("Refresh the WhatsApp settings.");
+    if (disabled.length)
+      await jobs.updateMany(
+        {
+          tenantId,
+          automatic: true,
+          kind: { $in: disabled },
+          state: { $in: ["SCHEDULED", "QUEUED"] },
+        },
+        { $set: { state: "CANCELLED" }, $unset: { payload: 1 } },
+      );
+    return true;
   }
   if (field === "whatsAppLink") {
     const active =
@@ -227,6 +276,8 @@ export async function whatsApp(
       .toArray();
     return {
       enabled: true,
+      autoReceipts: !!link.receiptsSince,
+      autoAbsences: !!link.absencesSince,
       available,
       state: link?.state ?? "DISCONNECTED",
       sender: link?.sender,
@@ -264,6 +315,8 @@ export async function whatsApp(
       _id: tenantId,
       tenantId,
       enabled: true,
+      ...(link.receiptsSince ? { receiptsSince: now } : {}),
+      ...(link.absencesSince ? { absencesSince: now } : {}),
       lastPairAt: now,
       state: "REQUESTED",
       phone,
@@ -311,10 +364,89 @@ export async function whatsApp(
   if (!available || link?.state !== "CONNECTED" || !link.generation)
     throw new ConflictError("Connect a WhatsApp device first.");
   const selected = reviewed(rows, field === "queueWhatsApp" ? [args.key] : args.keys);
-  const generation = link.generation;
+  const count = await schedule(tenantId, userId, scope, link.generation, selected);
+  return field === "queueWhatsApp" ? true : count;
+}
+
+type Candidate = ReturnType<typeof compose>[number];
+const automationField = (kind: string) => (kind === "RECEIPT" ? "receiptsSince" : "absencesSince");
+
+export function automaticSelection(event: ParentNoticeEvent, link: Row | null, now = new Date()) {
+  const kind =
+    event.type === "finance.payment.recorded.v1" && event.source === "erp.finance"
+      ? "RECEIPT"
+      : event.type === "academics.attendance.submitted.v1" && event.source === "erp.academics"
+        ? "ABSENCE"
+        : undefined;
+  if (!kind || !event.tenantId || !event.data?.recordId || typeof event.data.recordId !== "string")
+    throw new BadRequestError("Unknown parent notification.");
+  const since = link?.[automationField(kind)];
+  const at = Date.parse(event.occurredAt);
+  if (
+    !link?.enabled ||
+    link.tenantId !== event.tenantId ||
+    !link.generation ||
+    link.state !== "CONNECTED" ||
+    !since ||
+    !Number.isFinite(at) ||
+    at < since.getTime() ||
+    now.getTime() - at >= 3600000 ||
+    at > now.getTime() + 60000
+  )
+    return null;
+  const { recordId, campusId, academicYearId, day } = event.data;
+  return {
+    ...selection({ kind, campusId, academicYearId, day }),
+    ...(kind === "RECEIPT" ? { paymentId: recordId } : { sessionId: recordId }),
+  };
+}
+
+export function eligibleParents(rows: Candidate[], existing: Set<string>) {
+  return rows.filter((r) => r.ready && !existing.has(r.id));
+}
+
+export async function scheduleParentNotices(event: ParentNoticeEvent) {
+  const tenantId = event.tenantId;
+  if (typeof tenantId !== "string" || !tenantId) throw new BadRequestError("Institution required.");
+  const links = await getCollection<Row>("comms_wa_links");
+  const link = await links.findOne({ _id: tenantId, tenantId });
+  const scope = automaticSelection(event, link);
+  if (!scope || !link?.generation || !link.requestedBy) return;
+  const rows = await messages(tenantId, scope);
+  if (!rows.length) return;
+  const jobs = await getCollection<Row>("comms_wa_outbox");
+  const existing = await jobs.distinct("_id", {
+    tenantId,
+    _id: { $in: rows.map((row) => row.id) },
+    state: { $nin: ["CANCELLED", "EXPIRED", "FAILED"] },
+  });
+  const eligible = eligibleParents(rows, new Set(existing));
+  for (let offset = 0; offset < eligible.length; offset += 100) {
+    await schedule(
+      tenantId,
+      link.requestedBy,
+      scope,
+      link.generation,
+      eligible.slice(offset, offset + 100),
+      new Date(event.occurredAt),
+    );
+  }
+}
+
+async function schedule(
+  tenantId: string,
+  userId: string,
+  scope: Scope,
+  generation: string,
+  selected: Candidate[],
+  triggeredAt?: Date,
+) {
+  const now = new Date();
+  const links = await getCollection<Row>("comms_wa_links");
+  const jobs = await getCollection<Row>("comms_wa_outbox");
   const publisher = createRuntimeEventPublisher("erp.comms");
   const batch = randomUUID(),
-    expiry = new Date(now.getTime() + 3600000);
+    expiry = new Date((triggeredAt ?? now).getTime() + 3600000);
   const scheduled = selected.map((row, sequence) => ({
     _id: row.id,
     tenantId,
@@ -322,7 +454,8 @@ export async function whatsApp(
     generation,
     batch,
     sequence,
-    scope,
+    scope: scope.kind === "ABSENCE" ? { ...scope, absentStudentId: row.studentId } : scope,
+    ...(triggeredAt ? { automatic: true } : {}),
     key: row.key,
     kind: scope.kind,
     recipient: row.recipient,
@@ -340,6 +473,7 @@ export async function whatsApp(
             _id: tenantId,
             tenantId,
             generation,
+            ...(triggeredAt ? { [automationField(scope.kind)]: { $lte: triggeredAt } } : {}),
             enabled: true,
             state: "CONNECTED",
           },
@@ -387,7 +521,7 @@ export async function whatsApp(
       "Could not schedule the messages. Refresh recent activity before retrying.",
     );
   }
-  return field === "queueWhatsApp" ? true : scheduled.length;
+  return scheduled.length;
 }
 
 export function reviewed(rows: ReturnType<typeof compose>, keys: unknown) {
@@ -428,7 +562,14 @@ export async function releaseWhatsApp(input: { id?: unknown; batch?: unknown }) 
   if (!scope || !job.expiresAt || job.expiresAt <= new Date() || !generation || !requestedBy)
     return cancel();
   const links = await getCollection<Row>("comms_wa_links");
-  const valid = { _id: tenantId, tenantId, enabled: true, generation, state: "CONNECTED" };
+  const valid = {
+    _id: tenantId,
+    tenantId,
+    enabled: true,
+    generation,
+    state: "CONNECTED",
+    ...(job.automatic ? { [automationField(scope.kind)]: { $lte: job.createdAt } } : {}),
+  };
   if (!(await links.findOne(valid))) return cancel();
   const row = (await messages(tenantId, scope)).find(
     (r) => r.id === job._id && r.key === job.key && r.ready,
@@ -440,6 +581,7 @@ export async function releaseWhatsApp(input: { id?: unknown; batch?: unknown }) 
         paymentId: row.paymentId,
         actorId: requestedBy,
         allowedStudentIds: [row.studentId],
+        requireSuccessful: true,
       })
     : undefined;
   if (row.paymentId && !pdf?.base64?.startsWith("JVBER"))

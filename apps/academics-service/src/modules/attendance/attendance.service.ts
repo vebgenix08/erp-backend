@@ -1,3 +1,4 @@
+import { publishParentNotice, type EventPublisher } from "@school-erp/events";
 import type { RequestContext } from "@school-erp/api";
 import { hasPermission, requirePermission } from "@school-erp/auth";
 import { BadRequestError, ConflictError, NotFoundError, ValidationError } from "@school-erp/errors";
@@ -27,6 +28,7 @@ import {
 
 export interface AttendanceServiceDependencies extends TeacherWorkloadDependencies {
   repository?: AttendanceRepository;
+  noticePublisher?: EventPublisher;
   students?: StudentRepository | Promise<StudentRepository>;
   workspaceReader?: typeof getTeacherWorkloadWorkspace;
   now?: () => Date;
@@ -480,7 +482,21 @@ export async function saveTeacherAttendance(
     updatedAt: timestamp,
     ...(input.submit ? { submittedBy: userId, submittedAt: timestamp } : {}),
   };
-  return (deps.repository ?? attendanceRepository()).save(record, existing?.version);
+  const saved = await (deps.repository ?? attendanceRepository()).save(record, existing?.version);
+  if (
+    saved.status === "SUBMITTED" &&
+    saved.submittedAt &&
+    saved.students.some((s) => s.status === "ABSENT")
+  ) {
+    await publishParentNotice(
+      "academics.attendance.submitted.v1",
+      saved,
+      saved.date,
+      saved.submittedAt,
+      deps.noticePublisher,
+    );
+  }
+  return saved;
 }
 
 export async function correctTeacherAttendance(

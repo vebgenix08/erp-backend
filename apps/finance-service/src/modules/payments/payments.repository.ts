@@ -8,7 +8,8 @@ import {
   withTransaction,
 } from "@school-erp/mongodb";
 import { issueConfiguredNumber, synchronizeConfiguredNumber } from "@school-erp/service-client";
-import { paymentDateBoundary } from "../../lib/india-date";
+import { publishParentNotice } from "@school-erp/events";
+import { indiaCalendarDate, paymentDateBoundary } from "../../lib/india-date";
 import type { FeeOrderRecord } from "../fee-orders/fee-orders.model";
 import { feeStructureLabel } from "../fee-orders/fee-orders.mapper";
 import {
@@ -407,7 +408,7 @@ class MongoPaymentRepository implements PaymentRepository {
         | undefined;
       for (let receiptAttempt = 0; receiptAttempt < 3; receiptAttempt += 1) {
         try {
-          return await withTransaction(
+          const payment = await withTransaction(
             async (session) => {
               const options = session ? { session } : {};
               const documents = await this.orders
@@ -503,6 +504,13 @@ class MongoPaymentRepository implements PaymentRepository {
               context: { tenantId: normalizedTenant, userId: actorId },
             },
           );
+          await publishParentNotice(
+            "finance.payment.recorded.v1",
+            payment,
+            indiaCalendarDate(payment.paidAt),
+            payment.createdAt.toISOString(),
+          );
+          return payment;
         } catch (error) {
           if (isDuplicateReceiptNumber(error) && receiptAttempt < 2) {
             if (!receiptContext) throw error;

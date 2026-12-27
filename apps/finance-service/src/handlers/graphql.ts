@@ -16,6 +16,7 @@ import {
   listPaymentPage,
   listPayments,
 } from "../modules/payments/payments.service";
+import { indiaCalendarDate } from "../lib/india-date";
 import { paymentRepository } from "../modules/payments/payments.repository";
 import {
   createFeeHead,
@@ -288,17 +289,23 @@ export async function handler(event: Event) {
         campusId = internalText(p, "campusId"),
         academicYearId = internalText(p, "academicYearId");
       const search = typeof p.search === "string" ? p.search.trim() : "";
-      const rows = await (
-        await paymentRepository()
-      ).list(tenantId, {
-        campusId,
-        academicYearId,
-        status: "SUCCESS",
-        paidFrom: day,
-        paidTo: day,
-        limit: 100,
-        ...(search ? { search } : {}),
-      });
+      const repo = await paymentRepository();
+      // Automatic receipts must not depend on the first page of a day's payments.
+      const paymentId = typeof p.paymentId === "string" ? p.paymentId : undefined;
+      const payment = paymentId ? await repo.getById(tenantId, paymentId) : null;
+      const rows = paymentId
+        ? payment && indiaCalendarDate(payment.paidAt) === day
+          ? [payment]
+          : []
+        : await repo.list(tenantId, {
+            campusId,
+            academicYearId,
+            status: "SUCCESS",
+            paidFrom: day,
+            paidTo: day,
+            limit: 100,
+            ...(search ? { search } : {}),
+          });
       return {
         result: rows
           .filter(
@@ -346,7 +353,12 @@ export async function handler(event: Event) {
       const actorId = internalText(payload, "actorId");
       const allowedStudentIds = internalStudentIds(payload);
       const payment = await (await paymentRepository()).getById(tenantId, paymentId);
-      if (!payment || !allowedStudentIds.includes(payment.studentId))
+      if (
+        !payment ||
+        !allowedStudentIds.includes(payment.studentId) ||
+        (payload.requireSuccessful === true &&
+          (payment.status !== "SUCCESS" || payment.reversedMinor))
+      )
         throw new NotFoundError("receipt was not found for a linked student");
       const document = await getReceiptDocument(
         paymentId,
