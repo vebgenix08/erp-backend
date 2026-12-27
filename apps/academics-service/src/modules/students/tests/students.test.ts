@@ -7,7 +7,7 @@ import { InMemoryEventPublisher, type StudentProfileUpdatedEvent } from "@school
 import type { RequestContext } from "@school-erp/api";
 import { InMemoryClassRepository } from "../../classes/classes.repository";
 import { InMemorySectionRepository } from "../../sections/sections.repository";
-import { InMemoryStudentRepository } from "../students.repository";
+import { InMemoryStudentRepository, studentRepositoryProvider } from "../students.repository";
 import {
   changeStudentEnrollment,
   createStudentFromAdmission as createStudentFromAdmissionUseCase,
@@ -838,6 +838,23 @@ test("generates and regenerates roll numbers only inside the selected section", 
   assert.equal(regenerated.students[0]?.enrollment.rollNumber, "02");
 });
 
+test("concurrent portal requests share startup and recover from one failed repository initialization", async () => {
+  let attempts = 0;
+  const create = studentRepositoryProvider(async () => {
+    if (++attempts === 1) throw new Error("Index build interrupted");
+    return new InMemoryStudentRepository();
+  });
+  const parallel = await Promise.allSettled([create(), create()]);
+  assert.deepEqual(
+    parallel.map((t) => t.status),
+    ["rejected", "rejected"],
+  );
+  assert.equal(attempts, 1);
+  const [first, second] = await Promise.all([create(), create()]);
+  assert.equal(first, second);
+  assert.equal(attempts, 2);
+});
+
 test("four degree intakes share a year, preserve placements and isolate school and PU programmes", async () => {
   const ctx = context(),
     store = new InMemoryPlanningStore(),
@@ -922,6 +939,27 @@ test("four degree intakes share a year, preserve placements and isolate school a
   const second = await changeStudentEnrollment(student.id, move, ctx, deps);
   assert.equal(second.enrollment.degree?.batchId, original.batchId);
   assert.equal(second.enrollment.degree?.semesterNumber, 2);
+  const filtered = await listStudentPage(
+    ctx,
+    { campusId, academicYearId: "2021", batchId: original.batchId, semesterNumber: 1 },
+    deps,
+  );
+  assert.equal(filtered.total, 0);
+  assert.deepEqual(filtered.degreeOptions, [
+    {
+      batchId: original.batchId,
+      batchName: original.batchName,
+      classId: ids[1],
+      semesterNumber: 2,
+      studyYear: 1,
+    },
+  ]);
+  const otherClass = await listStudentPage(
+    ctx,
+    { campusId, academicYearId: "2021", classId: ids[0] },
+    deps,
+  );
+  assert.deepEqual(otherClass.degreeOptions, []);
   await assert.rejects(() => changeStudentEnrollment(student.id, move, ctx, deps), /Refresh/);
   await assert.rejects(
     () =>

@@ -518,6 +518,9 @@ class MongoPlanningStore implements PlanningStore {
         return createMongoCollectionAdapter(collection);
       })();
       this.adapters.set(name, adapter);
+      void adapter.catch(() => {
+        if (this.adapters.get(name) === adapter) this.adapters.delete(name);
+      });
     }
     return adapter;
   }

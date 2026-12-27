@@ -143,6 +143,13 @@ export interface StudentListFilter {
 export type StudentSortField = "name" | "admissionNumber" | "registrationNumber" | "createdAt";
 export type SortDirection = "ASC" | "DESC";
 export interface StudentPage {
+  degreeOptions?: Array<{
+    batchId: string;
+    batchName: string;
+    classId: string;
+    semesterNumber: number;
+    studyYear: number;
+  }>;
   items: StudentWithEnrollment[];
   overall: StudentDirectorySummary;
   page: number;

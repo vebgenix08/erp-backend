@@ -5922,7 +5922,15 @@ enum StudentSortField {
   registrationNumber
   createdAt
 }
+type StudentDegreeOption {
+  batchId: ID!
+  batchName: String!
+  classId: ID!
+  semesterNumber: Int!
+  studyYear: Int!
+}
 type StudentPage {
+  degreeOptions: [StudentDegreeOption!]
   items: [Student!]!
   overall: StudentDirectorySummary!
   page: Int!

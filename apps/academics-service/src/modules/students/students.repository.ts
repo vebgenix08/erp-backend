@@ -140,6 +140,33 @@ const pair = (student: StudentRecord, enrollment: EnrollmentRecord): StudentWith
   student: cloneStudent(student),
   enrollment: cloneEnrollment(enrollment),
 });
+// Build choices from the whole scoped enrolment set, not just the visible page.
+function degreeOptions(enrollments: EnrollmentRecord[], filter: StudentListFilter) {
+  const unique = new Map<
+    string,
+    {
+      batchId: string;
+      batchName: string;
+      classId: string;
+      semesterNumber: number;
+      studyYear: number;
+    }
+  >();
+  for (const row of enrollments) {
+    if (
+      !row.degree ||
+      (filter.classId && filter.classId !== row.classId) ||
+      (filter.sectionId && filter.sectionId !== row.sectionId)
+    )
+      continue;
+    const { batchId, batchName, semesterNumber, studyYear, semesterId } = row.degree;
+    unique.set(semesterId, { batchId, batchName, semesterNumber, studyYear, classId: row.classId });
+  }
+  return Array.from(unique.values()).sort(
+    (l, r) => r.batchName.localeCompare(l.batchName) || l.semesterNumber - r.semesterNumber,
+  );
+}
+
 export class InMemoryStudentRepository implements StudentRepository {
   private readonly students = new Map<string, StudentRecord>();
   private readonly enrollments = new Map<string, EnrollmentRecord>();
@@ -351,6 +378,10 @@ export class InMemoryStudentRepository implements StudentRepository {
     };
     return {
       items: rows.slice(offset, offset + pageSize),
+      degreeOptions: degreeOptions(
+        scopedRows.map((row) => row.enrollment),
+        filter,
+      ),
       overall,
       page,
       pageSize,
@@ -827,8 +858,10 @@ class MongoStudentRepository implements StudentRepository {
       inactive: overallInactive,
       missingSection: overallMissingSection,
     };
+    const terms = degreeOptions(overallEnrollments, filter);
     if (!enrollments.length)
       return {
+        degreeOptions: terms,
         items: [],
         overall,
         page,
@@ -871,6 +904,7 @@ class MongoStudentRepository implements StudentRepository {
       .toArray();
     return {
       items: students.map((student) => pair(student, enrollmentByStudent.get(student.id)!)),
+      degreeOptions: terms,
       overall,
       page,
       pageSize,
@@ -1170,7 +1204,7 @@ export async function createStudentRepository(
     { tenantId: 1, "degree.batchId": 1, "degree.semesterNumber": 1, status: 1 },
     { partialFilterExpression: { degree: { $exists: true } } },
   );
-  await enrollments.dropIndex("tenantId_1_studentId_1_academicYearId_1").catch(() => undefined);
+  // A Lambda cold start must never drop an index that another instance is building.
   await enrollments.createIndex(
     { tenantId: 1, studentId: 1 },
     {
@@ -1209,8 +1243,14 @@ export async function createStudentRepository(
     env,
   );
 }
-let singleton: Promise<StudentRepository> | undefined;
-export function studentRepository() {
-  singleton ??= createStudentRepository();
-  return singleton;
+export function studentRepositoryProvider(create: () => Promise<StudentRepository>) {
+  let pending: Promise<StudentRepository> | undefined;
+  return () => {
+    pending ??= create().catch((error: unknown) => {
+      pending = undefined;
+      throw error;
+    });
+    return pending;
+  };
 }
+export const studentRepository = studentRepositoryProvider(createStudentRepository);
