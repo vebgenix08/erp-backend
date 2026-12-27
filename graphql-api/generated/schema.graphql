@@ -1243,6 +1243,7 @@ type TwilioMessagingChannelSettings {
   contentTemplateSid: String
 }
 type WhatsAppLink {
+  enabled: Boolean!
   state: String!
   available: Boolean!
   sender: String
@@ -7230,6 +7231,7 @@ type Mutation {
   archiveTenantTemplate(id: ID!): Boolean!
   saveNumberingPolicy(input: SaveNumberingPolicyInput!): NumberingPolicy!
   updateNotificationPolicy(input: UpdateNotificationPolicyInput!): NotificationPolicy!
+  setWhatsAppEnabled(enabled: Boolean!): Boolean!
   connectWhatsApp(phone: String!): Boolean!
   disconnectWhatsApp: Boolean!
   queueWhatsApp(input: WhatsAppSelection!, key: ID!): Boolean!

@@ -155,6 +155,7 @@ export class AppSyncStack extends Stack {
       "registerPushSubscription",
       "removePushSubscription",
       "sendTestPushNotification",
+      "setWhatsAppEnabled",
       "connectWhatsApp",
       "disconnectWhatsApp",
       "queueWhatsApp",

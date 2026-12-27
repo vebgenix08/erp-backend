@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 export async function deliver(job, link, socket) {
   if (
     !link ||
+    link.enabled !== true ||
     link.tenantId !== job.tenantId ||
     link.state !== "CONNECTED" ||
     link.generation !== job.generation ||

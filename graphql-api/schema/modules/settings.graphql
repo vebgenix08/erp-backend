@@ -409,6 +409,7 @@ type TwilioMessagingChannelSettings {
   contentTemplateSid: String
 }
 type WhatsAppLink {
+  enabled: Boolean!
   state: String!
   available: Boolean!
   sender: String

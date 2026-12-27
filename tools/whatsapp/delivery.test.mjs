@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { deliver } from "./delivery.mjs";
-const link = { tenantId: "one", generation: "link1", state: "CONNECTED" };
+const link = { enabled: true, tenantId: "one", generation: "link1", state: "CONNECTED" };
 const job = {
   ...link,
   expiresAt: new Date(Date.now() + 20000),
@@ -15,6 +15,13 @@ test("does not use another tenant, stale connection or expired queue item", asyn
       "CANCELLED",
     );
   }
+});
+test("rejects disabled modules even when a connection was previously active", async () => {
+  for (const enabled of [undefined, false])
+    assert.equal(
+      await deliver(job, { ...link, enabled }, { sendMessage: () => assert.fail() }),
+      "CANCELLED",
+    );
 });
 test("receipts require a PDF and one recipient", async () => {
   const calls = [];

@@ -116,6 +116,7 @@ export async function handleCommsGraphql(event: Event) {
       return sendTestPushNotification(requiredEndpoint(event), tenantUserContext(event));
     case "whatsAppLink":
     case "whatsAppPreview":
+    case "setWhatsAppEnabled":
     case "connectWhatsApp":
     case "disconnectWhatsApp":
     case "queueWhatsApp":

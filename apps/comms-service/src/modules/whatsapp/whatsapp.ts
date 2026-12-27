@@ -7,6 +7,8 @@ type Row = {
   _id: string;
   tenantId: string;
   state: string;
+  enabled?: boolean;
+  lastPairAt?: Date;
   sender?: string;
   phone?: string;
   generation?: string;
@@ -163,6 +165,49 @@ export async function whatsApp(
   });
   const available = Boolean(heartbeat);
   const now = new Date();
+  if (field === "setWhatsAppEnabled") {
+    if (typeof args.enabled !== "boolean") throw new BadRequestError("Choose a module status.");
+    if (args.enabled) {
+      if (link?.state === "DISCONNECTING")
+        throw new ConflictError("Wait until the previous phone disconnects.");
+      await links.updateOne(
+        { _id: tenantId, tenantId, state: { $ne: "DISCONNECTING" } },
+        {
+          $set: { enabled: true, requestedBy: userId, updatedAt: now },
+          $setOnInsert: { state: "DISCONNECTED" },
+        },
+        { upsert: true },
+      );
+    } else {
+      await links.updateOne(
+        { _id: tenantId, tenantId },
+        {
+          $set: {
+            enabled: false,
+            requestedBy: userId,
+            updatedAt: now,
+            ...(link?.state !== "DISCONNECTED" && link?.generation
+              ? { state: "DISCONNECTING" }
+              : {}),
+          },
+          $unset: { phone: 1, code: 1 },
+        },
+      );
+      await jobs.updateMany(
+        { tenantId, state: "QUEUED" },
+        {
+          $set: { state: "CANCELLED", purgeAt: new Date(Date.now() + 30 * 86400000) },
+          $unset: { payload: 1 },
+        },
+      );
+    }
+    return true;
+  }
+  if (!link?.enabled) {
+    if (field === "whatsAppLink")
+      return { enabled: false, state: "DISCONNECTED", available: false, deliveries: [] };
+    throw new ForbiddenError("Enable WhatsApp in notification settings first.");
+  }
   if (field === "whatsAppLink") {
     const active =
       link?.expiresAt &&
@@ -175,6 +220,7 @@ export async function whatsApp(
       .limit(12)
       .toArray();
     return {
+      enabled: true,
       available,
       state: link?.state ?? "DISCONNECTED",
       sender: link?.sender,
@@ -193,7 +239,10 @@ export async function whatsApp(
     );
     await jobs.updateMany(
       { tenantId, state: "QUEUED" },
-      { $set: { state: "CANCELLED" }, $unset: { payload: 1 } },
+      {
+        $set: { state: "CANCELLED", purgeAt: new Date(Date.now() + 30 * 86400000) },
+        $unset: { payload: 1 },
+      },
     );
     return true;
   }
@@ -203,11 +252,13 @@ export async function whatsApp(
     if (!phone) throw new BadRequestError("Enter a valid number with country code.");
     if (link && link.state !== "DISCONNECTED" && link.state !== "FAILED")
       throw new ConflictError("Disconnect the existing device first.");
-    if (link?.updatedAt && now.getTime() - link.updatedAt.getTime() < 30000)
+    if (link.lastPairAt && now.getTime() - link.lastPairAt.getTime() < 30000)
       throw new ConflictError("Please wait 30 seconds before pairing again.");
     const row = {
       _id: tenantId,
       tenantId,
+      enabled: true,
+      lastPairAt: now,
       state: "REQUESTED",
       phone,
       sender: mask(phone),
@@ -216,9 +267,9 @@ export async function whatsApp(
       expiresAt: new Date(Date.now() + 120000),
       generation: randomUUID(),
     };
-    if (!link) await links.insertOne(row);
-    else if (
-      !(await links.replaceOne({ _id: tenantId, tenantId, state: link.state }, row)).matchedCount
+    if (
+      !(await links.replaceOne({ _id: tenantId, tenantId, enabled: true, state: link.state }, row))
+        .matchedCount
     )
       throw new ConflictError("Refresh the device status.");
     return true;

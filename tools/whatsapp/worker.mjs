@@ -8,6 +8,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
 import process from "node:process";
+import dns from "node:dns";
 import { deliver } from "./delivery.mjs";
 const { WA_MONGO_URI, WA_STAGE } = process.env;
 if (!WA_MONGO_URI || WA_STAGE !== "dev")
@@ -15,7 +16,31 @@ if (!WA_MONGO_URI || WA_STAGE !== "dev")
 process.umask(0o077);
 const root = resolve(homedir(), ".vebgenix", "whatsapp-dev");
 await mkdir(root, { recursive: true, mode: 0o700 });
-const client = new MongoClient(WA_MONGO_URI, { maxPoolSize: 4, serverSelectionTimeoutMS: 6000 });
+// Optional process-local DNS resolver for development networks without SRV support.
+const resolvers = process.env.WA_DNS_SERVERS?.split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+if (resolvers?.length) dns.setServers(resolvers);
+const client = new MongoClient(WA_MONGO_URI, {
+  maxPoolSize: 4,
+  serverSelectionTimeoutMS: 12000,
+  ...(resolvers?.length
+    ? {
+        family: 4,
+        lookup: (host, options, done) => {
+          dns.resolve4(host, (error, ips) => {
+            if (error) return done(error);
+            if (options.all)
+              return done(
+                null,
+                ips.map((address) => ({ address, family: 4 })),
+              );
+            done(null, ips[0], 4);
+          });
+        },
+      }
+    : {}),
+});
 await client.connect();
 const db = client.db("comms-service_dev");
 const links = db.collection("comms_wa_links"),
@@ -50,6 +75,7 @@ async function update(row, state, extra = {}) {
       _id: row._id,
       tenantId: row.tenantId,
       generation: row.generation,
+      enabled: true,
       state: { $ne: "DISCONNECTING" },
     },
     {
@@ -146,6 +172,7 @@ async function tick() {
     .toArray()) {
     if (row._id !== row.tenantId || !row.generation) continue;
     if (
+      row.enabled !== true ||
       row.state === "DISCONNECTING" ||
       row.state === "FAILED" ||
       (["PAIRING", "REQUESTED"].includes(row.state) && row.expiresAt <= now)
@@ -186,7 +213,21 @@ for (const name of ["SIGINT", "SIGTERM"])
 console.log("Development connector ready");
 try {
   while (running) {
-    await tick();
+    try {
+      await tick();
+    } catch (error) {
+      if (
+        ![
+          "MongoNetworkError",
+          "MongoNetworkTimeoutError",
+          "MongoServerSelectionError",
+          "MongoNotConnectedError",
+        ].includes(error?.name)
+      )
+        throw error;
+      console.warn("Connector disconnected. Retrying after a database network error.");
+      await wait(6000);
+    }
     await wait(4000);
   }
 } finally {
