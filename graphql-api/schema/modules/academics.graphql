@@ -4497,6 +4497,9 @@ enum StudentStatus {
   TRANSFERRED
 }
 enum EnrollmentStatus {
+  INTERRUPTED
+  ON_BREAK
+  FINISHED
   ACTIVE
   COMPLETED
   CANCELLED
@@ -4538,7 +4541,35 @@ input DegreeBatchInput {
   version: Int!
   semesters: [DegreeSemesterInput!]!
 }
+type DegreeCourseAttempt {
+  resultId: ID!
+  offeringId: ID!
+  courseCode: String
+  subjectName: String!
+  credits: Float
+  grade: String
+  gradePoint: Float
+  gradePointAverage: Float
+  cumulativeGradePointAverage: Float
+  publishedAt: AWSDateTime!
+  exam: String!
+  status: String!
+  academicYearId: ID!
+  classId: ID!
+  eligible: Boolean!
+  registered: Boolean!
+  version: Int!
+}
+input DegreeBacklogInput {
+  studentId: ID!
+  resultId: ID!
+  offeringId: ID!
+  version: Int!
+  register: Boolean!
+}
 type DegreePlacement {
+  calendarYear: Int
+  entry: String
   startDate: AWSDate!
   endDate: AWSDate!
   batchId: ID!
@@ -4643,6 +4674,7 @@ input StudentFilter {
   sortDirection: SortDirection
 }
 input ChangeStudentEnrollmentInput {
+  degreeAction: String
   batchId: ID
   semesterNumber: Int
   expectedEnrollmentId: ID

@@ -144,6 +144,9 @@ export class AppSyncStack extends Stack {
       typeName: "Query",
       fieldName: "pushNotificationStatus",
     });
+    for (const fieldName of ["whatsAppLink", "whatsAppPreview"]) {
+      commsDataSource.createResolver("CommsQuery" + fieldName, { typeName: "Query", fieldName });
+    }
     commsDataSource.createResolver("CommsQueryTwilioMessagingIntegration", {
       typeName: "Query",
       fieldName: "twilioMessagingIntegration",
@@ -152,6 +155,9 @@ export class AppSyncStack extends Stack {
       "registerPushSubscription",
       "removePushSubscription",
       "sendTestPushNotification",
+      "connectWhatsApp",
+      "disconnectWhatsApp",
+      "queueWhatsApp",
       "saveTwilioMessagingIntegration",
       "testTwilioMessagingConnection",
       "sendTwilioIntegrationTestMessage",
@@ -302,6 +308,7 @@ export class AppSyncStack extends Stack {
       "academicPrograms",
       "degreeBatches",
       "degreeHistory",
+      "degreeAcademicRecord",
       "academicClasses",
       "academicSections",
       "academicSubjects",
@@ -536,6 +543,7 @@ export class AppSyncStack extends Stack {
       "issueStudentDocument",
       "revokeStudentDocument",
       "saveDegreeBatch",
+      "recordDegreeBacklog",
       "changeStudentEnrollment",
       "updateStudent",
       "setClassRepresentative",

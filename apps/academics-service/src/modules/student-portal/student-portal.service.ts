@@ -402,6 +402,7 @@ async function academicPortalData(
     (r) =>
       resultRunByEvent.get(text(r.eventId))?.id === r.runId &&
       r.studentId === studentId &&
+      (!enrollment.degree || !r.programId || r.programId === enrollment.programId) &&
       resultEvents.some((event) => event.id === r.eventId),
   );
   const enriched = await enrichAcademicResults(
@@ -724,7 +725,9 @@ export async function getStudentPortalContext(
       history.map((e) => {
         const start = Number(e.degree!.startDate.slice(0, 4));
         const end = Number(e.degree!.endDate.slice(0, 4));
-        const first = Number(e.degree!.batchName.slice(0, 4)) + e.degree!.studyYear - 1;
+        const first =
+          e.degree!.calendarYear ??
+          Number(e.degree!.batchName.slice(0, 4)) + e.degree!.studyYear - 1;
         const year = Number.isInteger(first) && first >= start - 1 && first <= end ? first : start;
         return [
           e.academicYearId,

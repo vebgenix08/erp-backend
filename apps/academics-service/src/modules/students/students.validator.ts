@@ -154,6 +154,23 @@ export function validateChangeStudentEnrollment(input: unknown): ChangeStudentEn
         }
       : {}),
   };
+  if (value.degreeAction != null) {
+    const action = value.degreeAction;
+    if (
+      !result.batchId ||
+      !result.expectedEnrollmentId ||
+      (action !== "BREAK" && action !== "COMPLETE" && action !== "REPEAT" && action !== "RESUME") ||
+      result.reason.length < 5 ||
+      result.reason.length > 250
+    )
+      throw new ValidationError([
+        {
+          field: "degreeAction",
+          message: "Select a valid degree action and enter a reason of 5 to 250 characters.",
+        },
+      ]);
+    result.degreeAction = action;
+  }
   const sectionId = optional(value.sectionId);
   if (sectionId) result.sectionId = sectionId;
   return result;

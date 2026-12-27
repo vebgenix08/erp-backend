@@ -36,7 +36,16 @@ export interface CreateStudentPersistenceInput extends CreateStudentFromAdmissio
   registrationNumber?: string;
   rollNumber?: string;
 }
+type ExitInput = {
+  tenantId: string;
+  studentId: string;
+  enrollmentId: string;
+  changedBy: string;
+  reason: string;
+  action: "BREAK" | "COMPLETE";
+};
 export interface StudentRepository {
+  endDegreePlacement?(input: ExitInput): Promise<StudentWithEnrollment>;
   degreeHistory?(tenantId: string, studentId: string): Promise<EnrollmentRecord[]>;
   createFromAdmission(
     tenantId: string,
@@ -62,6 +71,7 @@ export interface StudentRepository {
       enrollmentId?: string;
       degree?: EnrollmentRecord["degree"];
       expectedEnrollmentId?: string;
+      resume?: boolean;
       campusId: string;
       academicYearId: string;
       programId: string;
@@ -287,7 +297,9 @@ export class InMemoryStudentRepository implements StudentRepository {
     if (!student || student.tenantId !== tenant(tenantId)) return null;
     const enrollment = [...this.enrollments.values()].find(
       (item) =>
-        item.tenantId === student.tenantId && item.studentId === id && item.status === "ACTIVE",
+        item.tenantId === student.tenantId &&
+        item.studentId === id &&
+        ["ACTIVE", "ON_BREAK", "FINISHED"].includes(item.status),
     );
     return enrollment ? pair(student, enrollment) : null;
   }
@@ -314,7 +326,9 @@ export class InMemoryStudentRepository implements StudentRepository {
       if (student.tenantId !== tid) continue;
       const enrollment = [...this.enrollments.values()].find(
         (item) =>
-          item.tenantId === tid && item.studentId === student.id && item.status === "ACTIVE",
+          item.tenantId === tid &&
+          item.studentId === student.id &&
+          ["ACTIVE", "ON_BREAK", "FINISHED"].includes(item.status),
       );
       if (!enrollment) continue;
       if (
@@ -391,6 +405,26 @@ export class InMemoryStudentRepository implements StudentRepository {
       sortDirection,
     };
   }
+  async endDegreePlacement(input: ExitInput) {
+    const { tenantId, studentId, enrollmentId, action } = input;
+    const enrollment = this.enrollments.get(enrollmentId),
+      student = this.students.get(studentId);
+    if (
+      !student ||
+      student.tenantId !== tenantId ||
+      student.status !== "ACTIVE" ||
+      !enrollment?.degree ||
+      enrollment.tenantId !== tenantId ||
+      enrollment.studentId !== studentId ||
+      enrollment.status !== "ACTIVE"
+    )
+      throw new ConflictError("Placement changed. Refresh before continuing.");
+    enrollment.status = action === "BREAK" ? "ON_BREAK" : "FINISHED";
+    enrollment.exit = { reason: input.reason, by: input.changedBy, at: new Date().toISOString() };
+    enrollment.isClassRepresentative = false;
+    student.status = action === "BREAK" ? "INACTIVE" : "GRADUATED";
+    return pair(student, enrollment);
+  }
   async changeEnrollment(
     tenantId: string,
     studentId: string,
@@ -398,6 +432,7 @@ export class InMemoryStudentRepository implements StudentRepository {
       enrollmentId?: string;
       degree?: EnrollmentRecord["degree"];
       expectedEnrollmentId?: string;
+      resume?: boolean;
       campusId: string;
       academicYearId: string;
       programId: string;
@@ -431,7 +466,13 @@ export class InMemoryStudentRepository implements StudentRepository {
     const previous = this.enrollments.get(existing.enrollment.id)!;
     if (input.expectedEnrollmentId && input.expectedEnrollmentId !== previous.id)
       throw new ConflictError("Placement changed. Refresh before continuing.");
-    previous.status = "COMPLETED";
+    if (previous.status !== (input.resume ? "ON_BREAK" : "ACTIVE"))
+      throw new ConflictError("Placement changed. Refresh before continuing.");
+    if (input.resume) {
+      this.students.get(studentId)!.status = "ACTIVE";
+      existing.student.status = "ACTIVE";
+    }
+    previous.status = input.resume ? "INTERRUPTED" : "COMPLETED";
     previous.updatedAt = new Date();
     this.enrollments.set(previous.id, cloneEnrollment(previous));
     const now = new Date(),
@@ -783,7 +824,11 @@ class MongoStudentRepository implements StudentRepository {
     const tid = tenant(tenantId),
       student = await this.students.findOne({ tenantId: tid, _id: id });
     if (!student) return null;
-    const enrollment = await this.enrollment(tid, id);
+    const enrollment = await this.enrollments.findOne({
+      tenantId: tid,
+      studentId: id,
+      status: { $in: ["ACTIVE", "ON_BREAK", "FINISHED"] },
+    });
     return enrollment ? pair(student, enrollment) : null;
   }
   async getByAdmissionApplicationId(tenantId: string, applicationId: string) {
@@ -806,7 +851,7 @@ class MongoStudentRepository implements StudentRepository {
     const tid = tenant(tenantId);
     const overallEnrollmentFilter: TenantFilter<EnrollmentDocument> = {
       tenantId: tid,
-      status: "ACTIVE",
+      status: filter.status === "ACTIVE" ? "ACTIVE" : { $in: ["ACTIVE", "ON_BREAK", "FINISHED"] },
     };
     if (filter.campusId) overallEnrollmentFilter.campusId = filter.campusId;
     if (filter.academicYearId) overallEnrollmentFilter.academicYearId = filter.academicYearId;
@@ -914,6 +959,45 @@ class MongoStudentRepository implements StudentRepository {
       sortDirection,
     };
   }
+  async endDegreePlacement(input: ExitInput) {
+    const { tenantId, studentId, enrollmentId, changedBy, reason, action } = input;
+    await withTransaction(
+      async (session) => {
+        const opts = session ? { session } : {};
+        const now = new Date();
+        const closed = await this.enrollments.updateOne(
+          {
+            tenantId,
+            _id: enrollmentId,
+            studentId,
+            status: "ACTIVE",
+            "degree.batchId": { $exists: true },
+          },
+          {
+            $set: {
+              status: action === "BREAK" ? "ON_BREAK" : "FINISHED",
+              isClassRepresentative: false,
+              updatedAt: now,
+              exit: { reason, by: changedBy, at: now.toISOString() },
+            },
+          },
+          opts,
+        );
+        if (!closed.matchedCount)
+          throw new ConflictError("Placement changed. Refresh before continuing.");
+        const updated = await this.students.updateOne(
+          { tenantId, _id: studentId, status: "ACTIVE" },
+          { $set: { status: action === "BREAK" ? "INACTIVE" : "GRADUATED", updatedAt: now } },
+          opts,
+        );
+        if (!updated.matchedCount) throw new ConflictError("Student status changed.");
+      },
+      { env: this.env, context: { tenantId, userId: changedBy } },
+    );
+    const row = await this.getById(tenantId, studentId);
+    if (!row) throw new NotFoundError("Student unavailable.");
+    return row;
+  }
   async changeEnrollment(
     tenantId: string,
     studentId: string,
@@ -921,6 +1005,7 @@ class MongoStudentRepository implements StudentRepository {
       enrollmentId?: string;
       degree?: EnrollmentRecord["degree"];
       expectedEnrollmentId?: string;
+      resume?: boolean;
       campusId: string;
       academicYearId: string;
       programId: string;
@@ -939,7 +1024,10 @@ class MongoStudentRepository implements StudentRepository {
           session ? { session } : {},
         );
         if (!student) throw new NotFoundError("student was not found");
-        const previous = await this.enrollment(tid, studentId, session ?? undefined);
+        const previous = await this.enrollments.findOne(
+          { tenantId: tid, studentId, status: input.resume ? "ON_BREAK" : "ACTIVE" },
+          session ? { session } : {},
+        );
         if (!previous) throw new NotFoundError("active enrollment was not found");
         if (input.expectedEnrollmentId && input.expectedEnrollmentId !== previous.id)
           throw new ConflictError("Placement changed. Refresh before continuing.");
@@ -956,11 +1044,22 @@ class MongoStudentRepository implements StudentRepository {
             session ? { session } : {},
           );
         }
-        await this.enrollments.updateOne(
-          { tenantId: tid, _id: previous.id, status: "ACTIVE" },
-          { $set: { status: "COMPLETED", updatedAt: now } },
+        if (input.resume) {
+          const update = await this.students.updateOne(
+            { tenantId: tid, _id: studentId, status: "INACTIVE" },
+            { $set: { status: "ACTIVE", updatedAt: now } },
+            session ? { session } : {},
+          );
+          if (update.matchedCount !== 1) throw new ConflictError("Student status changed.");
+          student.status = "ACTIVE";
+        }
+        const closed = await this.enrollments.updateOne(
+          { tenantId: tid, _id: previous.id, status: input.resume ? "ON_BREAK" : "ACTIVE" },
+          { $set: { status: input.resume ? "INTERRUPTED" : "COMPLETED", updatedAt: now } },
           session ? { session } : {},
         );
+        if (!closed.matchedCount)
+          throw new ConflictError("Placement changed. Refresh before continuing.");
         const enrollment: EnrollmentRecord = {
           id: input.enrollmentId ?? `enrollment_${crypto.randomUUID()}`,
           tenantId: tid,

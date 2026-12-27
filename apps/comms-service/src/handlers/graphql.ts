@@ -1,3 +1,4 @@
+import { whatsApp } from "../modules/whatsapp/whatsapp";
 import type { AuthContext } from "@school-erp/auth";
 import {
   hydrateConfiguredAuthorization,
@@ -113,6 +114,16 @@ export async function handleCommsGraphql(event: Event) {
       return removePushSubscription(requiredEndpoint(event), tenantUserContext(event));
     case "sendTestPushNotification":
       return sendTestPushNotification(requiredEndpoint(event), tenantUserContext(event));
+    case "whatsAppLink":
+    case "whatsAppPreview":
+    case "connectWhatsApp":
+    case "disconnectWhatsApp":
+    case "queueWhatsApp":
+      return whatsApp(
+        event.info.fieldName,
+        event.arguments ?? {},
+        await createTwilioMessagingContext(event),
+      );
     case "twilioMessagingIntegration":
       return getTwilioMessagingIntegration(await createTwilioMessagingContext(event));
     case "saveTwilioMessagingIntegration":

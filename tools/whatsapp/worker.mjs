@@ -1,0 +1,196 @@
+// Device pairing adapted from OpenWA-OTP (see OPENWA-LICENSE).
+import makeWASocket, { useMultiFileAuthState, DisconnectReason } from "@whiskeysockets/baileys";
+import pino from "pino";
+import { MongoClient } from "mongodb";
+import { join, resolve } from "node:path";
+import { mkdir, rm } from "node:fs/promises";
+import { randomUUID, createHash } from "node:crypto";
+import { homedir } from "node:os";
+import { setTimeout as wait } from "node:timers/promises";
+import process from "node:process";
+import { deliver } from "./delivery.mjs";
+const { WA_MONGO_URI, WA_STAGE } = process.env;
+if (!WA_MONGO_URI || WA_STAGE !== "dev")
+  throw Error("Use the development WhatsApp connector configuration.");
+process.umask(0o077);
+const root = resolve(homedir(), ".vebgenix", "whatsapp-dev");
+await mkdir(root, { recursive: true, mode: 0o700 });
+const client = new MongoClient(WA_MONGO_URI, { maxPoolSize: 4, serverSelectionTimeoutMS: 6000 });
+await client.connect();
+const db = client.db("comms-service_dev");
+const links = db.collection("comms_wa_links"),
+  jobs = db.collection("comms_wa_outbox");
+await jobs.createIndex({ tenantId: 1, createdAt: -1 });
+await jobs.createIndex({ state: 1, createdAt: 1 });
+await jobs.createIndex({ purgeAt: 1 }, { expireAfterSeconds: 0 });
+const owner = randomUUID(),
+  sessions = new Map();
+const pathFor = (row) =>
+  join(
+    root,
+    createHash("sha256")
+      .update(JSON.stringify([row.tenantId, row.generation]))
+      .digest("hex"),
+  );
+const logger = pino({ level: "silent" });
+let running = true;
+async function heartbeat() {
+  const now = new Date();
+  const lease = await links.findOneAndUpdate(
+    { _id: "worker", $or: [{ owner }, { updatedAt: { $lt: new Date(Date.now() - 45000) } }] },
+    { $set: { owner, state: "ONLINE", updatedAt: now } },
+    { upsert: true, returnDocument: "after" },
+  );
+  if (lease?.owner !== owner) throw Error("Another connector owns this lease.");
+}
+await heartbeat();
+async function update(row, state, extra = {}) {
+  await links.updateOne(
+    {
+      _id: row._id,
+      tenantId: row.tenantId,
+      generation: row.generation,
+      state: { $ne: "DISCONNECTING" },
+    },
+    {
+      $set: { state, updatedAt: new Date(), ...extra },
+      ...(state === "PAIRING" ? {} : { $unset: { code: 1, phone: 1 } }),
+    },
+  );
+}
+async function stop(row) {
+  const active = sessions.get(row.tenantId);
+  sessions.delete(row.tenantId);
+  if (active?.socket) {
+    try {
+      if (row.state === "DISCONNECTING") await active.socket.logout();
+    } catch {
+      /* The phone can revoke a disconnected session. */
+    }
+    await active.socket.end(undefined).catch(() => {});
+  }
+  await rm(pathFor(row), { recursive: true, force: true });
+  await links.updateOne(
+    { _id: row._id, tenantId: row.tenantId, generation: row.generation },
+    {
+      $set: { state: "DISCONNECTED", updatedAt: new Date() },
+      $unset: { phone: 1, code: 1, sender: 1, expiresAt: 1 },
+    },
+  );
+}
+async function connect(row) {
+  const { state, saveCreds } = await useMultiFileAuthState(pathFor(row));
+  if (!state.creds.registered && !row.phone) {
+    await update(row, "FAILED");
+    return;
+  }
+  const socket = makeWASocket({
+    auth: state,
+    logger,
+    markOnlineOnConnect: false,
+    syncFullHistory: false,
+    shouldSyncHistoryMessage: () => false,
+    browser: ["Ubuntu", "Chrome", "22.04"],
+  });
+  const active = { socket, ready: false, generation: row.generation, requested: false };
+  sessions.set(row.tenantId, active);
+  socket.ev.on("creds.update", async () => {
+    if (sessions.get(row.tenantId) === active) await saveCreds();
+  });
+  socket.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
+    if (sessions.get(row.tenantId) !== active) return;
+    try {
+      if (connection === "close") {
+        sessions.delete(row.tenantId);
+        if (lastDisconnect?.error?.output?.statusCode === DisconnectReason.loggedOut) {
+          await stop(row);
+          return;
+        }
+        if (active.ready || state.creds.registered) await update(row, "RECONNECTING");
+        else await update(row, "FAILED");
+        return;
+      }
+      if (connection === "open") {
+        const number = socket.user?.id?.split(":")[0]?.split("@")[0];
+        if (!number || (row.phone && number !== row.phone)) {
+          await stop({ ...row, state: "DISCONNECTING" });
+          return;
+        }
+        active.ready = true;
+        await update(row, "CONNECTED", { sender: "Ending " + number.slice(-4) });
+        return;
+      }
+      if (qr && !state.creds.registered && !active.requested && row.state === "REQUESTED") {
+        active.requested = true;
+        const code = await socket.requestPairingCode(row.phone);
+        if (sessions.get(row.tenantId) === active && !active.ready)
+          await update(row, "PAIRING", { code, expiresAt: new Date(Date.now() + 60000) });
+      }
+    } catch {
+      await update(row, "FAILED");
+    }
+  });
+}
+async function tick() {
+  await heartbeat();
+  const now = new Date();
+  await jobs.updateMany(
+    { state: { $in: ["QUEUED", "SENDING"] }, expiresAt: { $lte: now } },
+    {
+      $set: { state: "EXPIRED", purgeAt: new Date(Date.now() + 30 * 86400000) },
+      $unset: { payload: 1 },
+    },
+  );
+  for (const row of await links
+    .find({ _id: { $ne: "worker" }, state: { $ne: "DISCONNECTED" } })
+    .toArray()) {
+    if (row._id !== row.tenantId || !row.generation) continue;
+    if (
+      row.state === "DISCONNECTING" ||
+      row.state === "FAILED" ||
+      (["PAIRING", "REQUESTED"].includes(row.state) && row.expiresAt <= now)
+    ) {
+      await stop(row);
+      continue;
+    }
+    const active = sessions.get(row.tenantId);
+    if (!active) {
+      await connect(row);
+      continue;
+    }
+    if (!active.ready || active.generation !== row.generation || row.state !== "CONNECTED")
+      continue;
+    const job = await jobs.findOneAndUpdate(
+      {
+        tenantId: row.tenantId,
+        generation: row.generation,
+        state: "QUEUED",
+        expiresAt: { $gt: now },
+      },
+      { $set: { state: "SENDING" } },
+      { sort: { createdAt: 1 }, returnDocument: "after" },
+    );
+    if (!job) continue;
+    const fresh = await links.findOne({ _id: row._id, tenantId: row.tenantId });
+    const state = await deliver(job, fresh, active.socket);
+    await jobs.updateOne(
+      { _id: job._id, tenantId: row.tenantId, state: "SENDING" },
+      { $set: { state, purgeAt: new Date(Date.now() + 30 * 86400000) }, $unset: { payload: 1 } },
+    );
+  }
+}
+for (const name of ["SIGINT", "SIGTERM"])
+  process.on(name, () => {
+    running = false;
+  });
+console.log("Development connector ready");
+try {
+  while (running) {
+    await tick();
+    await wait(4000);
+  }
+} finally {
+  for (const entry of sessions.values()) await entry.socket.end(undefined).catch(() => {});
+  await links.deleteOne({ _id: "worker", owner });
+  await client.close();
+}

@@ -1,4 +1,5 @@
 import { planningStore, type PlanningStore } from "../planning-store/planning-store.repository";
+import { publishedCourses, decorateCourses } from "../degree/published";
 import { resolveDegreePlacement } from "../degree/degree.service";
 import type { RequestContext } from "@school-erp/api";
 import { getPermissionScopes, type AuthAccessScope, type Permission } from "@school-erp/auth";
@@ -532,6 +533,74 @@ export async function changeStudentEnrollment(
   const current = await (await repo(deps)).getById(tid, id.trim());
   if (!current) throw new NotFoundError("Student was not found.");
   const prior = current.enrollment;
+  const action = payload.degreeAction;
+  if (
+    action &&
+    (!prior.degree ||
+      prior.degree.batchId !== payload.batchId ||
+      prior.id !== payload.expectedEnrollmentId)
+  )
+    throw new BadRequestError("Placement changed. Refresh the student list.");
+  if (prior.degree && prior.status !== (action === "RESUME" ? "ON_BREAK" : "ACTIVE"))
+    throw new BadRequestError("This placement cannot be changed.");
+  if (action === "BREAK" || action === "COMPLETE") {
+    assertStudentRecordScope(context, studentPermissions.enroll as Permission, current);
+    if (
+      prior.classId !== payload.classId ||
+      prior.academicYearId !== payload.academicYearId ||
+      prior.campusId !== payload.campusId ||
+      prior.degree?.semesterNumber !== payload.semesterNumber ||
+      current.student.status !== "ACTIVE"
+    )
+      throw new BadRequestError("Choose the student's current semester.");
+    if (action === "COMPLETE") {
+      const batch = await (deps?.degreeStore ?? planningStore()).get(
+        "degree_batches",
+        tid,
+        prior.degree!.batchId,
+      );
+      if (
+        !batch ||
+        batch.programId !== prior.programId ||
+        prior.degree!.semesterNumber !== Number(batch.durationYears) * 2
+      )
+        throw new BadRequestError("Complete the final semester first.");
+      const published = decorateCourses(
+        await publishedCourses(
+          deps?.degreeStore ?? planningStore(),
+          tid,
+          current.student.id,
+          prior.programId,
+          prior.campusId,
+        ),
+        [],
+      );
+      if (
+        !published.some(
+          (p) =>
+            p.classId === prior.classId &&
+            p.academicYearId === prior.academicYearId &&
+            p.status === "PASS",
+        ) ||
+        published.some((p) => p.eligible || (p.current && p.status === "WITHHELD"))
+      )
+        throw new BadRequestError(
+          "Publish final results and resolve outstanding or withheld courses before graduation.",
+        );
+    }
+    const repository = await repo(deps);
+    if (!repository.endDegreePlacement) throw new BadRequestError("Progression is unavailable.");
+    return toStudentView(
+      await repository.endDegreePlacement({
+        tenantId: tid,
+        studentId: current.student.id,
+        enrollmentId: prior.id,
+        changedBy: actorId(context),
+        reason: payload.reason,
+        action,
+      }),
+    );
+  }
   const degree = await resolveDegreePlacement(
     deps?.degreeStore ?? planningStore(),
     tid,
@@ -550,7 +619,7 @@ export async function changeStudentEnrollment(
     if (
       prior.programId !== academicClass.programId ||
       prior.campusId !== payload.campusId ||
-      current.student.status !== "ACTIVE"
+      current.student.status !== (action === "RESUME" ? "INACTIVE" : "ACTIVE")
     )
       throw new BadRequestError("Select an active student in this programme.");
     if (payload.expectedEnrollmentId && payload.expectedEnrollmentId !== prior.id)
@@ -589,7 +658,7 @@ export async function changeStudentEnrollment(
     await repo(deps)
   ).changeEnrollment(tid, id.trim(), {
     ...payload,
-    ...(degree ? { degree, expectedEnrollmentId: prior.id } : {}),
+    ...(degree ? { degree, expectedEnrollmentId: prior.id, resume: action === "RESUME" } : {}),
     enrollmentId,
     ...(generatedRollNumber ? { rollNumber: generatedRollNumber } : {}),
     programId: academicClass.programId,

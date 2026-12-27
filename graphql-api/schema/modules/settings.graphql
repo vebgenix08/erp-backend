@@ -408,6 +408,35 @@ type TwilioMessagingChannelSettings {
   from: String
   contentTemplateSid: String
 }
+type WhatsAppLink {
+  state: String!
+  available: Boolean!
+  sender: String
+  code: String
+  expiresAt: AWSDateTime
+  deliveries: [WhatsAppDelivery!]!
+}
+type WhatsAppDelivery {
+  kind: String!
+  recipient: String!
+  state: String!
+  createdAt: AWSDateTime!
+}
+input WhatsAppSelection {
+  campusId: ID!
+  academicYearId: ID!
+  day: AWSDate!
+  kind: String!
+  search: String
+}
+type WhatsAppPreview {
+  key: ID!
+  person: String!
+  recipient: String!
+  message: String!
+  ready: Boolean!
+  sent: Boolean!
+}
 type TwilioMessagingIntegration {
   configured: Boolean!
   environment: String!

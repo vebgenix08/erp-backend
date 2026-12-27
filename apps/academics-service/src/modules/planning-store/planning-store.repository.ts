@@ -10,6 +10,7 @@ export const planningCollections = [
   "settings_campuses",
   "settings_academic_years",
   "academics_programs",
+  "degree_backlogs",
   "degree_batches",
   "subject_catalogue",
   "curriculum_subjects",

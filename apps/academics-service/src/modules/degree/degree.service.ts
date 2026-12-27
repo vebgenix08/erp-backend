@@ -27,6 +27,8 @@ interface Semester {
   endDate: string;
 }
 export interface DegreePlacement {
+  calendarYear?: number;
+  entry?: string;
   batchId: string;
   batchName: string;
   semesterId: string;
@@ -217,7 +219,13 @@ export async function resolveDegreePlacement(
   store: PlanningStore,
   tenantId: string,
   programId: string,
-  target: { academicYearId: string; classId: string; batchId?: string; semesterNumber?: number },
+  target: {
+    degreeAction?: string;
+    academicYearId: string;
+    classId: string;
+    batchId?: string;
+    semesterNumber?: number;
+  },
   current?: DegreePlacement,
 ) {
   const key = target.academicYearId + "/" + target.classId;
@@ -232,22 +240,68 @@ export async function resolveDegreePlacement(
     (t) => t.classId === target.classId && t.academicYearId === target.academicYearId,
   );
   check(term, "The selected class does not match this semester.");
+  const repeat = target.degreeAction === "REPEAT";
+  const resume = target.degreeAction === "RESUME";
+  const original = current?.batchId ?? batch.id;
   check(
-    (!target.batchId || target.batchId === batch.id) && (!current || current.batchId === batch.id),
+    !target.batchId || target.batchId === original,
     "The original admission batch must be retained.",
   );
+  if (current && batch.id !== current.batchId && term.id !== current.semesterId) {
+    check(
+      repeat ||
+        resume ||
+        (current.calendarYear !== undefined &&
+          !!current.entry &&
+          current.entry !== "STANDARD" &&
+          term.startDate > current.endDate &&
+          current.calendarYear + Number(term.studyYear !== current.studyYear) ===
+            batch.admissionYear + term.studyYear - 1),
+      "The original admission batch must be retained.",
+    );
+    const origin = await store.get("degree_batches", tenantId, current.batchId);
+    check(
+      origin &&
+        origin.programId === programId &&
+        origin.durationYears === batch.durationYears &&
+        origin.campusId === batch.campusId,
+      "Select a compatible programme calendar.",
+    );
+  }
+  if (repeat || resume) {
+    check(
+      current &&
+        current.endDate < term.startDate &&
+        (term.semesterNumber === current.semesterNumber ||
+          (resume && term.semesterNumber === current.semesterNumber + 1)),
+      "Choose the same semester in a later calendar or the next semester after a break.",
+    );
+  } else if (current && term.id !== current.semesterId)
+    check(term.startDate > current.endDate, "The new semester must follow the current one.");
   check(
     target.semesterNumber === undefined || target.semesterNumber === term.semesterNumber,
     "Semester and class do not match.",
   );
   if (current)
     check(
-      current.semesterId === term.id || current.semesterNumber + 1 === term.semesterNumber,
+      current.semesterId === term.id ||
+        current.semesterNumber + 1 === term.semesterNumber ||
+        ((repeat || resume) && current.semesterNumber === term.semesterNumber),
       "Progress one semester at a time.",
     );
   return {
-    batchId: batch.id,
-    batchName: batch.admissionYear + "–" + batch.graduationYear,
+    batchId: original,
+    calendarYear: batch.admissionYear + term.studyYear - 1,
+    entry: repeat
+      ? "REPEAT"
+      : resume
+        ? "RESUME"
+        : current?.semesterId === term.id
+          ? (current.entry ?? "STANDARD")
+          : original === batch.id
+            ? "STANDARD"
+            : "DEFERRED",
+    batchName: current?.batchName ?? batch.admissionYear + "–" + batch.graduationYear,
     semesterId: term.id,
     semesterNumber: term.semesterNumber,
     studyYear: term.studyYear,

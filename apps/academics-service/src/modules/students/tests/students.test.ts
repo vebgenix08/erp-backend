@@ -1001,4 +1001,55 @@ test("four degree intakes share a year, preserve placements and isolate school a
     (await deps.repository.listPage(tid, { batchId: original.batchId, semesterNumber: 2 })).total,
     1,
   );
+  const base = { ...move, expectedEnrollmentId: second.enrollment.id };
+  await assert.rejects(
+    () => changeStudentEnrollment(student.id, { ...base, degreeAction: "COMPLETE" }, ctx, deps),
+    /final semester/,
+  );
+  const paused = await changeStudentEnrollment(
+    student.id,
+    { ...base, degreeAction: "BREAK" },
+    ctx,
+    deps,
+  );
+  assert.equal(paused.status, "INACTIVE");
+  assert.equal(paused.enrollment.status, "ON_BREAK");
+  await assert.rejects(
+    () => changeStudentEnrollment(student.id, base, ctx, deps),
+    /cannot be changed/,
+  );
+  const resumed = await changeStudentEnrollment(
+    student.id,
+    { ...base, degreeAction: "RESUME", academicYearId: "2022" },
+    ctx,
+    deps,
+  );
+  assert.equal(resumed.status, "ACTIVE");
+  assert.equal(resumed.enrollment.degree?.batchId, original.batchId);
+  assert.equal(resumed.enrollment.degree?.calendarYear, 2022);
+  assert.equal(resumed.enrollment.degree?.semesterNumber, 2);
+  await assert.rejects(
+    () =>
+      changeStudentEnrollment(
+        student.id,
+        { ...base, degreeAction: "RESUME", academicYearId: "2022" },
+        ctx,
+        deps,
+      ),
+    /Refresh/,
+  );
+  const repeat = await changeStudentEnrollment(
+    student.id,
+    {
+      ...base,
+      expectedEnrollmentId: resumed.enrollment.id,
+      degreeAction: "REPEAT",
+      academicYearId: "2023",
+    },
+    ctx,
+    deps,
+  );
+  assert.equal(repeat.enrollment.degree?.entry, "REPEAT");
+  assert.equal(repeat.enrollment.degree?.batchId, original.batchId);
+  assert.equal((await deps.repository.degreeHistory(tid, student.id))[1]?.status, "INTERRUPTED");
 });

@@ -1242,6 +1242,35 @@ type TwilioMessagingChannelSettings {
   from: String
   contentTemplateSid: String
 }
+type WhatsAppLink {
+  state: String!
+  available: Boolean!
+  sender: String
+  code: String
+  expiresAt: AWSDateTime
+  deliveries: [WhatsAppDelivery!]!
+}
+type WhatsAppDelivery {
+  kind: String!
+  recipient: String!
+  state: String!
+  createdAt: AWSDateTime!
+}
+input WhatsAppSelection {
+  campusId: ID!
+  academicYearId: ID!
+  day: AWSDate!
+  kind: String!
+  search: String
+}
+type WhatsAppPreview {
+  key: ID!
+  person: String!
+  recipient: String!
+  message: String!
+  ready: Boolean!
+  sent: Boolean!
+}
 type TwilioMessagingIntegration {
   configured: Boolean!
   environment: String!
@@ -5832,6 +5861,9 @@ enum StudentStatus {
   TRANSFERRED
 }
 enum EnrollmentStatus {
+  INTERRUPTED
+  ON_BREAK
+  FINISHED
   ACTIVE
   COMPLETED
   CANCELLED
@@ -5873,7 +5905,35 @@ input DegreeBatchInput {
   version: Int!
   semesters: [DegreeSemesterInput!]!
 }
+type DegreeCourseAttempt {
+  resultId: ID!
+  offeringId: ID!
+  courseCode: String
+  subjectName: String!
+  credits: Float
+  grade: String
+  gradePoint: Float
+  gradePointAverage: Float
+  cumulativeGradePointAverage: Float
+  publishedAt: AWSDateTime!
+  exam: String!
+  status: String!
+  academicYearId: ID!
+  classId: ID!
+  eligible: Boolean!
+  registered: Boolean!
+  version: Int!
+}
+input DegreeBacklogInput {
+  studentId: ID!
+  resultId: ID!
+  offeringId: ID!
+  version: Int!
+  register: Boolean!
+}
 type DegreePlacement {
+  calendarYear: Int
+  entry: String
   startDate: AWSDate!
   endDate: AWSDate!
   batchId: ID!
@@ -5978,6 +6038,7 @@ input StudentFilter {
   sortDirection: SortDirection
 }
 input ChangeStudentEnrollmentInput {
+  degreeAction: String
   batchId: ID
   semesterNumber: Int
   expectedEnrollmentId: ID
@@ -6980,10 +7041,13 @@ type Query {
   ): [TenantTemplate!]!
   numberingPolicies: [NumberingPolicy!]!
   notificationPolicy: NotificationPolicy!
+  whatsAppLink: WhatsAppLink!
+  whatsAppPreview(input: WhatsAppSelection!): [WhatsAppPreview!]!
   twilioMessagingIntegration: TwilioMessagingIntegration!
   curricula(filter: CurriculumFilter): [Curriculum!]!
   academicOfferings(filter: AcademicOfferingFilter): [AcademicOffering!]!
   degreeBatches(id: ID!): [DegreeBatch!]!
+  degreeAcademicRecord(id: ID!): [DegreeCourseAttempt!]!
   degreeHistory(id: ID!): [StudentEnrollment!]!
   academicPrograms(filter: AcademicProgramFilter): [AcademicProgram!]!
   academicClasses(filter: AcademicClassFilter): [AcademicClass!]!
@@ -7166,6 +7230,9 @@ type Mutation {
   archiveTenantTemplate(id: ID!): Boolean!
   saveNumberingPolicy(input: SaveNumberingPolicyInput!): NumberingPolicy!
   updateNotificationPolicy(input: UpdateNotificationPolicyInput!): NotificationPolicy!
+  connectWhatsApp(phone: String!): Boolean!
+  disconnectWhatsApp: Boolean!
+  queueWhatsApp(input: WhatsAppSelection!, key: ID!): Boolean!
   saveTwilioMessagingIntegration(
     input: SaveTwilioMessagingIntegrationInput!
   ): TwilioMessagingIntegration!
@@ -7297,6 +7364,7 @@ type Mutation {
   deactivateTeachingAssignment(id: ID!): TeachingAssignment!
   issueStudentDocument(input: IssueStudentDocumentInput!): StudentDocument!
   revokeStudentDocument(id: ID!, reason: String!): StudentDocument!
+  recordDegreeBacklog(input: DegreeBacklogInput!): Boolean!
   saveDegreeBatch(input: DegreeBatchInput!): DegreeBatch!
   changeStudentEnrollment(id: ID!, input: ChangeStudentEnrollmentInput!): Student!
   updateStudent(id: ID!, input: UpdateStudentInput!): Student!

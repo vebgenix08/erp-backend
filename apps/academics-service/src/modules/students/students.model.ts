@@ -1,5 +1,11 @@
 export type StudentStatus = "ACTIVE" | "INACTIVE" | "GRADUATED" | "TRANSFERRED";
-export type EnrollmentStatus = "ACTIVE" | "COMPLETED" | "CANCELLED";
+export type EnrollmentStatus =
+  | "ACTIVE"
+  | "COMPLETED"
+  | "CANCELLED"
+  | "ON_BREAK"
+  | "FINISHED"
+  | "INTERRUPTED";
 export type StudentGender = "MALE" | "FEMALE" | "OTHER";
 export interface GuardianSnapshot {
   name?: string;
@@ -25,6 +31,7 @@ export interface StudentRecord {
   updatedAt: Date;
 }
 export interface EnrollmentRecord {
+  exit?: { by: string; reason: string; at: string };
   degree?: import("../degree/degree.service").DegreePlacement;
   id: string;
   tenantId: string;
@@ -66,6 +73,7 @@ export interface StudentWithEnrollment {
   enrollment: EnrollmentRecord;
 }
 export interface ChangeStudentEnrollmentInput {
+  degreeAction?: "BREAK" | "COMPLETE" | "REPEAT" | "RESUME";
   batchId?: string;
   semesterNumber?: number;
   expectedEnrollmentId?: string;

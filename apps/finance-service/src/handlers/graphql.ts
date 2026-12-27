@@ -281,6 +281,41 @@ export async function handleFinanceGraphql(event: Event) {
 export async function handler(event: Event) {
   try {
     await hydrateFinanceRuntimeConfig();
+    if (event.source === "erp.internal" && event.operation === "MESSAGE_RECEIPTS") {
+      const p = event.payload ?? {},
+        day = internalText(p, "day");
+      const tenantId = internalText(p, "tenantId"),
+        campusId = internalText(p, "campusId"),
+        academicYearId = internalText(p, "academicYearId");
+      const search = typeof p.search === "string" ? p.search.trim() : "";
+      const rows = await (
+        await paymentRepository()
+      ).list(tenantId, {
+        campusId,
+        academicYearId,
+        status: "SUCCESS",
+        paidFrom: day,
+        paidTo: day,
+        limit: 100,
+        ...(search ? { search } : {}),
+      });
+      return {
+        result: rows
+          .filter(
+            (r) =>
+              r.status === "SUCCESS" &&
+              !r.reversedMinor &&
+              r.campusId === campusId &&
+              r.academicYearId === academicYearId,
+          )
+          .map((r) => ({
+            id: r.id,
+            receipt: r.receiptNumber,
+            amount: r.amountMinor,
+            studentId: r.studentId,
+          })),
+      };
+    }
     if (event.source === "erp.internal" && event.operation === "GET_STUDENT_PORTAL_FEE_LEDGER") {
       const tenantId = event.payload?.tenantId;
       const studentId = event.payload?.studentId;

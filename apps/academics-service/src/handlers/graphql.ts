@@ -1,6 +1,7 @@
 import type { RequestContext } from "@school-erp/api";
 import { normalizePermissions } from "@school-erp/auth";
 import { ForbiddenError, NotFoundError, ValidationError, toGraphqlError } from "@school-erp/errors";
+import { academicRecord, recordBacklog } from "../modules/degree/academic-record";
 import { listDegreeBatches, saveDegreeBatch } from "../modules/degree/degree.service";
 import { academicsPermissions } from "../permissions";
 import {
@@ -389,6 +390,10 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return listAcademicOfferings(ctx, filter(args));
     case "degreeBatches":
       return listDegreeBatches(id(args), ctx);
+    case "degreeAcademicRecord":
+      return academicRecord(id(args), ctx);
+    case "recordDegreeBacklog":
+      return recordBacklog(input(args), ctx);
     case "degreeHistory":
       return degreeHistory(id(args), ctx);
     case "saveDegreeBatch":
@@ -947,6 +952,10 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
 export async function handler(event: Event): Promise<unknown> {
   try {
     await hydrateAcademicsRuntimeConfig();
+    if (event.source === "erp.internal" && event.operation === "MESSAGE_RECIPIENTS") {
+      const { messageRecipients } = await import("../modules/admin-dashboard/message-recipients");
+      return { result: await messageRecipients(event.payload ?? {}) };
+    }
     if (event.source === "erp.internal" && event.operation === "GET_ADMIN_DASHBOARD_SLICE") {
       const tenantId = event.payload?.tenantId;
       const scope = event.payload?.scope;

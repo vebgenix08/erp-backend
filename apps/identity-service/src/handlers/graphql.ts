@@ -414,6 +414,35 @@ export async function handler(event: IdentityGraphqlEvent | unknown): Promise<un
       if (typeof tenantId !== "string" || !tenantId.trim()) {
         throw new ValidationError([{ field: "tenantId", message: "tenantId is required" }]);
       }
+      if (graphqlEvent.operation === "TEACHING_BIRTHDAYS") {
+        const campusId = graphqlEvent.payload?.campusId,
+          day = graphqlEvent.payload?.day;
+        if (typeof campusId !== "string" || typeof day !== "string" || !campusId)
+          throw new Error("A campus and date are required");
+        const { getCollection } = await import("@school-erp/mongodb");
+        const rows = await (
+          await getCollection<{
+            tenantId: string;
+            id: string;
+            status: string;
+            staffCategory: string;
+            campusIds: string[];
+            dateOfBirth?: Date;
+            phone?: string;
+            fullName: string;
+          }>("identity_employees")
+        )
+          .find(
+            { tenantId, status: "ACTIVE", staffCategory: "TEACHING", campusIds: campusId },
+            { projection: { id: 1, fullName: 1, phone: 1, dateOfBirth: 1 } },
+          )
+          .toArray();
+        return {
+          result: rows
+            .filter((r) => r.dateOfBirth?.toISOString().slice(5, 10) === day.slice(5))
+            .map((r) => ({ id: r.id, name: r.fullName, phone: r.phone || "", staff: true })),
+        };
+      }
       if (graphqlEvent.operation === "STUDENT_PORTRAITS")
         return {
           result: await studentPortraits(tenantId.trim(), graphqlEvent.payload?.studentIds),

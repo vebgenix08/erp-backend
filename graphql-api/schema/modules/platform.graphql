@@ -251,10 +251,13 @@ type Query {
   ): [TenantTemplate!]!
   numberingPolicies: [NumberingPolicy!]!
   notificationPolicy: NotificationPolicy!
+  whatsAppLink: WhatsAppLink!
+  whatsAppPreview(input: WhatsAppSelection!): [WhatsAppPreview!]!
   twilioMessagingIntegration: TwilioMessagingIntegration!
   curricula(filter: CurriculumFilter): [Curriculum!]!
   academicOfferings(filter: AcademicOfferingFilter): [AcademicOffering!]!
   degreeBatches(id: ID!): [DegreeBatch!]!
+  degreeAcademicRecord(id: ID!): [DegreeCourseAttempt!]!
   degreeHistory(id: ID!): [StudentEnrollment!]!
   academicPrograms(filter: AcademicProgramFilter): [AcademicProgram!]!
   academicClasses(filter: AcademicClassFilter): [AcademicClass!]!
@@ -437,6 +440,9 @@ type Mutation {
   archiveTenantTemplate(id: ID!): Boolean!
   saveNumberingPolicy(input: SaveNumberingPolicyInput!): NumberingPolicy!
   updateNotificationPolicy(input: UpdateNotificationPolicyInput!): NotificationPolicy!
+  connectWhatsApp(phone: String!): Boolean!
+  disconnectWhatsApp: Boolean!
+  queueWhatsApp(input: WhatsAppSelection!, key: ID!): Boolean!
   saveTwilioMessagingIntegration(
     input: SaveTwilioMessagingIntegrationInput!
   ): TwilioMessagingIntegration!
@@ -568,6 +574,7 @@ type Mutation {
   deactivateTeachingAssignment(id: ID!): TeachingAssignment!
   issueStudentDocument(input: IssueStudentDocumentInput!): StudentDocument!
   revokeStudentDocument(id: ID!, reason: String!): StudentDocument!
+  recordDegreeBacklog(input: DegreeBacklogInput!): Boolean!
   saveDegreeBatch(input: DegreeBatchInput!): DegreeBatch!
   changeStudentEnrollment(id: ID!, input: ChangeStudentEnrollmentInput!): Student!
   updateStudent(id: ID!, input: UpdateStudentInput!): Student!
