@@ -150,6 +150,9 @@ importers:
       '@school-erp/errors':
         specifier: workspace:*
         version: link:../../packages/errors
+      '@school-erp/events':
+        specifier: workspace:*
+        version: link:../../packages/events
       '@school-erp/logger':
         specifier: workspace:*
         version: link:../../packages/logger

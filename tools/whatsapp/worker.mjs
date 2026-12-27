@@ -161,9 +161,16 @@ async function tick() {
   await heartbeat();
   const now = new Date();
   await jobs.updateMany(
-    { state: { $in: ["QUEUED", "SENDING"] }, expiresAt: { $lte: now } },
+    { state: { $in: ["QUEUED", "SCHEDULED"] }, expiresAt: { $lte: now } },
     {
       $set: { state: "EXPIRED", purgeAt: new Date(Date.now() + 30 * 86400000) },
+      $unset: { payload: 1 },
+    },
+  );
+  await jobs.updateMany(
+    { state: "SENDING", expiresAt: { $lte: now } },
+    {
+      $set: { state: "UNKNOWN", purgeAt: new Date(Date.now() + 30 * 86400000) },
       $unset: { payload: 1 },
     },
   );
@@ -187,6 +194,7 @@ async function tick() {
     }
     if (!active.ready || active.generation !== row.generation || row.state !== "CONNECTED")
       continue;
+    if (row.nextSendAt && row.nextSendAt > new Date()) continue;
     const job = await jobs.findOneAndUpdate(
       {
         tenantId: row.tenantId,
@@ -198,7 +206,18 @@ async function tick() {
       { sort: { createdAt: 1 }, returnDocument: "after" },
     );
     if (!job) continue;
-    const fresh = await links.findOne({ _id: row._id, tenantId: row.tenantId });
+    const fresh = await links.findOneAndUpdate(
+      {
+        _id: row._id,
+        tenantId: row.tenantId,
+        enabled: true,
+        state: "CONNECTED",
+        generation: job.generation,
+        $or: [{ nextSendAt: { $exists: false } }, { nextSendAt: { $lte: new Date() } }],
+      },
+      { $set: { nextSendAt: new Date(Date.now() + 12000) } },
+      { returnDocument: "after" },
+    );
     const state = await deliver(job, fresh, active.socket);
     await jobs.updateOne(
       { _id: job._id, tenantId: row.tenantId, state: "SENDING" },
@@ -228,7 +247,7 @@ try {
       console.warn("Connector disconnected. Retrying after a database network error.");
       await wait(6000);
     }
-    await wait(4000);
+    await wait(2000);
   }
 } finally {
   for (const entry of sessions.values()) await entry.socket.end(undefined).catch(() => {});

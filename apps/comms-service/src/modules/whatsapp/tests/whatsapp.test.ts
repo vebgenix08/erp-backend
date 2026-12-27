@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compose, requireAdmin, selection, whatsAppPhone } from "../whatsapp";
+import { reviewed, compose, requireAdmin, selection, whatsAppPhone } from "../whatsapp";
 const scope = selection({ campusId: "c", academicYearId: "y", kind: "RECEIPT", day: "2026-12-27" });
 const persons = [{ id: "student", name: "Riya", phone: "9876543210" }];
 const payments = [{ id: "p", studentId: "student", amount: 12500, receipt: "RCP/27/001" }];
@@ -38,4 +38,13 @@ test("daily absence and birthday notices have separate scopes", () => {
   assert.notEqual(absent.id, birthday.id);
   assert.match(absent.message, /Science/);
   assert.match(birthday.message, /Happy birthday/);
+});
+
+test("bulk submission requires a fresh, reviewed, unique set of valid recipients", () => {
+  const rows = compose("tenant", scope, persons, payments),
+    key = rows[0]!.key;
+  assert.equal(reviewed(rows, [key])[0]?.paymentId, "p");
+  for (const keys of [[], [key, key], [key, "stale"], new Array(101).fill(key), null])
+    assert.throws(() => reviewed(rows, keys));
+  assert.throws(() => reviewed([{ ...rows[0]!, ready: false }], [key]));
 });

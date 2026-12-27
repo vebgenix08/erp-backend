@@ -7234,6 +7234,7 @@ type Mutation {
   setWhatsAppEnabled(enabled: Boolean!): Boolean!
   connectWhatsApp(phone: String!): Boolean!
   disconnectWhatsApp: Boolean!
+  queueWhatsAppBatch(input: WhatsAppSelection!, keys: [ID!]!): Int!
   queueWhatsApp(input: WhatsAppSelection!, key: ID!): Boolean!
   saveTwilioMessagingIntegration(
     input: SaveTwilioMessagingIntegrationInput!

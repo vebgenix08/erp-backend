@@ -836,6 +836,58 @@ export class LambdaServicesStack extends Stack {
       "AdmissionsEventBus",
       props.eventBusName,
     );
+    if (props.config.environment === "dev") {
+      // Only opaque job references enter workflow history and SQS.
+      const dlq = new sqs.Queue(this, "WhatsAppDispatchDLQ", {
+        queueName: "whatsapp-dispatch-dlq-dev",
+        retentionPeriod: Duration.days(7),
+        enforceSSL: true,
+      });
+      const queue = new sqs.Queue(this, "WhatsAppDispatchQueue", {
+        queueName: "whatsapp-dispatch-dev",
+        visibilityTimeout: Duration.minutes(3),
+        enforceSSL: true,
+        deadLetterQueue: { queue: dlq, maxReceiveCount: 4 },
+      });
+      this.commsGraphqlFunction.addEventSource(
+        new eventSources.SqsEventSource(queue, { batchSize: 1, maxConcurrency: 2 }),
+      );
+      const publish = new tasks.SqsSendMessage(this, "ReleaseWhatsAppJob", {
+        queue,
+        messageBody: sfn.TaskInput.fromJsonPathAt("$"),
+        resultPath: sfn.JsonPath.DISCARD,
+      });
+      publish.addRetry({ maxAttempts: 3, interval: Duration.seconds(2), backoffRate: 2 });
+      const interval = new sfn.Wait(this, "WhatsAppInterval", {
+        time: sfn.WaitTime.duration(Duration.seconds(12)),
+      });
+      const serial = new sfn.Map(this, "WhatsAppBatch", {
+        itemsPath: "$.jobs",
+        maxConcurrency: 1,
+        resultPath: sfn.JsonPath.DISCARD,
+      });
+      serial.itemProcessor(publish.next(interval));
+      const flow = new sfn.StateMachine(this, "WhatsAppDispatcher", {
+        stateMachineName: "whatsapp-dispatch-dev",
+        definitionBody: sfn.DefinitionBody.fromChainable(serial),
+        timeout: Duration.minutes(45),
+      });
+      new events.Rule(this, "WhatsAppBatchRequested", {
+        eventBus,
+        ruleName: "whatsapp-batch-dev",
+        eventPattern: { source: ["erp.comms"], detailType: ["comms.whatsapp.batch.v1"] },
+        targets: [
+          new eventTargets.SfnStateMachine(flow, {
+            input: events.RuleTargetInput.fromEventPath("$.detail.data"),
+            deadLetterQueue: dlq,
+            retryAttempts: 3,
+            maxEventAge: Duration.minutes(10),
+          }),
+        ],
+      });
+      eventBus.grantPutEventsTo(this.commsGraphqlFunction);
+      this.commsGraphqlFunction.addEnvironment("EVENT_BUS_NAME", props.eventBusName);
+    }
     const admissionConfirmedDeadLetterQueue = new sqs.Queue(
       this,
       "AdmissionConfirmedDeadLetterQueue",

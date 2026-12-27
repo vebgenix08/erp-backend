@@ -1,4 +1,4 @@
-import { whatsApp } from "../modules/whatsapp/whatsapp";
+import { releaseWhatsApp, whatsApp } from "../modules/whatsapp/whatsapp";
 import type { AuthContext } from "@school-erp/auth";
 import {
   hydrateConfiguredAuthorization,
@@ -119,6 +119,7 @@ export async function handleCommsGraphql(event: Event) {
     case "setWhatsAppEnabled":
     case "connectWhatsApp":
     case "disconnectWhatsApp":
+    case "queueWhatsAppBatch":
     case "queueWhatsApp":
       return whatsApp(
         event.info.fieldName,
@@ -156,6 +157,17 @@ export async function handleCommsGraphql(event: Event) {
 export async function handler(event: Event) {
   try {
     await hydrateCommsRuntimeConfig();
+    if ("Records" in event && Array.isArray(event.Records)) {
+      for (const record of event.Records) {
+        if (
+          record.eventSource !== "aws:sqs" ||
+          !record.eventSourceARN?.endsWith(":whatsapp-dispatch-dev")
+        )
+          throw new BadRequestError("Unknown dispatch source.");
+        await releaseWhatsApp(JSON.parse(record.body));
+      }
+      return;
+    }
     if (event.source === "erp.internal" && event.operation === "LIST_EMAIL_DELIVERY_EVENTS") {
       const email = event.payload?.email;
       const tenantId = event.payload?.tenantId;

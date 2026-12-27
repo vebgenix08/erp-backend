@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { BadRequestError, ConflictError, ForbiddenError } from "@school-erp/errors";
-import { getCollection } from "@school-erp/mongodb";
+import { createRuntimeEventPublisher } from "@school-erp/events";
+import { getCollection, getMongoClient, withTransaction } from "@school-erp/mongodb";
 import { internalServiceInvoker } from "@school-erp/service-client";
 import type { TwilioMessagingContext } from "../twilio-messaging/twilio-messaging.model";
 type Row = {
@@ -8,6 +9,11 @@ type Row = {
   tenantId: string;
   state: string;
   enabled?: boolean;
+  batch?: string;
+  scope?: Scope;
+  key?: string;
+  purgeAt?: Date;
+  sequence?: number;
   lastPairAt?: Date;
   sender?: string;
   phone?: string;
@@ -194,7 +200,7 @@ export async function whatsApp(
         },
       );
       await jobs.updateMany(
-        { tenantId, state: "QUEUED" },
+        { tenantId, state: { $in: ["QUEUED", "SCHEDULED"] } },
         {
           $set: { state: "CANCELLED", purgeAt: new Date(Date.now() + 30 * 86400000) },
           $unset: { payload: 1 },
@@ -238,7 +244,7 @@ export async function whatsApp(
       },
     );
     await jobs.updateMany(
-      { tenantId, state: "QUEUED" },
+      { tenantId, state: { $in: ["QUEUED", "SCHEDULED"] } },
       {
         $set: { state: "CANCELLED", purgeAt: new Date(Date.now() + 30 * 86400000) },
         $unset: { payload: 1 },
@@ -284,7 +290,7 @@ export async function whatsApp(
             {
               tenantId,
               _id: { $in: rows.map((r) => r.id) },
-              state: { $nin: ["FAILED", "CANCELLED"] },
+              state: { $nin: ["FAILED", "CANCELLED", "EXPIRED"] },
             },
             { projection: { _id: 1 } },
           )
@@ -300,40 +306,153 @@ export async function whatsApp(
       sent: existing.has(id),
     }));
   }
-  const row = rows.find((r) => r.key === args.key);
-  if (field !== "queueWhatsApp" || !row?.ready)
-    throw new ConflictError("Recipient or message changed. Review again.");
+  if (field !== "queueWhatsApp" && field !== "queueWhatsAppBatch")
+    throw new BadRequestError("Unknown WhatsApp action.");
   if (!available || link?.state !== "CONNECTED" || !link.generation)
     throw new ConflictError("Connect a WhatsApp device first.");
-  const pdf = row.paymentId
-    ? await call<{ fileName: string; base64: string }>("FINANCE", "GET_PORTAL_RECEIPT_PDF", {
-        tenantId,
-        paymentId: row.paymentId,
-        actorId: userId,
-        allowedStudentIds: [row.studentId],
-      })
-    : undefined;
-  if (row.paymentId && !pdf?.base64) throw new ConflictError("Receipt unavailable.");
-  const job = {
+  const selected = reviewed(rows, field === "queueWhatsApp" ? [args.key] : args.keys);
+  const generation = link.generation;
+  const publisher = createRuntimeEventPublisher("erp.comms");
+  const batch = randomUUID(),
+    expiry = new Date(now.getTime() + 3600000);
+  const scheduled = selected.map((row, sequence) => ({
     _id: row.id,
     tenantId,
-    state: "QUEUED",
-    generation: link.generation,
+    state: "SCHEDULED",
+    generation,
+    batch,
+    sequence,
+    scope,
+    key: row.key,
     kind: scope.kind,
     recipient: row.recipient,
     requestedBy: userId,
     createdAt: now,
-    expiresAt: new Date(Date.now() + 300000),
-    payload: { phone: row.phone, message: row.message, pdf },
-  };
+    expiresAt: expiry,
+    purgeAt: new Date(expiry.getTime() + 30 * 86400000),
+  }));
   try {
-    await jobs.replaceOne({ _id: row.id, tenantId, state: { $in: ["FAILED", "CANCELLED"] } }, job, {
-      upsert: true,
-    });
+    await withTransaction(
+      async (session) => {
+        if (!session) throw new Error("Queue transaction unavailable.");
+        const guard = await links.updateOne(
+          {
+            _id: tenantId,
+            tenantId,
+            generation,
+            enabled: true,
+            state: "CONNECTED",
+          },
+          { $set: { updatedAt: now } },
+          { session },
+        );
+        if (!guard.matchedCount) throw new ConflictError("The phone link changed. Review again.");
+        await jobs.bulkWrite(
+          scheduled.map((job) => ({
+            replaceOne: {
+              filter: {
+                _id: job._id,
+                tenantId,
+                state: { $in: ["FAILED", "CANCELLED", "EXPIRED"] },
+              },
+              replacement: job,
+              upsert: true,
+            },
+          })),
+          { session },
+        );
+      },
+      { client: await getMongoClient() },
+    );
   } catch (e) {
     if ((e as { code?: number }).code === 11000)
-      throw new ConflictError("Already queued or submitted.");
+      throw new ConflictError("A message was already submitted. Refresh the preview.");
     throw e;
   }
-  return true;
+  try {
+    await publisher.publish({
+      id: batch,
+      tenantId,
+      source: "erp.comms",
+      type: "comms.whatsapp.batch.v1",
+      occurredAt: now.toISOString(),
+      data: { jobs: scheduled.map((j) => ({ id: j._id, batch })) },
+    });
+  } catch {
+    await jobs.updateMany(
+      { tenantId, batch, state: "SCHEDULED" },
+      { $set: { state: "CANCELLED" } },
+    );
+    throw new ConflictError(
+      "Could not schedule the messages. Refresh recent activity before retrying.",
+    );
+  }
+  return field === "queueWhatsApp" ? true : scheduled.length;
+}
+
+export function reviewed(rows: ReturnType<typeof compose>, keys: unknown) {
+  if (
+    !Array.isArray(keys) ||
+    !keys.length ||
+    keys.length > 100 ||
+    keys.some((k) => typeof k !== "string") ||
+    new Set(keys).size !== keys.length
+  )
+    throw new BadRequestError("Choose 1 to 100 distinct messages.");
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  return keys.map((key) => {
+    const row = byKey.get(key);
+    if (!row?.ready) throw new ConflictError("Recipient or message changed. Review again.");
+    return row;
+  });
+}
+
+// SQS releases one reviewed item at a time. Re-check current enrolment, phone,
+// payment and sender before creating the PDF. A redelivery cannot re-open a job.
+export async function releaseWhatsApp(input: { id?: unknown; batch?: unknown }) {
+  if (
+    typeof input?.id !== "string" ||
+    !/^[a-f0-9]{64}$/.test(input.id) ||
+    typeof input.batch !== "string" ||
+    !input.batch
+  )
+    throw new BadRequestError("Invalid job reference.");
+  const jobs = await getCollection<Row>("comms_wa_outbox");
+  const filter = { _id: input.id, batch: input.batch, state: "SCHEDULED" };
+  const job = await jobs.findOne(filter);
+  if (!job) return;
+  const { tenantId, scope, requestedBy, generation } = job;
+  const cancel = async () => {
+    await jobs.updateOne({ ...filter, tenantId }, { $set: { state: "CANCELLED" } });
+  };
+  if (!scope || !job.expiresAt || job.expiresAt <= new Date() || !generation || !requestedBy)
+    return cancel();
+  const links = await getCollection<Row>("comms_wa_links");
+  const valid = { _id: tenantId, tenantId, enabled: true, generation, state: "CONNECTED" };
+  if (!(await links.findOne(valid))) return cancel();
+  const row = (await messages(tenantId, scope)).find(
+    (r) => r.id === job._id && r.key === job.key && r.ready,
+  );
+  if (!row) return cancel();
+  const pdf = row.paymentId
+    ? await call<{ fileName: string; base64: string }>("FINANCE", "GET_PORTAL_RECEIPT_PDF", {
+        tenantId,
+        paymentId: row.paymentId,
+        actorId: requestedBy,
+        allowedStudentIds: [row.studentId],
+      })
+    : undefined;
+  if (row.paymentId && !pdf?.base64?.startsWith("JVBER"))
+    throw new ConflictError("Receipt unavailable.");
+  if (!(await links.findOne(valid))) return cancel();
+  await jobs.updateOne(
+    { ...filter, tenantId, expiresAt: { $gt: new Date() } },
+    {
+      $set: {
+        state: "QUEUED",
+        releasedAt: new Date(),
+        payload: { phone: row.phone, message: row.message, pdf },
+      },
+    },
+  );
 }

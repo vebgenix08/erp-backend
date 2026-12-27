@@ -158,6 +158,7 @@ export class AppSyncStack extends Stack {
       "setWhatsAppEnabled",
       "connectWhatsApp",
       "disconnectWhatsApp",
+      "queueWhatsAppBatch",
       "queueWhatsApp",
       "saveTwilioMessagingIntegration",
       "testTwilioMessagingConnection",
