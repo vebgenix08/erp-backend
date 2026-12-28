@@ -1,5 +1,9 @@
 import { feeOrderRepository } from "../modules/fee-orders/fee-orders.repository";
-import { generateFeeOrderFromEnrollment } from "../modules/fee-orders/fee-orders.service";
+import {
+  annualFeeSetup,
+  generateFeeOrderFromEnrollment,
+  unresolvedTransferCharges,
+} from "../modules/fee-orders/fee-orders.service";
 import { synchronizeStudentIdentity } from "../modules/student-profile-sync/student-profile-sync.service";
 import { hydrateFinanceRuntimeConfig } from "./runtime-config";
 
@@ -34,15 +38,26 @@ export async function handler(event: Event) {
   });
   if (event.operation === "COMPENSATE") {
     const destination = orders.find(
-      (item) => item.transferId === event.id && item.campusId === event.target.campusId,
+      (item) =>
+        item.transferId === event.id &&
+        item.campusId === event.target.campusId &&
+        item.enrollmentId === event.target.enrollmentId,
     );
     if (destination && destination.status !== "CANCELLED") {
-      await repository.replace(event.tenantId, {
-        ...destination,
-        status: "CANCELLED",
-        balanceMinor: 0,
-        updatedAt: new Date(),
-      });
+      if (
+        destination.paidMinor ||
+        !(await repository.replace(
+          event.tenantId,
+          {
+            ...destination,
+            status: "CANCELLED",
+            balanceMinor: 0,
+            updatedAt: new Date(),
+          },
+          destination,
+        ))
+      )
+        throw new Error("Destination order has changed. Review the payment before rollback.");
     }
     const source = orders.find(
       (item) =>
@@ -58,64 +73,92 @@ export async function handler(event: Event) {
         transferId: _transferId,
         ...restored
       } = source;
-      await repository.replace(event.tenantId, {
-        ...restored,
-        status:
-          source.paidMinor === 0
-            ? "OPEN"
-            : source.paidMinor >= source.totalMinor
-              ? "PAID"
-              : "PARTIALLY_PAID",
-        balanceMinor:
-          source.closedBalanceMinor ?? Math.max(0, source.totalMinor - source.paidMinor),
-        updatedAt: new Date(),
-      });
+      const balance =
+        source.closedBalanceMinor ??
+        Math.max(0, source.totalMinor - source.paidMinor - (source.transferCreditMinor ?? 0));
+      if (
+        !(await repository.replace(
+          event.tenantId,
+          {
+            ...restored,
+            status: balance === 0 ? "PAID" : source.paidMinor === 0 ? "OPEN" : "PARTIALLY_PAID",
+            balanceMinor: balance,
+            updatedAt: new Date(),
+          },
+          source,
+        ))
+      )
+        throw new Error("Source order changed during rollback.");
     }
     return { transferId: event.id, tenantId: event.tenantId, compensated: true };
   }
-  const additional = orders.filter(
-    (item) =>
-      item.campusId === event.source.campusId &&
-      item.sourceType !== "ANNUAL" &&
-      !["CANCELLED", "CLOSED", "PAID"].includes(item.status) &&
-      item.balanceMinor > 0,
-  );
-  if (additional.length && !event.financeApproved) {
-    return {
-      transferId: event.id,
-      tenantId: event.tenantId,
-      requiresReview: true,
-      warning: "Additional source-campus charges require finance review",
-      assessment: { additionalOrderIds: additional.map((item) => item.id) },
-    };
-  }
+  // Approval requests a fresh assessment. It cannot settle a debt.
+  const hold = unresolvedTransferCharges(orders, event.source.campusId);
+  if (hold) return { transferId: event.id, tenantId: event.tenantId, ...hold };
   try {
-    const order = await generateFeeOrderFromEnrollment(
-      {
-        transferId: event.id,
-        admissionApplicationId: event.admissionApplicationId,
-        studentId: event.studentId,
-        studentName: event.studentName,
-        registrationNumber: event.registrationNumber,
-        enrollmentId: event.target.enrollmentId,
-        campusId: event.target.campusId,
-        academicYearId: event.target.academicYearId,
-        programId: event.target.programId,
-        classId: event.target.classId,
-        ...(event.target.sectionId ? { sectionId: event.target.sectionId } : {}),
-        enrolledAt: new Date().toISOString(),
-        createdBy: event.requestedBy,
-      },
-      event.tenantId,
+    const source = orders.find(
+      (item) =>
+        item.campusId === event.source.campusId &&
+        (item.sourceType ?? "ANNUAL") === "ANNUAL" &&
+        (item.status !== "CLOSED" || item.transferId === event.id) &&
+        item.status !== "CANCELLED",
     );
+    const destination = {
+      transferId: event.id,
+      admissionApplicationId: event.admissionApplicationId,
+      studentId: event.studentId,
+      studentName: event.studentName,
+      registrationNumber: event.registrationNumber,
+      enrollmentId: event.target.enrollmentId,
+      campusId: event.target.campusId,
+      academicYearId: event.target.academicYearId,
+      programId: event.target.programId,
+      classId: event.target.classId,
+      ...(event.target.sectionId ? { sectionId: event.target.sectionId } : {}),
+      enrolledAt: new Date().toISOString(),
+      createdBy: event.requestedBy,
+    };
+    const activeAnnual = orders.filter(
+      (row) =>
+        (row.sourceType ?? "ANNUAL") === "ANNUAL" && !["CANCELLED", "CLOSED"].includes(row.status),
+    );
+    const alreadyApplied = activeAnnual.find(
+      (row) => row.enrollmentId === event.target.enrollmentId && row.transferId === event.id,
+    );
+    if (activeAnnual.length > 1 || (activeAnnual.length && !source && !alreadyApplied))
+      return {
+        transferId: event.id,
+        tenantId: event.tenantId,
+        requiresReview: true,
+        warning: "Resolve conflicting annual orders before transferring this student.",
+        assessment: { conflictingOrders: true },
+      };
+    const credit = (source?.paidMinor ?? 0) + (source?.transferCreditMinor ?? 0);
+    if (!alreadyApplied && credit > 0 && !event.financeApproved) {
+      const { structure } = await annualFeeSetup(event.tenantId, destination);
+      return {
+        transferId: event.id,
+        tenantId: event.tenantId,
+        requiresReview: true,
+        warning:
+          "Check the annual fee credit before moving the student. Record any excess separately with Finance.",
+        assessment: {
+          sourceTotalMinor: source?.totalMinor,
+          sourcePaidMinor: source?.paidMinor,
+          sourceClosedBalanceMinor: source?.balanceMinor,
+          destinationTotalMinor: structure.totalAmountMinor,
+          transferCreditMinor: Math.min(credit, structure.totalAmountMinor),
+          destinationBalanceMinor: Math.max(0, structure.totalAmountMinor - credit),
+          residualTransferCreditMinor: Math.max(0, credit - structure.totalAmountMinor),
+        },
+      };
+    }
+    const order = await generateFeeOrderFromEnrollment(destination, event.tenantId);
     await synchronizeStudentIdentity(event.tenantId, {
       studentId: event.studentId,
       studentName: event.studentName,
       registrationNumber: event.registrationNumber,
     });
-    const source = orders.find(
-      (item) => item.campusId === event.source.campusId && item.sourceType === "ANNUAL",
-    );
     return {
       transferId: event.id,
       tenantId: event.tenantId,
@@ -124,7 +167,7 @@ export async function handler(event: Event) {
         sourceOrderId: source?.id,
         sourceTotalMinor: source?.totalMinor ?? 0,
         sourcePaidMinor: source?.paidMinor ?? 0,
-        sourceClosedBalanceMinor: source?.balanceMinor ?? 0,
+        sourceClosedBalanceMinor: source?.closedBalanceMinor ?? source?.balanceMinor ?? 0,
         destinationOrderId: order.id,
         destinationTotalMinor: order.totalMinor,
         transferCreditMinor: order.transferCreditMinor ?? 0,
@@ -133,13 +176,18 @@ export async function handler(event: Event) {
       },
     };
   } catch (error) {
-    if (error instanceof Error && /no active fee mapping/.test(error.message)) {
+    if (
+      error instanceof Error &&
+      /no active fee mapping|fee mapping references inactive configuration|multiple active fee mappings/.test(
+        error.message,
+      )
+    ) {
       return {
         transferId: event.id,
         tenantId: event.tenantId,
         requiresReview: true,
         warning:
-          "Destination fee mapping is missing. Complete fee setup before approving this transfer.",
+          "Set up one active fee mapping for the destination class before rechecking the transfer.",
         assessment: { destinationMapping: "MISSING" },
       };
     }

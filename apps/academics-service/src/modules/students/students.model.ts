@@ -30,7 +30,9 @@ export interface StudentRecord {
   createdAt: Date;
   updatedAt: Date;
 }
+export type PromotionOutcome = "PROMOTE" | "REPEAT" | "CUSTOM";
 export interface EnrollmentRecord {
+  promotion?: { fromEnrollmentId: string; outcome: PromotionOutcome; reason: string };
   exit?: { by: string; reason: string; at: string };
   degree?: import("../degree/degree.service").DegreePlacement;
   id: string;
@@ -73,6 +75,7 @@ export interface StudentWithEnrollment {
   enrollment: EnrollmentRecord;
 }
 export interface ChangeStudentEnrollmentInput {
+  promotionOutcome?: PromotionOutcome;
   degreeAction?: "BREAK" | "COMPLETE" | "REPEAT" | "RESUME";
   batchId?: string;
   semesterNumber?: number;

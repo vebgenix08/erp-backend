@@ -258,6 +258,7 @@ type Query {
   academicOfferings(filter: AcademicOfferingFilter): [AcademicOffering!]!
   degreeBatches(id: ID!): [DegreeBatch!]!
   degreeAcademicRecord(id: ID!): [DegreeCourseAttempt!]!
+  enrollmentHistory(id: ID!): [StudentEnrollment!]!
   degreeHistory(id: ID!): [StudentEnrollment!]!
   academicPrograms(filter: AcademicProgramFilter): [AcademicProgram!]!
   academicClasses(filter: AcademicClassFilter): [AcademicClass!]!

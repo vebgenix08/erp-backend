@@ -154,6 +154,26 @@ export function validateChangeStudentEnrollment(input: unknown): ChangeStudentEn
         }
       : {}),
   };
+  if (value.expectedEnrollmentId != null)
+    result.expectedEnrollmentId = required(value.expectedEnrollmentId, "expectedEnrollmentId");
+  if (value.promotionOutcome != null) {
+    const outcome = value.promotionOutcome;
+    if (
+      (outcome !== "PROMOTE" && outcome !== "REPEAT" && outcome !== "CUSTOM") ||
+      value.academicApprovalConfirmed !== true ||
+      !result.expectedEnrollmentId ||
+      result.batchId ||
+      result.reason.length < 5 ||
+      result.reason.length > 250
+    )
+      throw new ValidationError([
+        {
+          field: "promotionOutcome",
+          message: "Confirm the academic decision and give a reason of 5 to 250 characters.",
+        },
+      ]);
+    result.promotionOutcome = outcome;
+  }
   if (value.degreeAction != null) {
     const action = value.degreeAction;
     if (

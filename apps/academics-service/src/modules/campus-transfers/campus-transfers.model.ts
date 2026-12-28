@@ -59,6 +59,7 @@ export interface CreateCampusTransferInput {
   clientRequestId: string;
 }
 export interface CampusTransferPageFilter {
+  allowedCampuses?: string[] | undefined;
   search?: string;
   status?: CampusTransferStatus;
   page?: number;

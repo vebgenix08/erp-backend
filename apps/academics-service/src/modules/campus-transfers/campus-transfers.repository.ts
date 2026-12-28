@@ -83,6 +83,9 @@ export class InMemoryCampusTransferRepository implements CampusTransferRepositor
       .filter(
         (item) =>
           item.tenantId === tenantId &&
+          (!filter.allowedCampuses ||
+            (filter.allowedCampuses.includes(item.source.campusId) &&
+              filter.allowedCampuses.includes(item.target.campusId))) &&
           (!filter.status || item.status === filter.status) &&
           (!search ||
             item.studentName.toLowerCase().includes(search) ||
@@ -155,6 +158,10 @@ class MongoCampusTransferRepository implements CampusTransferRepository {
   }
   async listPage(tenantId: string, filter: CampusTransferPageFilter = {}) {
     const query: Record<string, unknown> = { tenantId };
+    if (filter.allowedCampuses) {
+      query["record.source.campusId"] = { $in: filter.allowedCampuses };
+      query["record.target.campusId"] = { $in: filter.allowedCampuses };
+    }
     if (filter.status) query["record.status"] = filter.status;
     if (filter.search?.trim()) {
       const expression = {
@@ -227,6 +234,16 @@ export async function createCampusTransferRepository(environment: MongoEnvLike =
   await native.createIndex({ tenantId: 1, "record.clientRequestId": 1 }, { unique: true });
   await native.createIndex({ tenantId: 1, "record.studentId": 1, "record.createdAt": -1 });
   await native.createIndex({ tenantId: 1, "record.studentId": 1, "record.status": 1 });
+  await native.createIndex(
+    { tenantId: 1, "record.studentId": 1 },
+    {
+      name: "one_open_campus_transfer_per_student",
+      unique: true,
+      partialFilterExpression: {
+        "record.status": { $in: ["DRAFT", "UNDER_REVIEW", "PROCESSING"] },
+      },
+    },
+  );
   return new MongoCampusTransferRepository(createMongoCollectionAdapter(native));
 }
 export function campusTransferRepository() {

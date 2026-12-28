@@ -310,6 +310,7 @@ export class AppSyncStack extends Stack {
       "academicOfferings",
       "academicPrograms",
       "degreeBatches",
+      "enrollmentHistory",
       "degreeHistory",
       "degreeAcademicRecord",
       "academicClasses",

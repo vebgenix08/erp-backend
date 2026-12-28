@@ -1,5 +1,9 @@
+import {
+  planningReferenceReader,
+  type PlanningReferenceReader,
+} from "../planning-store/planning-reference.repository";
 import type { RequestContext } from "@school-erp/api";
-import type { Permission } from "@school-erp/auth";
+import { getPermissionScopes, type Permission } from "@school-erp/auth";
 import { ConflictError, ForbiddenError, NotFoundError } from "@school-erp/errors";
 import type { NumberingContext } from "@school-erp/numbering";
 import { issueConfiguredNumber } from "@school-erp/service-client";
@@ -27,6 +31,7 @@ export interface CampusTransferOrchestrator {
   }): Promise<{ executionArn: string }>;
 }
 export interface Dependencies {
+  references?: Pick<PlanningReferenceReader, "listCampuses" | "getProgramUnit">;
   repository?: CampusTransferRepository | Promise<CampusTransferRepository>;
   students?: StudentRepository | Promise<StudentRepository>;
   classes?: ClassRepository | Promise<ClassRepository>;
@@ -57,6 +62,20 @@ function permission(context: RequestContext, required: string): void {
   if (!(context.authContext?.user?.permissions ?? []).includes(required as Permission)) {
     throw new ForbiddenError(`permission ${required} is required`);
   }
+}
+function allowedCampuses(context: RequestContext, required: string) {
+  const scopes = getPermissionScopes(context.authContext?.user, required as Permission);
+  if (scopes.some((a) => a.scope.scopeType === "TENANT")) return undefined;
+  return scopes.flatMap((a) => (a.scope.scopeType === "CAMPUS" ? (a.scope.campusIds ?? []) : []));
+}
+function checkAccess(
+  context: RequestContext,
+  required: string,
+  record: { source: { campusId: string }; target: { campusId: string } },
+) {
+  const ids = allowedCampuses(context, required);
+  if (ids && (!ids.includes(record.source.campusId) || !ids.includes(record.target.campusId)))
+    throw new ForbiddenError("Access to both campuses is required for this transfer.");
 }
 function view(record: CampusTransferRecord) {
   return {
@@ -125,7 +144,18 @@ export async function createCampusTransfer(
   const payload = validateCreateCampusTransfer(input);
   const repository = await resolve(deps.repository, campusTransferRepository);
   const retry = await repository.getByRequestId(tenantId, payload.clientRequestId);
-  if (retry) return view(retry);
+  if (retry) {
+    checkAccess(context, campusTransferPermissions.create, retry);
+    if (
+      retry.studentId !== payload.studentId ||
+      retry.target.campusId !== payload.targetCampusId ||
+      retry.target.classId !== payload.targetClassId ||
+      retry.target.academicYearId !== payload.academicYearId ||
+      retry.target.sectionId !== payload.targetSectionId
+    )
+      throw new ConflictError("This request was already used for a different placement.");
+    return view(retry);
+  }
   if (await repository.getActiveByStudent(tenantId, payload.studentId)) {
     throw new ConflictError("another campus transfer is already active for this student");
   }
@@ -133,6 +163,15 @@ export async function createCampusTransfer(
   const student = await students.getById(tenantId, payload.studentId);
   if (!student || student.student.status !== "ACTIVE")
     throw new NotFoundError("active student was not found");
+  if (
+    student.enrollment.status !== "ACTIVE" ||
+    student.enrollment.academicYearId !== payload.academicYearId
+  )
+    throw new ConflictError("Use the student's current academic year for a campus transfer.");
+  if (student.enrollment.degree)
+    throw new ConflictError(
+      "A degree transfer requires a matching batch and semester at the new campus.",
+    );
   if (student.enrollment.campusId === payload.targetCampusId) {
     throw new ConflictError("same-campus placement changes do not require a campus transfer");
   }
@@ -162,6 +201,32 @@ export async function createCampusTransfer(
     programs.getById(tenantId, student.enrollment.programId),
     programs.getById(tenantId, targetClass.programId),
   ]);
+  checkAccess(context, campusTransferPermissions.create, {
+    source: student.enrollment,
+    target: { campusId: payload.targetCampusId },
+  });
+  const refs = deps.references ?? planningReferenceReader();
+  if (
+    !sourceProgram ||
+    !targetProgram ||
+    targetProgram.status !== "ACTIVE" ||
+    targetProgram.campusId !== payload.targetCampusId
+  )
+    throw new ConflictError("Select an active programme at the destination campus.");
+  const [campuses, unit] = await Promise.all([
+    refs.listCampuses(tenantId),
+    refs.getProgramUnit?.(tenantId, targetProgram.academicUnitId),
+  ]);
+  if (
+    !campuses.some((row) => row.id === payload.targetCampusId && row.status === "ACTIVE") ||
+    !unit ||
+    unit.status !== "ACTIVE" ||
+    unit.campusId !== payload.targetCampusId ||
+    unit.type === "DEGREE"
+  )
+    throw new ConflictError(
+      "Select an active non-degree destination. Degree transfers require a batch and semester.",
+    );
   const registrationAction =
     sourceProgram &&
     targetProgram &&
@@ -238,8 +303,16 @@ export async function createCampusTransfer(
     updatedAt: now,
     history: [{ status: "DRAFT", at: now, actorId: userId, note: "Campus transfer requested" }],
   };
-  const created = await repository.create(record);
   if (!deps.orchestrator) throw new Error("campus transfer orchestrator is not configured");
+  // The workflow may read the request immediately after StartExecution.
+  const created = await repository.create({
+    ...record,
+    status: "PROCESSING",
+    history: [
+      ...record.history,
+      { status: "PROCESSING", at: now, actorId: userId, note: "Workflow started" },
+    ],
+  });
   try {
     const execution = await deps.orchestrator.start({
       transferId: id,
@@ -250,18 +323,14 @@ export async function createCampusTransfer(
       tenantId,
       id,
       {
-        status: "PROCESSING",
         executionArn: execution.executionArn,
-        updatedAt: now,
-        history: [
-          ...created.history,
-          { status: "PROCESSING", at: now, actorId: userId, note: "Workflow started" },
-        ],
       },
-      ["DRAFT"],
+      ["PROCESSING"],
     );
     return view(processing);
   } catch (error) {
+    const latest = await repository.getById(tenantId, id);
+    if (latest && latest.status !== "PROCESSING") return view(latest);
     await repository.update(
       tenantId,
       id,
@@ -274,7 +343,7 @@ export async function createCampusTransfer(
           { status: "FAILED", at: now, actorId: userId, note: "Workflow could not start" },
         ],
       },
-      ["DRAFT"],
+      ["PROCESSING"],
     );
     throw error;
   }
@@ -290,7 +359,12 @@ export async function listCampusTransfers(
     await (
       await resolve(deps.repository, campusTransferRepository)
     ).listByStudent(tenant(context), studentId)
-  ).map(view);
+  )
+    .filter((row) => {
+      const ids = allowedCampuses(context, campusTransferPermissions.read);
+      return !ids || (ids.includes(row.source.campusId) && ids.includes(row.target.campusId));
+    })
+    .map(view);
 }
 export async function listCampusTransferPage(
   filter: CampusTransferPageFilter,
@@ -300,7 +374,10 @@ export async function listCampusTransferPage(
   permission(context, campusTransferPermissions.read);
   const page = await (
     await resolve(deps.repository, campusTransferRepository)
-  ).listPage(tenant(context), filter);
+  ).listPage(tenant(context), {
+    ...filter,
+    allowedCampuses: allowedCampuses(context, campusTransferPermissions.read) ?? undefined,
+  });
   return { ...page, items: page.items.map(view) };
 }
 export async function getCampusTransfer(
@@ -313,6 +390,7 @@ export async function getCampusTransfer(
     await resolve(deps.repository, campusTransferRepository)
   ).getById(tenant(context), id);
   if (!value) throw new NotFoundError("campus transfer was not found");
+  checkAccess(context, campusTransferPermissions.read, value);
   return view(value);
 }
 export async function approveCampusTransfer(
@@ -327,6 +405,7 @@ export async function approveCampusTransfer(
   if (!deps.orchestrator) throw new Error("campus transfer orchestrator is not configured");
   const current = await repository.getById(tenantId, id);
   if (!current) throw new NotFoundError("campus transfer was not found");
+  checkAccess(context, campusTransferPermissions.review, current);
   if (current.status !== "UNDER_REVIEW")
     throw new ConflictError("only a transfer under review can be approved");
   const now = deps.now?.() ?? new Date();
@@ -361,6 +440,8 @@ export async function approveCampusTransfer(
       ),
     );
   } catch (error) {
+    const latest = await repository.getById(tenantId, id);
+    if (latest && latest.status !== "PROCESSING") return view(latest);
     const message = error instanceof Error ? error.message : "workflow restart failed";
     await repository.update(
       tenantId,
@@ -391,6 +472,7 @@ export async function retryCampusTransfer(
   if (!deps.orchestrator) throw new Error("campus transfer orchestrator is not configured");
   const current = await repository.getById(tenantId, id);
   if (!current) throw new NotFoundError("campus transfer was not found");
+  checkAccess(context, campusTransferPermissions.review, current);
   if (current.status !== "FAILED")
     throw new ConflictError("only a failed campus transfer can be retried");
   const now = deps.now?.() ?? new Date();
@@ -401,6 +483,7 @@ export async function retryCampusTransfer(
       status: "PROCESSING",
       failureReason: undefined,
       warning: undefined,
+      target: { ...current.target, enrollmentId: "enrollment_" + crypto.randomUUID() },
       updatedAt: now,
       history: [
         ...current.history,
@@ -424,6 +507,8 @@ export async function retryCampusTransfer(
       ),
     );
   } catch (error) {
+    const latest = await repository.getById(tenantId, id);
+    if (latest && latest.status !== "PROCESSING") return view(latest);
     const message = error instanceof Error ? error.message : "workflow retry failed";
     return view(
       await repository.update(
@@ -456,6 +541,7 @@ export async function cancelCampusTransfer(
     repository = await resolve(deps.repository, campusTransferRepository),
     current = await repository.getById(tenantId, id);
   if (!current) throw new NotFoundError("campus transfer was not found");
+  checkAccess(context, campusTransferPermissions.cancel, current);
   const now = deps.now?.() ?? new Date();
   return view(
     await repository.update(
@@ -503,7 +589,7 @@ export async function updateCampusTransferWorkflow(
       ],
       ...(status === "COMPLETED" ? { completedAt: now } : {}),
     },
-    ["PROCESSING", "UNDER_REVIEW"],
+    ["PROCESSING"],
   );
 }
 export async function commitCampusTransfer(
@@ -516,6 +602,8 @@ export async function commitCampusTransfer(
   let record = await repository.getById(tenantId, id);
   if (!record) throw new NotFoundError("campus transfer was not found");
   if (record.status === "COMPLETED") return view(record);
+  if (record.status !== "PROCESSING")
+    throw new ConflictError("Only a processing transfer can change enrollment.");
   const students = await resolve(deps.students, studentRepository);
   const current = await students.getById(tenantId, record.studentId);
   if (!current) throw new NotFoundError("student was not found");
@@ -584,6 +672,7 @@ export async function commitCampusTransfer(
     throw new ConflictError("student enrollment changed after the transfer request");
   }
   await students.changeEnrollment(tenantId, record.studentId, {
+    expectedEnrollmentId: record.source.enrollmentId,
     enrollmentId: record.target.enrollmentId,
     campusId: record.target.campusId,
     academicYearId: record.target.academicYearId,

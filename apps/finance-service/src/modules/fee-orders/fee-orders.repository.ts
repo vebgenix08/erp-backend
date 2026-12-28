@@ -71,7 +71,11 @@ export interface FeeOrderRepository {
     studentName: string,
     registrationNumber?: string,
   ): Promise<number>;
-  replace(tenantId: string, record: FeeOrderRecord): Promise<FeeOrderRecord | null>;
+  replace(
+    tenantId: string,
+    record: FeeOrderRecord,
+    expected?: FeeOrderRecord,
+  ): Promise<FeeOrderRecord | null>;
 }
 
 function tenant(value: string) {
@@ -176,7 +180,8 @@ export class InMemoryFeeOrderRepository implements FeeOrderRepository {
         item.tenantId === normalizedTenant &&
         item.studentId === studentId &&
         item.academicYearId === academicYearId &&
-        (item.sourceType ?? "ANNUAL") === "ANNUAL",
+        (item.sourceType ?? "ANNUAL") === "ANNUAL" &&
+        !["CLOSED", "CANCELLED"].includes(item.status),
     );
     return record ? clone(record) : null;
   }
@@ -264,9 +269,18 @@ export class InMemoryFeeOrderRepository implements FeeOrderRepository {
     }
     return updated;
   }
-  async replace(tenantId: string, record: FeeOrderRecord) {
+  async replace(tenantId: string, record: FeeOrderRecord, expected?: FeeOrderRecord) {
     const normalizedTenant = tenant(tenantId);
     if (record.tenantId !== normalizedTenant || !this.records.has(record.id)) return null;
+    const current = this.records.get(record.id);
+    if (
+      expected &&
+      (current?.balanceMinor !== expected.balanceMinor ||
+        current?.paidMinor !== expected.paidMinor ||
+        current?.status !== expected.status ||
+        current?.enrollmentId !== expected.enrollmentId)
+    )
+      return null;
     this.records.set(record.id, clone(record));
     return clone(record);
   }
@@ -341,6 +355,7 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
       tenantId: tenant(tenantId),
       "record.studentId": studentId,
       "record.academicYearId": academicYearId,
+      "record.status": { $nin: ["CLOSED", "CANCELLED"] },
       $or: [{ "record.sourceType": "ANNUAL" }, { "record.sourceType": { $exists: false } }],
     });
     return document ? clone(document.record) : null;
@@ -518,11 +533,22 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     }
     return updated;
   }
-  async replace(tenantId: string, record: FeeOrderRecord) {
+  async replace(tenantId: string, record: FeeOrderRecord, expected?: FeeOrderRecord) {
     const normalizedTenant = tenant(tenantId);
     if (record.tenantId !== normalizedTenant) return null;
     return (await this.orders.replaceOne(
-      { tenantId: normalizedTenant, _id: record.id },
+      {
+        tenantId: normalizedTenant,
+        _id: record.id,
+        ...(expected
+          ? {
+              "record.status": expected.status,
+              "record.paidMinor": expected.paidMinor,
+              "record.balanceMinor": expected.balanceMinor,
+              "record.enrollmentId": expected.enrollmentId,
+            }
+          : {}),
+      },
       { _id: record.id, tenantId: normalizedTenant, record: clone(record) },
     ))
       ? clone(record)

@@ -5947,6 +5947,7 @@ type DegreePlacement {
   studyYear: Int!
 }
 type StudentEnrollment {
+  promotionOutcome: PromotionOutcome
   degree: DegreePlacement
   id: ID!
   campusId: ID!
@@ -6041,7 +6042,14 @@ input StudentFilter {
   sortBy: StudentSortField
   sortDirection: SortDirection
 }
+enum PromotionOutcome {
+  PROMOTE
+  REPEAT
+  CUSTOM
+}
 input ChangeStudentEnrollmentInput {
+  promotionOutcome: PromotionOutcome
+  academicApprovalConfirmed: Boolean
   degreeAction: String
   batchId: ID
   semesterNumber: Int
@@ -7052,6 +7060,7 @@ type Query {
   academicOfferings(filter: AcademicOfferingFilter): [AcademicOffering!]!
   degreeBatches(id: ID!): [DegreeBatch!]!
   degreeAcademicRecord(id: ID!): [DegreeCourseAttempt!]!
+  enrollmentHistory(id: ID!): [StudentEnrollment!]!
   degreeHistory(id: ID!): [StudentEnrollment!]!
   academicPrograms(filter: AcademicProgramFilter): [AcademicProgram!]!
   academicClasses(filter: AcademicClassFilter): [AcademicClass!]!

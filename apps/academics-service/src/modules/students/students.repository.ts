@@ -46,6 +46,7 @@ type ExitInput = {
 };
 export interface StudentRepository {
   endDegreePlacement?(input: ExitInput): Promise<StudentWithEnrollment>;
+  enrollmentHistory?(tenantId: string, studentId: string): Promise<EnrollmentRecord[]>;
   degreeHistory?(tenantId: string, studentId: string): Promise<EnrollmentRecord[]>;
   createFromAdmission(
     tenantId: string,
@@ -71,6 +72,7 @@ export interface StudentRepository {
       enrollmentId?: string;
       degree?: EnrollmentRecord["degree"];
       expectedEnrollmentId?: string;
+      promotion?: EnrollmentRecord["promotion"];
       resume?: boolean;
       campusId: string;
       academicYearId: string;
@@ -287,6 +289,11 @@ export class InMemoryStudentRepository implements StudentRepository {
     this.enrollments.set(enrollment.id, cloneEnrollment(enrollment));
     return pair(student, enrollment);
   }
+  async enrollmentHistory(tenantId: string, studentId: string) {
+    return [...this.enrollments.values()]
+      .filter((row) => row.tenantId === tenantId && row.studentId === studentId)
+      .map(cloneEnrollment);
+  }
   async degreeHistory(tenantId: string, studentId: string) {
     return [...this.enrollments.values()]
       .filter((row) => row.tenantId === tenantId && row.studentId === studentId && row.degree)
@@ -432,6 +439,7 @@ export class InMemoryStudentRepository implements StudentRepository {
       enrollmentId?: string;
       degree?: EnrollmentRecord["degree"];
       expectedEnrollmentId?: string;
+      promotion?: EnrollmentRecord["promotion"];
       resume?: boolean;
       campusId: string;
       academicYearId: string;
@@ -485,6 +493,7 @@ export class InMemoryStudentRepository implements StudentRepository {
         programId: input.programId,
         classId: input.classId,
         ...(input.degree ? { degree: input.degree } : {}),
+        ...(input.promotion ? { promotion: input.promotion } : {}),
         status: "ACTIVE",
         enrolledAt: now,
         createdBy: input.changedBy,
@@ -677,6 +686,9 @@ class MongoStudentRepository implements StudentRepository {
     private readonly sequences: TenantMongoCollection<SequenceDocument>,
     private readonly env: MongoEnvLike,
   ) {}
+  async enrollmentHistory(tenantId: string, studentId: string) {
+    return this.enrollments.find({ tenantId, studentId }).sort({ enrolledAt: 1 }).toArray();
+  }
   async degreeHistory(tenantId: string, studentId: string) {
     return this.enrollments
       .find({ tenantId, studentId, degree: { $exists: true } })
@@ -1005,6 +1017,7 @@ class MongoStudentRepository implements StudentRepository {
       enrollmentId?: string;
       degree?: EnrollmentRecord["degree"];
       expectedEnrollmentId?: string;
+      promotion?: EnrollmentRecord["promotion"];
       resume?: boolean;
       campusId: string;
       academicYearId: string;
@@ -1069,6 +1082,7 @@ class MongoStudentRepository implements StudentRepository {
           programId: input.programId,
           classId: input.classId,
           ...(input.degree ? { degree: input.degree } : {}),
+          ...(input.promotion ? { promotion: input.promotion } : {}),
           status: "ACTIVE",
           enrolledAt: now,
           createdBy: input.changedBy,

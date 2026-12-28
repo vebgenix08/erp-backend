@@ -1,3 +1,7 @@
+import {
+  planningReferenceReader,
+  type PlanningReferenceReader,
+} from "../planning-store/planning-reference.repository";
 import { planningStore, type PlanningStore } from "../planning-store/planning-store.repository";
 import { publishedCourses, decorateCourses } from "../degree/published";
 import { resolveDegreePlacement } from "../degree/degree.service";
@@ -33,6 +37,7 @@ import {
 } from "./students.validator";
 
 export interface StudentServiceDependencies {
+  references?: Pick<PlanningReferenceReader, "listAcademicYears" | "getProgramUnit">;
   degreeStore?: PlanningStore;
   repository?: StudentRepository | Promise<StudentRepository>;
   classes?: ClassRepository | Promise<ClassRepository>;
@@ -433,8 +438,20 @@ export async function degreeHistory(
   context: RequestContext,
   deps?: StudentServiceDependencies,
 ) {
+  return enrollmentHistory(id, context, deps, true);
+}
+export async function enrollmentHistory(
+  id: string,
+  context: RequestContext,
+  deps?: StudentServiceDependencies,
+  degreeOnly = false,
+) {
   const student = await getStudent(id, context, deps);
-  const history = (await (await repo(deps)).degreeHistory?.(tenantId(context), student.id)) ?? [];
+  const repository = await repo(deps);
+  const history =
+    (await (degreeOnly
+      ? repository.degreeHistory?.(tenantId(context), student.id)
+      : repository.enrollmentHistory?.(tenantId(context), student.id))) ?? [];
   const scopes = getPermissionScopes(
     context.authContext?.user,
     studentPermissions.read as Permission,
@@ -443,6 +460,7 @@ export async function degreeHistory(
     .filter((e) => scopes.some((s) => studentRecordWithinScope(s.scope, e)))
     .map((e) => ({
       ...e,
+      promotionOutcome: e.promotion?.outcome,
       enrolledAt: e.enrolledAt.toISOString(),
       isClassRepresentative: Boolean(e.isClassRepresentative),
     }));
@@ -534,6 +552,11 @@ export async function changeStudentEnrollment(
   if (!current) throw new NotFoundError("Student was not found.");
   const prior = current.enrollment;
   const action = payload.degreeAction;
+  assertStudentRecordScope(context, studentPermissions.enroll as Permission, current);
+  if (prior.campusId !== payload.campusId)
+    throw new BadRequestError("Use Campus transfers to move a student to another campus.");
+  if (payload.promotionOutcome && (prior.degree || action))
+    throw new BadRequestError("Use Degree batches for semester progression.");
   if (
     action &&
     (!prior.degree ||
@@ -608,14 +631,17 @@ export async function changeStudentEnrollment(
     payload,
     prior.degree,
   );
-  if (degree) {
-    assertStudentRecordScope(context, studentPermissions.enroll as Permission, current);
+  {
     const destination = { ...prior, ...payload, programId: academicClass.programId };
     if (!payload.sectionId) delete destination.sectionId;
     assertStudentRecordScope(context, studentPermissions.enroll as Permission, {
       ...current,
       enrollment: destination,
     });
+  }
+  if (degree) {
+    if (payload.promotionOutcome)
+      throw new BadRequestError("Use Degree batches for semester progression.");
     if (
       prior.programId !== academicClass.programId ||
       prior.campusId !== payload.campusId ||
@@ -632,6 +658,76 @@ export async function changeStudentEnrollment(
       throw new BadRequestError("Use Degree batches to advance this student.");
     if (prior.degree?.semesterId === degree.semesterId && prior.sectionId === payload.sectionId)
       return toStudentView(current);
+  } else {
+    if (current.student.status !== "ACTIVE" || prior.status !== "ACTIVE")
+      throw new BadRequestError("Select an active student with a current placement.");
+    const same =
+      prior.academicYearId === payload.academicYearId &&
+      prior.classId === payload.classId &&
+      prior.sectionId === payload.sectionId;
+    if (payload.expectedEnrollmentId && payload.expectedEnrollmentId !== prior.id) {
+      if (
+        same &&
+        prior.promotion &&
+        prior.promotion.fromEnrollmentId === payload.expectedEnrollmentId &&
+        prior.promotion.outcome === payload.promotionOutcome
+      )
+        // Retry the same deterministic event if the first response was lost after commit.
+        return publishPlacement(
+          tid,
+          current,
+          prior.promotion.fromEnrollmentId,
+          prior.promotion.reason,
+          context,
+          deps,
+        );
+      throw new BadRequestError("Placement changed. Refresh the student list.");
+    }
+    if (prior.academicYearId !== payload.academicYearId) {
+      const outcome = payload.promotionOutcome;
+      if (!outcome || !payload.expectedEnrollmentId)
+        throw new BadRequestError("Use Academic promotion to change the academic year.");
+      const repeats = prior.classId === academicClass.id;
+      if (repeats !== (outcome === "REPEAT"))
+        throw new BadRequestError("Choose Repeat only when keeping the same class.");
+      const refs = deps?.references ?? planningReferenceReader();
+      const store = deps?.degreeStore ?? planningStore();
+      const years = await refs.listAcademicYears(tid);
+      const source = years.find((row) => row.id === prior.academicYearId);
+      const following = years
+        .filter((row) => Date.parse(String(row.startDate)) > Date.parse(String(source?.endDate)))
+        .sort(
+          (left, right) => Date.parse(String(left.startDate)) - Date.parse(String(right.startDate)),
+        )[0];
+      if (
+        !source ||
+        following?.id !== payload.academicYearId ||
+        !["ACTIVE", "DRAFT"].includes(String(following.status)) ||
+        new Date(String(following.startDate)).getUTCFullYear() !==
+          new Date(String(source.startDate)).getUTCFullYear() + 1
+      )
+        throw new BadRequestError(
+          "Select the next academic year and check that it is open for placements.",
+        );
+      for (const programId of new Set([prior.programId, academicClass.programId])) {
+        const program = await store.get("academics_programs", tid, programId);
+        const unit = program && (await refs.getProgramUnit?.(tid, String(program.academicUnitId)));
+        if (
+          !program ||
+          program.status !== "ACTIVE" ||
+          program.campusId !== prior.campusId ||
+          !unit ||
+          unit.status !== "ACTIVE" ||
+          unit.campusId !== prior.campusId ||
+          !["SCHOOL", "PU"].includes(unit.type)
+        )
+          throw new BadRequestError(
+            "Choose an active school or PU programme in the selected campus.",
+          );
+      }
+    } else if (payload.promotionOutcome) {
+      throw new BadRequestError("Select the next academic year for promotion.");
+    } else if (same) return toStudentView(current);
   }
   const enrollmentId = "enrollment_" + crypto.randomUUID();
   const issue = deps?.numberIssuer ?? (!deps?.repository ? issueConfiguredNumber : undefined);
@@ -658,13 +754,41 @@ export async function changeStudentEnrollment(
     await repo(deps)
   ).changeEnrollment(tid, id.trim(), {
     ...payload,
-    ...(degree ? { degree, expectedEnrollmentId: prior.id, resume: action === "RESUME" } : {}),
+    expectedEnrollmentId: prior.id,
+    ...(payload.promotionOutcome
+      ? {
+          promotion: {
+            fromEnrollmentId: prior.id,
+            outcome: payload.promotionOutcome,
+            reason: payload.reason,
+          },
+        }
+      : {}),
+    ...(degree ? { degree, resume: action === "RESUME" } : {}),
     enrollmentId,
     ...(generatedRollNumber ? { rollNumber: generatedRollNumber } : {}),
     programId: academicClass.programId,
     changedBy: actorId(context),
   });
-  const view = toStudentView(changed.current);
+  return publishPlacement(
+    tid,
+    changed.current,
+    changed.previousEnrollmentId,
+    payload.reason,
+    context,
+    deps,
+  );
+}
+
+async function publishPlacement(
+  tid: string,
+  record: StudentWithEnrollment,
+  previousEnrollmentId: string,
+  reason: string,
+  context: RequestContext,
+  deps?: StudentServiceDependencies,
+) {
+  const view = toStudentView(record);
   const event: StudentEnrollmentChangedEvent = {
     id: `student-enrollment-changed-${view.enrollment.id}`,
     type: "academics.student.enrollment-changed.v1",
@@ -677,7 +801,7 @@ export async function changeStudentEnrollment(
       studentId: view.id,
       studentName: view.name,
       registrationNumber: view.registrationNumber,
-      previousEnrollmentId: changed.previousEnrollmentId,
+      previousEnrollmentId,
       enrollmentId: view.enrollment.id,
       campusId: view.enrollment.campusId,
       academicYearId: view.enrollment.academicYearId,
@@ -686,7 +810,7 @@ export async function changeStudentEnrollment(
       ...(view.enrollment.sectionId ? { sectionId: view.enrollment.sectionId } : {}),
       enrolledAt: view.enrollment.enrolledAt,
       createdBy: actorId(context),
-      reason: payload.reason,
+      reason,
     },
   };
   await (deps?.publisher ?? createRuntimeEventPublisher("erp.academics")).publish(event);

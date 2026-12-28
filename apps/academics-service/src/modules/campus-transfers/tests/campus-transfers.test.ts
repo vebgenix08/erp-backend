@@ -31,6 +31,20 @@ const context: RequestContext = {
     authenticatedAt: new Date(),
     user: {
       id: "admin_1",
+      scopes: [
+        {
+          assignmentId: "role_admin",
+          roleId: "admin",
+          roleCode: "TENANT_ADMIN",
+          scope: { scopeType: "TENANT" },
+          permissions: [
+            "academics.campus-transfer.create",
+            "academics.campus-transfer.read",
+            "academics.campus-transfer.approve",
+            "academics.campus-transfer.cancel",
+          ],
+        },
+      ],
       permissions: [
         "academics.campus-transfer.create",
         "academics.campus-transfer.read",
@@ -104,6 +118,20 @@ async function dependencies() {
   );
   return {
     repository,
+    references: {
+      listCampuses: async () =>
+        ["campus_north", "campus_college"].map((id) => ({
+          id,
+          _id: id,
+          tenantId,
+          status: "ACTIVE",
+        })),
+      getProgramUnit: async (_tenantId: string, id: string) => ({
+        type: "SCHOOL",
+        status: "ACTIVE",
+        campusId: id === "unit_cbse" ? "campus_north" : "campus_college",
+      }),
+    },
     students,
     classes,
     sections,
@@ -133,6 +161,13 @@ test("campus transfer request is idempotent and section scoped", async () => {
     reason: "Family relocated near the north campus",
     clientRequestId: "transfer-request-1",
   };
+  await assert.rejects(
+    createCampusTransfer({ ...input, academicYearId: "year_2027" }, context, deps),
+    /current academic year/,
+  );
+  const scoped = structuredClone(context);
+  scoped.authContext!.user!.scopes![0]!.scope = { scopeType: "CAMPUS", campusIds: ["campus_main"] };
+  await assert.rejects(createCampusTransfer(input, scoped, deps), /both campuses/);
   const first = await createCampusTransfer(input, context, deps);
   const retry = await createCampusTransfer(input, context, deps);
   assert.equal(first.id, retry.id);
@@ -237,6 +272,10 @@ test("review queue is paged and a pending transfer can be cancelled", async () =
     deps,
   );
   assert.equal(cancelled.status, "CANCELLED");
+  await assert.rejects(
+    commitCampusTransfer(tenantId, cancelled.id, undefined, deps),
+    /processing transfer/,
+  );
   assert.equal(cancelled.history.at(-1)?.note, "Parent withdrew the request");
 });
 test("failed campus transfer can be retried through a new workflow execution", async () => {

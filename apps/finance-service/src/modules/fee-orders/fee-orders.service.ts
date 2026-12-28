@@ -164,7 +164,7 @@ async function updatePlacement(
     campusId: input.campusId,
   });
   const active = rows.filter((row) => row.status !== "CLOSED" && row.status !== "CANCELLED");
-  const annual = active.filter((row) => row.sourceType === "ANNUAL");
+  const annual = active.filter((row) => (row.sourceType ?? "ANNUAL") === "ANNUAL");
   if (annual.length > 1)
     throw new ConflictError(
       "Review the multiple annual orders for this student before changing the fee mapping.",
@@ -190,7 +190,7 @@ async function updatePlacement(
     if (!(await repository.assignPlacement(tenantId, row, input)))
       throw new ConflictError("additional fee order changed during class assignment");
   }
-  if (!order) return rows.find((row) => row.sourceType === "ANNUAL");
+  if (!order) return rows.find((row) => (row.sourceType ?? "ANNUAL") === "ANNUAL");
   const needsMapping =
     order.classId !== input.classId ||
     order.programId !== input.programId ||
@@ -207,6 +207,52 @@ async function updatePlacement(
       "Class updated. Review the annual fee mapping for the new class. The existing charges and payments were preserved.",
     );
   return placed;
+}
+
+export function unresolvedTransferCharges(orders: FeeOrderRecord[], campusId: string) {
+  const additional = orders.filter(
+    (order) =>
+      order.campusId === campusId &&
+      (order.sourceType ?? "ANNUAL") !== "ANNUAL" &&
+      !["CANCELLED", "CLOSED", "PAID"].includes(order.status) &&
+      order.balanceMinor > 0,
+  );
+  if (!additional.length) return undefined;
+  const amount = additional.reduce((total, order) => total + order.balanceMinor, 0);
+  const formatted = (amount / 100).toLocaleString("en-IN", { style: "currency", currency: "INR" });
+  return {
+    requiresReview: true,
+    warning:
+      "Resolve " +
+      formatted +
+      " in additional charges at the current campus before rechecking this transfer.",
+    assessment: {
+      additionalOrderIds: additional.map((order) => order.id),
+      additionalOutstandingMinor: amount,
+    },
+  };
+}
+
+export async function annualFeeSetup(
+  tenantId: string,
+  payload: GenerateFeeOrderInput,
+  deps?: FeeOrderDependencies,
+) {
+  const configRepository = await configuration(deps);
+  const snapshot = await configRepository.snapshot(tenantId, {
+    campusId: payload.campusId,
+    academicYearId: payload.academicYearId,
+  });
+  const mapping = selectMapping(snapshot.mappings, payload);
+  const structure = snapshot.structures.find(
+    (item) => item.id === mapping.structureId && item.status === "ACTIVE",
+  );
+  const schedule = snapshot.schedules.find(
+    (item) => item.id === mapping.scheduleId && item.status === "ACTIVE",
+  );
+  if (!structure || !schedule)
+    throw new ConflictError("fee mapping references inactive configuration");
+  return { snapshot, mapping, structure, schedule };
 }
 
 export async function generateFeeOrderFromEnrollment(
@@ -226,12 +272,28 @@ export async function generateFeeOrderFromEnrollment(
     if (placed) return toFeeOrderView(placed);
   }
   const existing = await orderRepository.getByEnrollmentId(tenantId, payload.enrollmentId);
+  if (existing?.status === "CANCELLED" && payload.transferId)
+    throw new ConflictError("The previous transfer was rolled back. Retry from Campus transfers.");
   if (existing) return toFeeOrderView(existing);
-  const annualOrder = await orderRepository.getByStudentAcademicYear(
+  let annualOrder = await orderRepository.getByStudentAcademicYear(
     tenantId,
     payload.studentId,
     payload.academicYearId,
   );
+  if (!annualOrder && payload.transferId) {
+    // Only resume a closure made by this transfer, never an older campus move.
+    const history = await orderRepository.list(tenantId, {
+      studentId: payload.studentId,
+      academicYearId: payload.academicYearId,
+    });
+    annualOrder =
+      history.find(
+        (row) =>
+          row.transferId === payload.transferId &&
+          row.status === "CLOSED" &&
+          row.closureReason === "CAMPUS_TRANSFER",
+      ) ?? null;
+  }
   if (
     annualOrder &&
     (annualOrder.campusId === payload.campusId || (input.previousEnrollmentId && !input.transferId))
@@ -242,33 +304,13 @@ export async function generateFeeOrderFromEnrollment(
       studentId: payload.studentId,
       academicYearId: payload.academicYearId,
     });
-    const additionalLiabilities = previousCampusOrders.filter(
-      (order) =>
-        order.campusId === annualOrder.campusId &&
-        (order.sourceType ?? "ANNUAL") !== "ANNUAL" &&
-        !["CANCELLED", "CLOSED", "PAID"].includes(order.status) &&
-        order.balanceMinor > 0,
-    );
-    if (additionalLiabilities.length > 0) {
+    if (unresolvedTransferCharges(previousCampusOrders, annualOrder.campusId)) {
       throw new ConflictError(
         "campus transfer requires finance review because additional fee liabilities exist in the previous campus",
       );
     }
   }
-  const configRepository = await configuration(deps);
-  const snapshot = await configRepository.snapshot(tenantId, {
-    campusId: payload.campusId,
-    academicYearId: payload.academicYearId,
-  });
-  const mapping = selectMapping(snapshot.mappings, payload);
-  const structure = snapshot.structures.find(
-    (item) => item.id === mapping.structureId && item.status === "ACTIVE",
-  );
-  const schedule = snapshot.schedules.find(
-    (item) => item.id === mapping.scheduleId && item.status === "ACTIVE",
-  );
-  if (!structure || !schedule)
-    throw new ConflictError("fee mapping references inactive configuration");
+  const { snapshot, mapping, structure, schedule } = await annualFeeSetup(tenantId, payload, deps);
   let transferCreditMinor = 0;
   if (annualOrder) {
     const isRetryOfSameTransfer =
@@ -280,20 +322,24 @@ export async function generateFeeOrderFromEnrollment(
     if (isRetryOfSameTransfer) {
       // A prior attempt can close the source before the destination write fails.
       // Reuse its paid amount so retrying the same transfer preserves the credit.
-      transferCreditMinor = annualOrder.paidMinor;
+      transferCreditMinor = annualOrder.paidMinor + (annualOrder.transferCreditMinor ?? 0);
     } else if (annualOrder.status !== "CANCELLED" && annualOrder.status !== "CLOSED") {
-      transferCreditMinor = annualOrder.paidMinor;
+      transferCreditMinor = annualOrder.paidMinor + (annualOrder.transferCreditMinor ?? 0);
       const closedAt = deps?.now?.() ?? new Date();
-      const closed = await orderRepository.replace(tenantId, {
-        ...annualOrder,
-        status: "CLOSED",
-        ...(payload.transferId ? { transferId: payload.transferId } : {}),
-        closureReason: "CAMPUS_TRANSFER",
-        closedBalanceMinor: annualOrder.balanceMinor,
-        balanceMinor: 0,
-        closedAt,
-        updatedAt: closedAt,
-      });
+      const closed = await orderRepository.replace(
+        tenantId,
+        {
+          ...annualOrder,
+          status: "CLOSED",
+          ...(payload.transferId ? { transferId: payload.transferId } : {}),
+          closureReason: "CAMPUS_TRANSFER",
+          closedBalanceMinor: annualOrder.balanceMinor,
+          balanceMinor: 0,
+          closedAt,
+          updatedAt: closedAt,
+        },
+        annualOrder,
+      );
       if (!closed)
         throw new ConflictError(
           "existing annual fee order could not be closed for campus transfer",

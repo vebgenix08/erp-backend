@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { StudentEnrolledEventData } from "@school-erp/events";
 import { InMemoryFeeConfigurationRepository } from "../../fee-configuration/fee-configuration.repository";
-import { generateFeeOrderFromEnrollment } from "../fee-orders.service";
+import { generateFeeOrderFromEnrollment, unresolvedTransferCharges } from "../fee-orders.service";
 import { InMemoryFeeOrderRepository } from "../fee-orders.repository";
 import { InMemoryPaymentRepository } from "../../payments/payments.repository";
 import { getStudentPortalFeeLedger } from "../../student-portal/student-portal.service";
@@ -574,6 +574,14 @@ test("campus transfer preserves source payment and applies transfer credit to th
   assert.equal(destination.balanceMinor, 2_500_000);
   assert.equal(destination.paidMinor, 0);
   assert.equal((await deps.orders.list(tenantId)).length, 2);
+  const returned = await generateFeeOrderFromEnrollment(
+    { ...student, transferId: "transfer_2", enrollmentId: "return_enrollment" },
+    tenantId,
+    deps,
+  );
+  assert.equal(returned.transferCreditMinor, 500_000);
+  assert.equal(returned.balanceMinor, 2_000_001);
+  assert.equal((await deps.orders.getById(tenantId, destination.id))?.status, "CLOSED");
 });
 
 test("retrying a campus transfer after destination write failure preserves the paid credit", async () => {
@@ -635,6 +643,18 @@ test("campus transfer with an additional fee liability is held for finance revie
     structureName: "Examination Fee",
   });
 
+  const rows = await deps.orders.list(tenantId);
+  const hold = unresolvedTransferCharges(rows, student.campusId);
+  assert.equal(hold?.assessment.additionalOutstandingMinor, stored.totalMinor);
+  assert.equal(hold?.assessment.additionalOrderIds.length, 1);
+  assert.equal(
+    unresolvedTransferCharges(
+      rows.map((row) => ({ ...row, status: "CANCELLED" })),
+      student.campusId,
+    ),
+    undefined,
+  );
+  assert.equal(unresolvedTransferCharges(rows, "other"), undefined);
   await assert.rejects(
     () =>
       generateFeeOrderFromEnrollment(

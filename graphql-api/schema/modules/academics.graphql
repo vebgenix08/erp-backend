@@ -4579,6 +4579,7 @@ type DegreePlacement {
   studyYear: Int!
 }
 type StudentEnrollment {
+  promotionOutcome: PromotionOutcome
   degree: DegreePlacement
   id: ID!
   campusId: ID!
@@ -4673,7 +4674,14 @@ input StudentFilter {
   sortBy: StudentSortField
   sortDirection: SortDirection
 }
+enum PromotionOutcome {
+  PROMOTE
+  REPEAT
+  CUSTOM
+}
 input ChangeStudentEnrollmentInput {
+  promotionOutcome: PromotionOutcome
+  academicApprovalConfirmed: Boolean
   degreeAction: String
   batchId: ID
   semesterNumber: Int

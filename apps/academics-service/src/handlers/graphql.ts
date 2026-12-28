@@ -31,6 +31,7 @@ import {
 } from "../modules/subjects/subjects.service";
 import {
   changeStudentEnrollment,
+  enrollmentHistory,
   degreeHistory,
   generateClassRegistrationNumbers,
   generateSectionRollNumbers,
@@ -394,6 +395,8 @@ export async function handleAcademicsGraphql(event: Event): Promise<unknown> {
       return academicRecord(id(args), ctx);
     case "recordDegreeBacklog":
       return recordBacklog(input(args), ctx);
+    case "enrollmentHistory":
+      return enrollmentHistory(id(args), ctx);
     case "degreeHistory":
       return degreeHistory(id(args), ctx);
     case "saveDegreeBatch":

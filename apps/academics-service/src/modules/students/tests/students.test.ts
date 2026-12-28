@@ -9,6 +9,7 @@ import { InMemoryClassRepository } from "../../classes/classes.repository";
 import { InMemorySectionRepository } from "../../sections/sections.repository";
 import { InMemoryStudentRepository, studentRepositoryProvider } from "../students.repository";
 import {
+  enrollmentHistory,
   changeStudentEnrollment,
   createStudentFromAdmission as createStudentFromAdmissionUseCase,
   generateClassRegistrationNumbers,
@@ -710,7 +711,7 @@ test("keeps exactly one class representative within the selected section", async
   );
   assert.equal(students.filter((item) => item.enrollment.isClassRepresentative).length, 1);
 });
-test("changes campus using a class and section owned by the destination campus", async () => {
+test("direct edits cannot bypass the campus transfer and finance workflow", async () => {
   const deps = await dependencies(),
     publisher = new InMemoryEventPublisher();
   await deps.classes.create("tenant_one", {
@@ -737,23 +738,26 @@ test("changes campus using a class and section owned by the destination campus",
     "tenant_one",
     deps,
   );
-  const changed = await changeStudentEnrollment(
-    student.id,
-    {
-      campusId: "campus_2",
-      academicYearId: "year_2026",
-      classId: destinationClass!.id,
-      sectionId: destinationSection!.id,
-      reason: "Family relocation approved by administration",
-    },
-    context(),
-    { ...deps, publisher },
+  await assert.rejects(
+    changeStudentEnrollment(
+      student.id,
+      {
+        campusId: "campus_2",
+        academicYearId: "year_2026",
+        classId: destinationClass!.id,
+        sectionId: destinationSection!.id,
+        reason: "Family relocation approved by administration",
+      },
+      context(),
+      { ...deps, publisher },
+    ),
+    /Use Campus transfers/,
   );
-  assert.equal(changed.enrollment.campusId, "campus_2");
-  assert.equal(changed.enrollment.programId, "program_2");
-  assert.equal(changed.enrollment.classId, destinationClass!.id);
-  assert.equal(changed.enrollment.sectionId, destinationSection!.id);
-  assert.equal((publisher.events[0]?.data as { campusId: string }).campusId, "campus_2");
+  assert.equal(publisher.events.length, 0);
+  assert.equal(
+    (await deps.repository.getById("tenant_one", student.id))?.enrollment.id,
+    student.enrollment.id,
+  );
 });
 test("generates missing registration numbers for the selected class", async () => {
   const deps = await dependencies();
@@ -1053,3 +1057,87 @@ test("four degree intakes share a year, preserve placements and isolate school a
   assert.equal(repeat.enrollment.degree?.batchId, original.batchId);
   assert.equal((await deps.repository.degreeHistory(tid, student.id))[1]?.status, "INTERRUPTED");
 });
+
+for (const type of ["SCHOOL", "PU"])
+  test(
+    type +
+      " academic promotion needs an approved next year, saves history and rejects stale submissions",
+    async () => {
+      const deps = await dependencies(),
+        tenantId = "tenant_one",
+        publisher = new InMemoryEventPublisher();
+      const student = await createStudentFromAdmission(
+        { ...input, classId: deps.academicClass!.id },
+        tenantId,
+        deps,
+      );
+      const degreeStore = new InMemoryPlanningStore();
+      await degreeStore.insert("academics_programs", tenantId, {
+        id: "program_1",
+        _id: "program_1",
+        tenantId,
+        status: "ACTIVE",
+        academicUnitId: "unit",
+        campusId: "campus_1",
+      });
+      const references = {
+        getProgramUnit: async () => ({ type, status: "ACTIVE", campusId: "campus_1" }),
+        listAcademicYears: async () =>
+          [2028, 2026, 2027].map((year) => ({
+            id: "year_" + year,
+            _id: "year_" + year,
+            tenantId,
+            startDate: year + "-06-01",
+            endDate: year + 1 + "-05-31",
+            status: year === 2026 ? "ACTIVE" : "DRAFT",
+          })),
+      };
+      const dependenciesWithYears = { ...deps, degreeStore, publisher, references };
+      const placement = {
+        campusId: "campus_1",
+        academicYearId: "year_2027",
+        classId: deps.nextClass!.id,
+        expectedEnrollmentId: student.enrollment.id,
+        reason: "Annual promotion approved",
+        promotionOutcome: "PROMOTE",
+        academicApprovalConfirmed: true,
+      };
+      const apply = (overrides: Record<string, unknown>) =>
+        changeStudentEnrollment(
+          student.id,
+          { ...placement, ...overrides },
+          context(),
+          dependenciesWithYears,
+        );
+      await assert.rejects(apply({ academicApprovalConfirmed: false }));
+      await assert.rejects(apply({ academicYearId: "year_2028" }), /next academic year/);
+      await assert.rejects(apply({ promotionOutcome: "REPEAT" }), /Repeat/);
+      await assert.rejects(apply({ expectedEnrollmentId: "stale" }), /Placement changed/);
+      const next = await apply({});
+      assert.equal(next.enrollment.academicYearId, placement.academicYearId);
+      assert.equal(next.enrollment.sectionId, undefined);
+      assert.equal((await apply({})).enrollment.id, next.enrollment.id);
+      assert.equal(publisher.events[0]?.id, publisher.events[1]?.id);
+      await assert.rejects(apply({ sectionId: deps.section!.id }), /Placement changed/);
+      const repeated = await apply({
+        academicYearId: "year_2028",
+        expectedEnrollmentId: next.enrollment.id,
+        promotionOutcome: "REPEAT",
+      });
+      assert.equal(repeated.enrollment.classId, next.enrollment.classId);
+      const history = await enrollmentHistory(student.id, context(), deps);
+      assert.deepEqual(
+        history.map((row) => row.status),
+        ["COMPLETED", "COMPLETED", "ACTIVE"],
+      );
+      assert.deepEqual(
+        history.map((row) => row.promotionOutcome),
+        [undefined, "PROMOTE", "REPEAT"],
+      );
+      assert.equal(
+        (await deps.repository.getById(tenantId, student.id))?.enrollment.promotion
+          ?.fromEnrollmentId,
+        next.enrollment.id,
+      );
+    },
+  );
