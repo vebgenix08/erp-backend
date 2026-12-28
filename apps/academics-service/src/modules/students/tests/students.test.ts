@@ -1119,6 +1119,14 @@ for (const type of ["SCHOOL", "PU"])
       assert.equal((await apply({})).enrollment.id, next.enrollment.id);
       assert.equal(publisher.events[0]?.id, publisher.events[1]?.id);
       await assert.rejects(apply({ sectionId: deps.section!.id }), /Placement changed/);
+      await assert.rejects(
+        apply({
+          academicYearId: "year_2028",
+          expectedEnrollmentId: next.enrollment.id,
+          classId: deps.academicClass!.id,
+        }),
+        /next level/,
+      );
       const repeated = await apply({
         academicYearId: "year_2028",
         expectedEnrollmentId: next.enrollment.id,
@@ -1141,3 +1149,12 @@ for (const type of ["SCHOOL", "PU"])
       );
     },
   );
+
+test("school and PU level recognition never guesses an unfamiliar class", async () => {
+  const { isNextClass } = await import("../study-level");
+  assert.equal(isNextClass("UKG", "Grade 1"), true);
+  assert.equal(isNextClass("Class 10", "1st Year"), true);
+  assert.equal(isNextClass("I PU", "II PU"), true);
+  assert.equal(isNextClass("Grade 2", "Grade 4"), false);
+  assert.equal(isNextClass("Semester 1", "Semester 2"), false);
+});

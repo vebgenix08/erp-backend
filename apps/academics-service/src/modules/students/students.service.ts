@@ -24,6 +24,8 @@ import { classRepository, type ClassRepository } from "../classes/classes.reposi
 import type { ClassRecord } from "../classes/classes.model";
 import { sectionRepository, type SectionRepository } from "../sections/sections.repository";
 import { toStudentView } from "./students.mapper";
+import { isNextClass } from "./study-level";
+import { campusTransferRepository } from "../campus-transfers/campus-transfers.repository";
 import { studentPermissions } from "./students.permissions";
 import { studentRepository, type StudentRepository } from "./students.repository";
 import {
@@ -690,6 +692,13 @@ export async function changeStudentEnrollment(
       const repeats = prior.classId === academicClass.id;
       if (repeats !== (outcome === "REPEAT"))
         throw new BadRequestError("Choose Repeat only when keeping the same class.");
+      if (outcome === "PROMOTE") {
+        const original = await (await classes(deps)).getById(tid, prior.classId);
+        if (!original || !isNextClass(original.name, academicClass.name))
+          throw new BadRequestError(
+            "Select the next level or use Custom placement with an approved reason.",
+          );
+      }
       const refs = deps?.references ?? planningReferenceReader();
       const store = deps?.degreeStore ?? planningStore();
       const years = await refs.listAcademicYears(tid);
@@ -729,6 +738,14 @@ export async function changeStudentEnrollment(
       throw new BadRequestError("Select the next academic year for promotion.");
     } else if (same) return toStudentView(current);
   }
+  if (
+    !degree &&
+    !deps?.repository &&
+    (await (await campusTransferRepository()).getActiveByStudent(tid, current.student.id))
+  )
+    throw new BadRequestError(
+      "Finish or cancel the current campus transfer before changing placement.",
+    );
   const enrollmentId = "enrollment_" + crypto.randomUUID();
   const issue = deps?.numberIssuer ?? (!deps?.repository ? issueConfiguredNumber : undefined);
   const generatedRollNumber =

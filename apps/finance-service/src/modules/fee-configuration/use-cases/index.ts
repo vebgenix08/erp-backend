@@ -161,7 +161,17 @@ export async function setFeeConfigurationStatus(
       });
     assertFinanceResourceAccess(access, resource);
   }
-  return {
-    updated: await store.setStatus(tenant, entity, id, status, actorId(context)),
-  };
+  const actor = actorId(context);
+  const updated = await store.setStatus(tenant, entity, id, status, actor);
+  // Re-enabling a mapping must recover the same missed events as creating one.
+  // A repeat activation is safe because resolved events leave the pending set.
+  if (updated && status === "ACTIVE" && entity === "mapping") {
+    const mapping = await store.getMapping(tenant, id);
+    if (mapping?.status === "ACTIVE")
+      await retryFeeOrderRecoveriesForMapping(tenant, mapping, actor, {
+        repository: await recoveries(deps),
+        ...(deps?.generateFeeOrder ? { generate: deps.generateFeeOrder } : {}),
+      });
+  }
+  return { updated };
 }

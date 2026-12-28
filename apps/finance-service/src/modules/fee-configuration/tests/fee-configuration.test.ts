@@ -7,6 +7,7 @@ import { recordFeeOrderFailure } from "../../fee-order-recovery/fee-order-recove
 import {
   createFeeHead,
   createFeeMapping,
+  setFeeConfigurationStatus,
   createFeeSchedule,
   createFeeStructure,
   listFeeConfiguration,
@@ -232,4 +233,57 @@ test("creating a class mapping retries pending promoted-student fee orders", asy
   assert.equal(pending.length, 0);
   const resolved = await recoveries.list("tenant_one", { status: "RESOLVED" });
   assert.equal(resolved.length, 1);
+});
+
+test("reactivating a mapping recovers only matching placements once", async () => {
+  const repository = new InMemoryFeeConfigurationRepository(),
+    recoveries = new InMemoryFeeOrderRecoveryRepository();
+  const { ctx, schedule, structure } = await createConfiguration(repository);
+  const generated: string[] = [];
+  const deps = {
+    repository,
+    recoveries,
+    generateFeeOrder: async (input: { studentId: string }) => {
+      generated.push(input.studentId);
+    },
+  };
+  const scope = { campusId: "campus_1", academicYearId: "year_1" };
+  const mapping = await createFeeMapping(
+    {
+      ...scope,
+      target: { classId: "class_10", programId: "program_1" },
+      scheduleId: schedule.id,
+      structureId: structure.id,
+    },
+    ctx,
+    deps,
+  );
+  await setFeeConfigurationStatus("mapping", mapping.id, "INACTIVE", ctx, deps);
+  for (const n of [9, 10, 10, 11]) {
+    const id = crypto.randomUUID();
+    await recordFeeOrderFailure(
+      "tenant_one",
+      id,
+      {
+        ...scope,
+        studentId: id,
+        studentName: "Nandini Rao",
+        admissionApplicationId: id,
+        registrationNumber: id,
+        enrollmentId: id,
+        programId: "program_1",
+        classId: "class_" + n,
+        createdBy: "admin_1",
+        enrolledAt: "2027-06-01T00:00:00.000Z",
+      },
+      new Error("No active mapping"),
+      { repository: recoveries },
+    );
+  }
+  assert.equal(generated.length, 0);
+  await setFeeConfigurationStatus("mapping", mapping.id, "ACTIVE", ctx, deps);
+  await setFeeConfigurationStatus("mapping", mapping.id, "ACTIVE", ctx, deps);
+  assert.equal(generated.length, 2);
+  assert.equal(new Set(generated).size, 2);
+  assert.equal((await recoveries.list("tenant_one", { status: "PENDING" })).length, 2);
 });
