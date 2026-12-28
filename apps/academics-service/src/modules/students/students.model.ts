@@ -4,6 +4,7 @@ export type EnrollmentStatus =
   | "COMPLETED"
   | "CANCELLED"
   | "ON_BREAK"
+  | "WITHDRAWN"
   | "FINISHED"
   | "INTERRUPTED";
 export type StudentGender = "MALE" | "FEMALE" | "OTHER";
@@ -75,6 +76,7 @@ export interface StudentWithEnrollment {
   enrollment: EnrollmentRecord;
 }
 export interface ChangeStudentEnrollmentInput {
+  withdraw?: boolean;
   promotionOutcome?: PromotionOutcome;
   degreeAction?: "BREAK" | "COMPLETE" | "REPEAT" | "RESUME";
   batchId?: string;

@@ -1,3 +1,4 @@
+import { validateFeeOrderFilter } from "../fee-orders.validator";
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { StudentEnrolledEventData } from "@school-erp/events";
@@ -712,4 +713,14 @@ test("rejects enrollment when no active fee mapping exists", async () => {
     /no active fee mapping/,
   );
   assert.equal((await orders.list(tenantId)).length, 0);
+});
+
+test("directory balances reject empty, conflicting and oversized student filters", () => {
+  assert.throws(() => validateFeeOrderFilter({ studentIds: [] }));
+  assert.throws(() => validateFeeOrderFilter({ studentIds: ["alice"], studentId: "alice" }));
+  assert.throws(() => validateFeeOrderFilter({ studentIds: Array(101).fill("alice") }));
+  assert.deepEqual(validateFeeOrderFilter({ studentIds: ["alice", "alice", "bob"] }).studentIds, [
+    "alice",
+    "bob",
+  ]);
 });

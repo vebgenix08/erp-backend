@@ -3,7 +3,11 @@ import type { ProgramRepository } from "../modules/programs/programs.repository"
 
 export function academicHierarchyFixture(
   options: { campusId?: string; programId?: string; classId?: string } = {},
-): { programRepository: ProgramRepository; classRepository: ClassRepository } {
+): {
+  programRepository: ProgramRepository;
+  classRepository: ClassRepository;
+  unitReader: () => Promise<{ type: string; status: string; campusId: string }>;
+} {
   const campusId = options.campusId ?? "campus_1";
   const programId = options.programId ?? "program_1";
   const classId = options.classId ?? "class_1";
@@ -39,5 +43,9 @@ export function academicHierarchyFixture(
           }
         : null,
   } as ClassRepository;
-  return { programRepository, classRepository };
+  return {
+    programRepository,
+    classRepository,
+    unitReader: async () => ({ type: "DEGREE", status: "ACTIVE", campusId }),
+  };
 }

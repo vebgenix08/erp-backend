@@ -7,6 +7,10 @@ import { classRepository as defaultRepository } from "./classes.repository";
 import type { AcademicHierarchyRepositories } from "../academic-hierarchy.policy";
 
 export interface ClassServiceDeps extends AcademicHierarchyRepositories {
+  unitReader?: (
+    tenantId: string,
+    unitId: string,
+  ) => Promise<{ type: string; campusId: string; status: string }>;
   repository?: ClassRepository | Promise<ClassRepository>;
 }
 

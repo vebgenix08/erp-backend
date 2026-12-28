@@ -24,7 +24,8 @@ import { classRepository, type ClassRepository } from "../classes/classes.reposi
 import type { ClassRecord } from "../classes/classes.model";
 import { sectionRepository, type SectionRepository } from "../sections/sections.repository";
 import { toStudentView } from "./students.mapper";
-import { isNextClass } from "./study-level";
+import { campusTransferPermissions } from "../campus-transfers/campus-transfers.permissions";
+import { studyLevel, isNextClass } from "./study-level";
 import { campusTransferRepository } from "../campus-transfers/campus-transfers.repository";
 import { studentPermissions } from "./students.permissions";
 import { studentRepository, type StudentRepository } from "./students.repository";
@@ -39,7 +40,8 @@ import {
 } from "./students.validator";
 
 export interface StudentServiceDependencies {
-  references?: Pick<PlanningReferenceReader, "listAcademicYears" | "getProgramUnit">;
+  references?: Pick<PlanningReferenceReader, "listAcademicYears" | "getProgramUnit"> &
+    Partial<Pick<PlanningReferenceReader, "listCampuses">>;
   degreeStore?: PlanningStore;
   repository?: StudentRepository | Promise<StudentRepository>;
   classes?: ClassRepository | Promise<ClassRepository>;
@@ -555,8 +557,49 @@ export async function changeStudentEnrollment(
   const prior = current.enrollment;
   const action = payload.degreeAction;
   assertStudentRecordScope(context, studentPermissions.enroll as Permission, current);
-  if (prior.campusId !== payload.campusId)
-    throw new BadRequestError("Use Campus transfers to move a student to another campus.");
+  if (payload.withdraw) {
+    permission(context, studentPermissions.update as Permission);
+    assertStudentRecordScope(context, studentPermissions.update as Permission, current);
+    if (
+      prior.id !== payload.expectedEnrollmentId ||
+      prior.campusId !== payload.campusId ||
+      prior.academicYearId !== payload.academicYearId ||
+      prior.classId !== payload.classId ||
+      prior.sectionId !== payload.sectionId
+    )
+      throw new BadRequestError("Placement changed. Refresh before withdrawing the student.");
+    if (prior.status === "WITHDRAWN") return toStudentView(current);
+    if (prior.status !== "ACTIVE" || current.student.status !== "ACTIVE")
+      throw new BadRequestError("Only an active student can be withdrawn.");
+    if (
+      !deps?.repository &&
+      (await (await campusTransferRepository()).getActiveByStudent(tid, current.student.id))
+    )
+      throw new BadRequestError("Finish or cancel the campus transfer first.");
+    const repository = await repo(deps);
+    if (!repository.endPlacement) throw new BadRequestError("Withdrawal is unavailable.");
+    return toStudentView(
+      await repository.endPlacement({
+        tenantId: tid,
+        studentId: current.student.id,
+        enrollmentId: prior.id,
+        changedBy: actorId(context),
+        reason: payload.reason,
+        action: "WITHDRAW",
+      }),
+    );
+  }
+  const campusChange = prior.campusId !== payload.campusId;
+  if (campusChange) {
+    if (
+      payload.promotionOutcome !== "PROMOTE" ||
+      prior.academicYearId === payload.academicYearId ||
+      prior.degree
+    )
+      throw new BadRequestError("Use Campus transfers to move a student to another campus.");
+    permission(context, campusTransferPermissions.create as Permission);
+    assertStudentRecordScope(context, campusTransferPermissions.create as Permission, current);
+  }
   if (payload.promotionOutcome && (prior.degree || action))
     throw new BadRequestError("Use Degree batches for semester progression.");
   if (
@@ -614,9 +657,9 @@ export async function changeStudentEnrollment(
         );
     }
     const repository = await repo(deps);
-    if (!repository.endDegreePlacement) throw new BadRequestError("Progression is unavailable.");
+    if (!repository.endPlacement) throw new BadRequestError("Progression is unavailable.");
     return toStudentView(
-      await repository.endDegreePlacement({
+      await repository.endPlacement({
         tenantId: tid,
         studentId: current.student.id,
         enrollmentId: prior.id,
@@ -636,6 +679,11 @@ export async function changeStudentEnrollment(
   {
     const destination = { ...prior, ...payload, programId: academicClass.programId };
     if (!payload.sectionId) delete destination.sectionId;
+    if (campusChange)
+      assertStudentRecordScope(context, campusTransferPermissions.create as Permission, {
+        ...current,
+        enrollment: destination,
+      });
     assertStudentRecordScope(context, studentPermissions.enroll as Permission, {
       ...current,
       enrollment: destination,
@@ -718,20 +766,38 @@ export async function changeStudentEnrollment(
         throw new BadRequestError(
           "Select the next academic year and check that it is open for placements.",
         );
+      if (
+        campusChange &&
+        !(await refs.listCampuses?.(tid))?.some(
+          (row) => row.id === payload.campusId && row.status === "ACTIVE",
+        )
+      )
+        throw new BadRequestError("Choose an active destination campus.");
       for (const programId of new Set([prior.programId, academicClass.programId])) {
+        const isSource = programId === prior.programId;
+        const expectedCampus = isSource ? prior.campusId : payload.campusId;
+        if (campusChange && prior.programId === academicClass.programId)
+          throw new BadRequestError("Choose a programme at the destination campus.");
         const program = await store.get("academics_programs", tid, programId);
         const unit = program && (await refs.getProgramUnit?.(tid, String(program.academicUnitId)));
         if (
           !program ||
           program.status !== "ACTIVE" ||
-          program.campusId !== prior.campusId ||
+          program.campusId !== expectedCampus ||
           !unit ||
           unit.status !== "ACTIVE" ||
-          unit.campusId !== prior.campusId ||
+          unit.campusId !== expectedCampus ||
           !["SCHOOL", "PU"].includes(unit.type)
         )
           throw new BadRequestError(
             "Choose an active school or PU programme in the selected campus.",
+          );
+        if (
+          campusChange &&
+          (unit.type !== (isSource ? "SCHOOL" : "PU") || studyLevel(academicClass.name) !== 11)
+        )
+          throw new BadRequestError(
+            "Only Class 10 to First PUC is supported across campuses during promotion.",
           );
       }
     } else if (payload.promotionOutcome) {

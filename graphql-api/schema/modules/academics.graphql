@@ -4497,6 +4497,7 @@ enum StudentStatus {
   TRANSFERRED
 }
 enum EnrollmentStatus {
+  WITHDRAWN
   INTERRUPTED
   ON_BREAK
   FINISHED
@@ -4680,6 +4681,7 @@ enum PromotionOutcome {
   CUSTOM
 }
 input ChangeStudentEnrollmentInput {
+  withdraw: Boolean
   promotionOutcome: PromotionOutcome
   academicApprovalConfirmed: Boolean
   degreeAction: String

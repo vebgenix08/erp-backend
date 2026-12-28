@@ -63,6 +63,7 @@ export interface FeeOrderRecord {
 }
 
 export interface FeeOrderFilter {
+  studentIds?: string[];
   campusId?: string;
   academicYearId?: string;
   studentId?: string;

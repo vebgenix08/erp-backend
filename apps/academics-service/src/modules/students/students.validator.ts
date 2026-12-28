@@ -156,6 +156,24 @@ export function validateChangeStudentEnrollment(input: unknown): ChangeStudentEn
   };
   if (value.expectedEnrollmentId != null)
     result.expectedEnrollmentId = required(value.expectedEnrollmentId, "expectedEnrollmentId");
+  if (value.withdraw === true) {
+    if (
+      !result.expectedEnrollmentId ||
+      value.promotionOutcome != null ||
+      value.degreeAction != null ||
+      value.batchId != null ||
+      result.reason.length < 5 ||
+      result.reason.length > 250
+    )
+      throw new ValidationError([
+        {
+          field: "withdraw",
+          message:
+            "Select the current placement and give a withdrawal reason of 5 to 250 characters.",
+        },
+      ]);
+    result.withdraw = true;
+  }
   if (value.promotionOutcome != null) {
     const outcome = value.promotionOutcome;
     if (

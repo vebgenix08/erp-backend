@@ -168,6 +168,7 @@ type FeeOrder {
   updatedAt: AWSDateTime!
 }
 input FeeOrderFilter {
+  studentIds: [ID!]
   campusId: ID
   academicYearId: ID
   studentId: ID

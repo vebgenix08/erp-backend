@@ -99,6 +99,7 @@ function matches(record: FeeOrderRecord, filter: FeeOrderFilter) {
   if (filter.campusId && record.campusId !== filter.campusId) return false;
   if (filter.academicYearId && record.academicYearId !== filter.academicYearId) return false;
   if (filter.studentId && record.studentId !== filter.studentId) return false;
+  if (filter.studentIds && !filter.studentIds.includes(record.studentId)) return false;
   if (filter.classId && record.classId !== filter.classId) return false;
   if (filter.classIds?.length && !filter.classIds.includes(record.classId)) return false;
   if (filter.sectionId && record.sectionId !== filter.sectionId) return false;
@@ -379,6 +380,7 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     if (filter.campusId) query["record.campusId"] = filter.campusId;
     if (filter.academicYearId) query["record.academicYearId"] = filter.academicYearId;
     if (filter.studentId) query["record.studentId"] = filter.studentId;
+    if (filter.studentIds) query["record.studentId"] = { $in: filter.studentIds };
     if (filter.classId) query["record.classId"] = filter.classId;
     if (filter.classIds?.length) query["record.classId"] = { $in: filter.classIds };
     if (filter.sectionId) query["record.sectionId"] = filter.sectionId;
@@ -423,6 +425,7 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     if (filter.campusId) query["record.campusId"] = filter.campusId;
     if (filter.academicYearId) query["record.academicYearId"] = filter.academicYearId;
     if (filter.studentId) query["record.studentId"] = filter.studentId;
+    if (filter.studentIds) query["record.studentId"] = { $in: filter.studentIds };
     if (filter.classId) query["record.classId"] = filter.classId;
     if (filter.classIds?.length) query["record.classId"] = { $in: filter.classIds };
     if (filter.sectionId) query["record.sectionId"] = filter.sectionId;

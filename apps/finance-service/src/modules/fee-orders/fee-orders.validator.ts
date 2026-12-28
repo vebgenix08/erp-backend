@@ -26,6 +26,23 @@ export function validateFeeOrderFilter(value: unknown): FeeOrderFilter {
       result[key] = input[key].trim();
     }
   }
+  if (input.studentIds !== undefined) {
+    const ids = input.studentIds;
+    if (
+      result.studentId ||
+      !Array.isArray(ids) ||
+      !ids.length ||
+      ids.length > 100 ||
+      ids.some((id) => typeof id !== "string" || !id.trim())
+    )
+      throw new ValidationError([
+        {
+          field: "studentIds",
+          message: "Choose 1 to 100 students without a separate student filter.",
+        },
+      ]);
+    result.studentIds = [...new Set(ids.map((id) => id.trim()))];
+  }
   if (input.status !== undefined) {
     if (typeof input.status !== "string" || !statuses.has(input.status))
       throw new ValidationError([{ field: "status", message: "status is invalid" }]);

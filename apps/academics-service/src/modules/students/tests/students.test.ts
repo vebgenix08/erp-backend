@@ -1158,3 +1158,104 @@ test("school and PU level recognition never guesses an unfamiliar class", async 
   assert.equal(isNextClass("Grade 2", "Grade 4"), false);
   assert.equal(isNextClass("Semester 1", "Semester 2"), false);
 });
+
+test("a withdrawal keeps the student searchable, ends roster access and is retry safe", async () => {
+  const deps = await dependencies();
+  const st = await createStudentFromAdmission(
+    { ...input, classId: deps.academicClass!.id },
+    "tenant_one",
+    deps,
+  );
+  const payload = {
+    withdraw: true,
+    campusId: st.enrollment.campusId,
+    academicYearId: st.enrollment.academicYearId,
+    classId: st.enrollment.classId,
+    sectionId: st.enrollment.sectionId,
+    expectedEnrollmentId: st.enrollment.id,
+    reason: "Left the institution",
+  };
+  const submit = (changes = {}) =>
+    changeStudentEnrollment(st.id, { ...payload, ...changes }, context(), deps);
+  await assert.rejects(submit({ expectedEnrollmentId: "stale" }), /changed/);
+  await assert.rejects(submit({ reason: "" }));
+  const row = await submit();
+  assert.equal(row.status, "INACTIVE");
+  assert.equal(row.enrollment.status, "WITHDRAWN");
+  assert.equal((await submit()).id, st.id);
+  assert.equal((await deps.repository.list("tenant_one", { status: "ACTIVE" })).length, 0);
+  assert.equal((await deps.repository.list("tenant_one", { status: "INACTIVE" })).length, 1);
+});
+
+test("only authorized next-year Class 10 to PU moves can change campus and retain one enrollment", async () => {
+  const deps = await dependencies(),
+    tid = "tenant_one";
+  const st = await createStudentFromAdmission(
+    { ...input, classId: deps.academicClass!.id },
+    tid,
+    deps,
+  );
+  const target = await deps.classes.create(tid, {
+    campusId: "south",
+    programId: "pu",
+    name: "I PUC",
+    code: "PU1",
+  });
+  const store = new InMemoryPlanningStore();
+  for (const [id, campusId] of [
+    ["program_1", "campus_1"],
+    ["pu", "south"],
+  ] as const)
+    await store.insert("academics_programs", tid, {
+      id,
+      _id: id,
+      tenantId: tid,
+      status: "ACTIVE",
+      campusId,
+      academicUnitId: id,
+    });
+  const refs = {
+    listCampuses: async () => [{ id: "south", _id: "south", tenantId: tid, status: "ACTIVE" }],
+    getProgramUnit: async (_: string, id: string) => ({
+      type: id === "pu" ? "PU" : "SCHOOL",
+      campusId: id === "pu" ? "south" : "campus_1",
+      status: "ACTIVE",
+    }),
+    listAcademicYears: async () =>
+      [2026, 2027].map((year) => ({
+        id: "year_" + year,
+        _id: "year_" + year,
+        tenantId: tid,
+        startDate: year + "-06-01",
+        endDate: year + 1 + "-05-31",
+        status: "ACTIVE",
+      })),
+  };
+  const ctx = context(),
+    user = ctx.authContext!.user!;
+  const perform = (extras = {}) =>
+    changeStudentEnrollment(
+      st.id,
+      {
+        expectedEnrollmentId: st.enrollment.id,
+        academicYearId: "year_2027",
+        campusId: "south",
+        classId: target.id,
+        reason: "Approved progression to First PUC",
+        promotionOutcome: "PROMOTE",
+        academicApprovalConfirmed: true,
+        ...extras,
+      },
+      ctx,
+      { ...deps, degreeStore: store, references: refs, publisher: new InMemoryEventPublisher() },
+    );
+  await assert.rejects(perform(), /permission/);
+  user.permissions.push("academics.campus-transfer.create");
+  user.scopes![0]!.permissions!.push("academics.campus-transfer.create");
+  await assert.rejects(perform({ academicYearId: "year_2026" }), /Campus transfers/);
+  await assert.rejects(perform({ promotionOutcome: "CUSTOM" }), /Campus transfers/);
+  const moved = await perform();
+  assert.equal(moved.enrollment.campusId, "south");
+  assert.equal((await perform()).enrollment.id, moved.enrollment.id);
+  assert.equal((await deps.repository.enrollmentHistory(tid, st.id)).length, 2);
+});
