@@ -18,6 +18,21 @@ function repositoryFor(deps: EntitlementDeps) {
   return deps.repository ?? (tenantEntitlementRepository ??= createTenantEntitlementRepository());
 }
 
+// An explicit grant is required. The grant revision prevents an old phone or
+// automation from being revived if the same tenant is granted access again.
+export async function getWhatsAppGrant(tenantId: string, deps: EntitlementDeps = {}) {
+  if (!tenantId.trim())
+    throw new ValidationError([{ field: "tenantId", message: "tenantId is required" }]);
+  const records = await (await repositoryFor(deps)).list(tenantId);
+  const grant = records.find((r) => r.featureCode === "WHATSAPP" && r.tenantId === tenantId);
+  if (
+    grant?.status !== "ENABLED" ||
+    records.some((r) => r.featureCode === "COMMUNICATIONS" && r.status === "DISABLED")
+  )
+    return { version: null };
+  return { version: grant.updatedAt.toISOString() };
+}
+
 export async function listDisabledTenantCapabilities(tenantId: string, deps: EntitlementDeps = {}) {
   if (!tenantId.trim()) {
     throw new ValidationError([{ field: "tenantId", message: "tenantId is required" }]);
@@ -57,6 +72,12 @@ export async function setTenantEntitlement(
     current.filter((record) => record.status === "ENABLED").map((record) => record.featureCode),
   );
 
+  if (payload.featureCode === "WHATSAPP") {
+    const previous = current.find((r) => r.featureCode === "WHATSAPP");
+    if (previous?.status === payload.status) return view(previous);
+    // Core modules without an override are enabled in the existing platform.
+    if (!current.some((r) => r.featureCode === "COMMUNICATIONS")) enabled.add("COMMUNICATIONS");
+  }
   if (payload.status === "ENABLED") {
     const missing = getTenantCapabilityDefinition(payload.featureCode).dependencies.filter(
       (dependency) => !enabled.has(dependency),

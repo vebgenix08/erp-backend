@@ -6,6 +6,7 @@ import {
   type ParentNoticeEvent,
 } from "@school-erp/events";
 import {
+  currentGrant,
   automaticSelection,
   eligibleParents,
   reviewed,
@@ -129,4 +130,19 @@ test("attendance is separately opted in, limited to the submitted class and dedu
   const later = compose("t", { ...first, sessionId: "next" }, persons, []);
   assert.equal(eligibleParents(later, new Set([rows[0]!.id])).length, 0);
   assert.notEqual(compose("t", { ...first, day: "2026-12-26" }, persons, [])[0]?.id, rows[0]?.id);
+});
+
+test("links created before access or under a revoked grant are inactive", () => {
+  const link = {
+    _id: "north",
+    tenantId: "north",
+    state: "CONNECTED",
+    enabled: true,
+    grantVersion: "first",
+  };
+  assert.equal(currentGrant(link, "first"), true);
+  assert.equal(currentGrant(link, null), false);
+  assert.equal(currentGrant(link, "second"), false);
+  assert.equal(currentGrant({ ...link, enabled: false }, "first"), false);
+  assert.equal(currentGrant({ ...link, grantVersion: "" }, "first"), false);
 });

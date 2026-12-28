@@ -42,6 +42,7 @@ import {
 } from "../modules/provisioning/provisioning.service";
 import {
   listTenantEntitlements,
+  getWhatsAppGrant,
   listDisabledTenantCapabilities,
   setTenantEntitlement,
   type EntitlementDeps,
@@ -425,7 +426,10 @@ export async function handlePlatformInternalRequest(
   if (event.source !== "erp.internal") {
     throw new ForbiddenError("trusted internal service request is required");
   }
-  if (event.operation !== "LIST_DISABLED_TENANT_CAPABILITIES") {
+  if (
+    event.operation !== "LIST_DISABLED_TENANT_CAPABILITIES" &&
+    event.operation !== "GET_WHATSAPP_GRANT"
+  ) {
     throw new NotFoundError(`unsupported internal platform operation: ${event.operation}`);
   }
   const tenantId = event.payload?.tenantId;
@@ -433,7 +437,10 @@ export async function handlePlatformInternalRequest(
     throw new ValidationError([{ field: "tenantId", message: "tenantId is required" }]);
   }
   return {
-    result: await listDisabledTenantCapabilities(tenantId.trim(), deps.entitlements),
+    result:
+      event.operation === "GET_WHATSAPP_GRANT"
+        ? await getWhatsAppGrant(tenantId.trim(), deps.entitlements)
+        : await listDisabledTenantCapabilities(tenantId.trim(), deps.entitlements),
   };
 }
 

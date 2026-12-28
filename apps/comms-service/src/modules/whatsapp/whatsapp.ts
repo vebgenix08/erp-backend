@@ -9,6 +9,7 @@ type Row = {
   tenantId: string;
   state: string;
   enabled?: boolean;
+  grantVersion?: string;
   receiptsSince?: Date;
   absencesSince?: Date;
   automatic?: boolean;
@@ -158,6 +159,36 @@ async function messages(tenantId: string, scope: Scope) {
   ]);
   return compose(tenantId, scope, people.concat(staff), receipts);
 }
+export function currentGrant(link: Row | null, version: string | null) {
+  return !!version && link?.enabled === true && link.grantVersion === version;
+}
+
+async function grantFor(tenantId: string) {
+  const grant = await call<{ version: string | null }>("PLATFORM", "GET_WHATSAPP_GRANT", {
+    tenantId,
+  });
+  return typeof grant?.version === "string" && grant.version ? grant.version : null;
+}
+
+export async function tenantWhatsAppEnabled(tenantId: string) {
+  const version = await grantFor(tenantId);
+  if (!version) return false;
+  const links = await getCollection<Row>("comms_wa_links");
+  return currentGrant(await links.findOne({ _id: tenantId, tenantId }), version);
+}
+
+function inactiveLink(permitted: boolean) {
+  return {
+    permitted,
+    enabled: false,
+    autoReceipts: false,
+    autoAbsences: false,
+    state: "DISCONNECTED",
+    available: false,
+    deliveries: [],
+  };
+}
+
 export async function whatsApp(
   field: string,
   args: Record<string, unknown>,
@@ -165,11 +196,20 @@ export async function whatsApp(
 ) {
   requireAdmin(ctx);
   const { tenantId, userId } = ctx;
+  const grantVersion = await grantFor(tenantId);
+  if (!grantVersion) {
+    if (field === "whatsAppLink") return inactiveLink(false);
+    throw new ForbiddenError("WhatsApp access has not been granted to this institution.");
+  }
   const [links, jobs] = await Promise.all([
     getCollection<Row>("comms_wa_links"),
     getCollection<Row>("comms_wa_outbox"),
   ]);
   const link = await links.findOne({ _id: tenantId, tenantId });
+  if (field !== "setWhatsAppEnabled" && !currentGrant(link, grantVersion)) {
+    if (field === "whatsAppLink") return inactiveLink(true);
+    throw new ForbiddenError("Enable WhatsApp in notification settings first.");
+  }
   const heartbeat = await links.findOne({
     _id: "worker",
     state: "ONLINE",
@@ -180,13 +220,22 @@ export async function whatsApp(
   if (field === "setWhatsAppEnabled") {
     if (typeof args.enabled !== "boolean") throw new BadRequestError("Choose a module status.");
     if (args.enabled) {
-      if (link?.state === "DISCONNECTING")
+      if (currentGrant(link, grantVersion)) return true;
+      if (link?.state === "DISCONNECTING" || (link?.generation && link.state !== "DISCONNECTED"))
         throw new ConflictError("Wait until the previous phone disconnects.");
       await links.updateOne(
-        { _id: tenantId, tenantId, state: { $ne: "DISCONNECTING" } },
+        { _id: tenantId, tenantId, state: "DISCONNECTED" },
         {
-          $set: { enabled: true, requestedBy: userId, updatedAt: now },
-          $setOnInsert: { state: "DISCONNECTED" },
+          $set: { enabled: true, grantVersion, requestedBy: userId, updatedAt: now },
+          $unset: {
+            receiptsSince: 1,
+            absencesSince: 1,
+            code: 1,
+            phone: 1,
+            sender: 1,
+            generation: 1,
+            expiresAt: 1,
+          },
         },
         { upsert: true },
       );
@@ -216,15 +265,6 @@ export async function whatsApp(
     return true;
   }
   if (!link?.enabled) {
-    if (field === "whatsAppLink")
-      return {
-        enabled: false,
-        autoReceipts: false,
-        autoAbsences: false,
-        state: "DISCONNECTED",
-        available: false,
-        deliveries: [],
-      };
     throw new ForbiddenError("Enable WhatsApp in notification settings first.");
   }
   if (field === "setWhatsAppAutomation") {
@@ -233,7 +273,7 @@ export async function whatsApp(
       throw new BadRequestError("Choose which notifications to send.");
     const disabled = [...(receipts ? [] : ["RECEIPT"]), ...(absences ? [] : ["ABSENCE"])];
     const result = await links.updateOne(
-      { _id: tenantId, tenantId, enabled: true, state: { $ne: "DISCONNECTING" } },
+      { _id: tenantId, tenantId, grantVersion, enabled: true, state: { $ne: "DISCONNECTING" } },
       {
         $set: {
           updatedAt: now,
@@ -275,6 +315,7 @@ export async function whatsApp(
       .limit(12)
       .toArray();
     return {
+      permitted: true,
       enabled: true,
       autoReceipts: !!link.receiptsSince,
       autoAbsences: !!link.absencesSince,
@@ -315,6 +356,7 @@ export async function whatsApp(
       _id: tenantId,
       tenantId,
       enabled: true,
+      grantVersion,
       ...(link.receiptsSince ? { receiptsSince: now } : {}),
       ...(link.absencesSince ? { absencesSince: now } : {}),
       lastPairAt: now,
@@ -327,8 +369,12 @@ export async function whatsApp(
       generation: randomUUID(),
     };
     if (
-      !(await links.replaceOne({ _id: tenantId, tenantId, enabled: true, state: link.state }, row))
-        .matchedCount
+      !(
+        await links.replaceOne(
+          { _id: tenantId, tenantId, grantVersion, enabled: true, state: link.state },
+          row,
+        )
+      ).matchedCount
     )
       throw new ConflictError("Refresh the device status.");
     return true;
@@ -412,6 +458,7 @@ export async function scheduleParentNotices(event: ParentNoticeEvent) {
   const link = await links.findOne({ _id: tenantId, tenantId });
   const scope = automaticSelection(event, link);
   if (!scope || !link?.generation || !link.requestedBy) return;
+  if (!currentGrant(link, await grantFor(tenantId))) return;
   const rows = await messages(tenantId, scope);
   if (!rows.length) return;
   const jobs = await getCollection<Row>("comms_wa_outbox");
@@ -444,6 +491,8 @@ async function schedule(
   const now = new Date();
   const links = await getCollection<Row>("comms_wa_links");
   const jobs = await getCollection<Row>("comms_wa_outbox");
+  const grantVersion = await grantFor(tenantId);
+  if (!grantVersion) throw new ForbiddenError("WhatsApp access has been disabled.");
   const publisher = createRuntimeEventPublisher("erp.comms");
   const batch = randomUUID(),
     expiry = new Date((triggeredAt ?? now).getTime() + 3600000);
@@ -473,6 +522,7 @@ async function schedule(
             _id: tenantId,
             tenantId,
             generation,
+            grantVersion,
             ...(triggeredAt ? { [automationField(scope.kind)]: { $lte: triggeredAt } } : {}),
             enabled: true,
             state: "CONNECTED",
@@ -562,7 +612,10 @@ export async function releaseWhatsApp(input: { id?: unknown; batch?: unknown }) 
   if (!scope || !job.expiresAt || job.expiresAt <= new Date() || !generation || !requestedBy)
     return cancel();
   const links = await getCollection<Row>("comms_wa_links");
+  const grantVersion = await grantFor(tenantId);
+  if (!grantVersion) return cancel();
   const valid = {
+    grantVersion,
     _id: tenantId,
     tenantId,
     enabled: true,
@@ -586,7 +639,7 @@ export async function releaseWhatsApp(input: { id?: unknown; batch?: unknown }) 
     : undefined;
   if (row.paymentId && !pdf?.base64?.startsWith("JVBER"))
     throw new ConflictError("Receipt unavailable.");
-  if (!(await links.findOne(valid))) return cancel();
+  if ((await grantFor(tenantId)) !== grantVersion || !(await links.findOne(valid))) return cancel();
   await jobs.updateOne(
     { ...filter, tenantId, expiresAt: { $gt: new Date() } },
     {

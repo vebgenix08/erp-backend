@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { RequestContext } from "@school-erp/api";
 import { InMemoryTenantEntitlementRepository } from "../entitlements.repository";
-import { listTenantEntitlements, setTenantEntitlement } from "../entitlements.service";
+import {
+  getWhatsAppGrant,
+  listTenantEntitlements,
+  setTenantEntitlement,
+} from "../entitlements.service";
 
 const context: RequestContext = {
   requestId: "req",
@@ -101,4 +105,42 @@ test("a dependency cannot be disabled while a dependent capability is enabled", 
       ),
     /disable dependent capabilities first: STUDENT_MANAGEMENT/,
   );
+});
+
+test("WhatsApp requires an explicit super admin grant for exactly one tenant", async () => {
+  const deps = { repository: new InMemoryTenantEntitlementRepository() };
+  const input = { tenantId: "north", featureCode: "WHATSAPP", status: "ENABLED" };
+  assert.equal((await getWhatsAppGrant("north", deps)).version, null);
+  await assert.rejects(
+    () => setTenantEntitlement({ ...input, status: undefined }, context, deps),
+    /status/,
+  );
+  await assert.rejects(
+    () =>
+      setTenantEntitlement(
+        input,
+        {
+          ...context,
+          authContext: {
+            ...context.authContext!,
+            user: { ...context.authContext!.user!, role: "ADMIN" },
+          },
+        },
+        deps,
+      ),
+    /platform administrator/,
+  );
+  const granted = await setTenantEntitlement(input, context, deps);
+  assert.equal((await getWhatsAppGrant("north", deps)).version, granted.updatedAt);
+  assert.equal((await getWhatsAppGrant("south", deps)).version, null);
+  assert.equal((await setTenantEntitlement(input, context, deps)).updatedAt, granted.updatedAt);
+  const disable = { ...input, status: "DISABLED" };
+  await assert.rejects(
+    () => setTenantEntitlement({ ...disable, featureCode: "COMMUNICATIONS" }, context, deps),
+    /dependent/,
+  );
+  await setTenantEntitlement(disable, context, deps);
+  assert.equal((await getWhatsAppGrant("north", deps)).version, null);
+  await setTenantEntitlement({ ...disable, featureCode: "COMMUNICATIONS" }, context, deps);
+  await assert.rejects(() => setTenantEntitlement(input, context, deps), /required/);
 });

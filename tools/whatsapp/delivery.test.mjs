@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deliver } from "./delivery.mjs";
+import { deliver, hasGrant } from "./delivery.mjs";
 const link = { enabled: true, tenantId: "one", generation: "link1", state: "CONNECTED" };
 const job = {
   ...link,
@@ -76,4 +76,20 @@ test("automatic work is cancelled after opt-out or re-enabling, including jobs a
     await deliver(candidate, { ...link, absencesSince: createdAt }, socket),
     "SUBMITTED",
   );
+});
+
+test("missing, revoked, reissued or cross-tenant access cannot deliver queued messages", () => {
+  const updatedAt = new Date();
+  const row = { ...link, grantVersion: updatedAt.toISOString() };
+  const grant = { tenantId: link.tenantId, featureCode: "WHATSAPP", status: "ENABLED", updatedAt };
+  assert.equal(hasGrant(row, [grant]), true);
+  assert.equal(hasGrant(link, [grant]), false);
+  for (const records of [
+    [],
+    [{ ...grant, tenantId: "south" }],
+    [{ ...grant, status: "DISABLED" }],
+    [{ ...grant, updatedAt: new Date(0) }],
+    [grant, { ...grant, featureCode: "COMMUNICATIONS", status: "DISABLED" }],
+  ])
+    assert.equal(hasGrant(row, records), false);
 });

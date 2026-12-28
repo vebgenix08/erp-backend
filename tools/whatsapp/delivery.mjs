@@ -1,4 +1,17 @@
 import { Buffer } from "node:buffer";
+// Only a grant for this exact tenant and this activation can authorise delivery.
+export function hasGrant(link, records) {
+  if (!link?.tenantId || !link.grantVersion) return false;
+  const rows = records.filter((row) => row.tenantId === link.tenantId);
+  const grant = rows.find((row) => row.featureCode === "WHATSAPP");
+  return (
+    grant?.status === "ENABLED" &&
+    grant.updatedAt instanceof Date &&
+    grant.updatedAt.toISOString() === link.grantVersion &&
+    !rows.some((row) => row.featureCode === "COMMUNICATIONS" && row.status === "DISABLED")
+  );
+}
+
 export async function deliver(job, link, socket) {
   if (
     !link ||

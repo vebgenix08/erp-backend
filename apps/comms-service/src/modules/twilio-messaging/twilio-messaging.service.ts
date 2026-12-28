@@ -25,13 +25,21 @@ import {
   validateTwilioTestMessage,
 } from "./twilio-messaging.validator";
 
+import { tenantWhatsAppEnabled } from "../whatsapp/whatsapp";
+
 interface Dependencies {
+  whatsAppEnabled?: typeof tenantWhatsAppEnabled;
   repository?: TwilioMessagingRepository;
   encryptionKey?: () => Promise<string>;
   verify?: typeof verifyTwilioMessagingService;
   send?: typeof sendThroughTwilio;
   now?: () => Date;
   environment?: () => string;
+}
+
+async function checkWhatsApp(tenantId: string, deps: Dependencies) {
+  if (!(await (deps.whatsAppEnabled ?? tenantWhatsAppEnabled)(tenantId)))
+    throw new ForbiddenError("WhatsApp is not enabled for this institution.");
 }
 
 function requireTenantAdmin(context: TwilioMessagingContext) {
@@ -115,7 +123,15 @@ export async function getTwilioMessagingIntegration(
     context.tenantId,
     environment,
   );
-  return view(record, environment);
+  const result = view(record, environment);
+  if (
+    record?.whatsapp &&
+    (record.whatsapp.enabled || Object.keys(record.whatsapp).length > 1) &&
+    !(await (deps.whatsAppEnabled ?? tenantWhatsAppEnabled)(context.tenantId))
+  ) {
+    result.whatsapp = { enabled: false };
+  }
+  return result;
 }
 
 export async function saveTwilioMessagingIntegration(
@@ -125,6 +141,13 @@ export async function saveTwilioMessagingIntegration(
 ): Promise<TwilioMessagingIntegrationView> {
   requireTenantAdmin(context);
   const parsed = validateSaveTwilioMessagingIntegration(input);
+  if (
+    parsed.whatsapp.enabled ||
+    parsed.whatsapp.from ||
+    parsed.whatsapp.messagingServiceSid ||
+    parsed.whatsapp.contentTemplateSid
+  )
+    await checkWhatsApp(context.tenantId, deps);
   const repository = deps.repository ?? (await twilioMessagingRepository());
   const environment = (deps.environment ?? currentEnvironment)();
   const existing = await repository.get(context.tenantId, environment);
@@ -184,6 +207,7 @@ export async function testTwilioMessagingConnection(
 ): Promise<TwilioConnectionTestResult> {
   requireTenantAdmin(context);
   const channel: TwilioMessagingChannel = validateTwilioChannel(channelValue);
+  if (channel === "WHATSAPP") await checkWhatsApp(context.tenantId, deps);
   const repository = deps.repository ?? (await twilioMessagingRepository());
   const environment = (deps.environment ?? currentEnvironment)();
   const record = await repository.get(context.tenantId, environment);
@@ -235,6 +259,7 @@ export async function sendTwilioIntegrationTestMessage(
 ): Promise<TwilioTestMessageResult> {
   requireTenantAdmin(context);
   const parsed: TwilioTestMessageInput = validateTwilioTestMessage(input);
+  if (parsed.channel === "WHATSAPP") await checkWhatsApp(context.tenantId, deps);
   const repository = deps.repository ?? (await twilioMessagingRepository());
   const environment = (deps.environment ?? currentEnvironment)();
   const record = await repository.get(context.tenantId, environment);

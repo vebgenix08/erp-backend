@@ -8,6 +8,8 @@ export function validateTenantEntitlementInput(input: unknown): TenantEntitlemen
   const tenantId = typeof value.tenantId === "string" ? value.tenantId.trim() : "";
   const featureCode =
     typeof value.featureCode === "string" ? value.featureCode.trim().toUpperCase() : "";
+  if (featureCode === "WHATSAPP" && typeof value.status !== "string")
+    throw new BadRequestError("Choose a WhatsApp access status.");
   const status =
     typeof value.status === "string"
       ? (value.status.toUpperCase() as TenantEntitlementStatus)

@@ -8,8 +8,9 @@ import { randomUUID, createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
 import process from "node:process";
+import console from "node:console";
 import dns from "node:dns";
-import { deliver } from "./delivery.mjs";
+import { deliver, hasGrant } from "./delivery.mjs";
 const { WA_MONGO_URI, WA_STAGE } = process.env;
 if (!WA_MONGO_URI || WA_STAGE !== "dev")
   throw Error("Use the development WhatsApp connector configuration.");
@@ -43,6 +44,19 @@ const client = new MongoClient(WA_MONGO_URI, {
 });
 await client.connect();
 const db = client.db("comms-service_dev");
+// The development connector has no AWS credentials. Read only the two
+// effective platform permissions before pairing and again before sending.
+const entitlements = client.db("platform-service_dev").collection("platform_tenant_entitlements");
+async function permitted(row) {
+  if (!row?.grantVersion) return false;
+  const records = await entitlements
+    .find(
+      { tenantId: row.tenantId, featureCode: { $in: ["WHATSAPP", "COMMUNICATIONS"] } },
+      { projection: { tenantId: 1, featureCode: 1, status: 1, updatedAt: 1 } },
+    )
+    .toArray();
+  return hasGrant(row, records);
+}
 const links = db.collection("comms_wa_links"),
   jobs = db.collection("comms_wa_outbox");
 await jobs.createIndex({ tenantId: 1, createdAt: -1 });
@@ -178,6 +192,28 @@ async function tick() {
     .find({ _id: { $ne: "worker" }, state: { $ne: "DISCONNECTED" } })
     .toArray()) {
     if (row._id !== row.tenantId || !row.generation) continue;
+    if (row.enabled && !(await permitted(row))) {
+      await links.updateOne(
+        { _id: row._id, tenantId: row.tenantId, generation: row.generation },
+        {
+          $set: { enabled: false, state: "DISCONNECTING" },
+          $unset: { code: 1, phone: 1, receiptsSince: 1, absencesSince: 1 },
+        },
+      );
+      await jobs.updateMany(
+        {
+          tenantId: row.tenantId,
+          generation: row.generation,
+          state: { $in: ["QUEUED", "SCHEDULED"] },
+        },
+        {
+          $set: { state: "CANCELLED", purgeAt: new Date(Date.now() + 30 * 86400000) },
+          $unset: { payload: 1 },
+        },
+      );
+      await stop({ ...row, state: "DISCONNECTING" });
+      continue;
+    }
     if (
       row.enabled !== true ||
       row.state === "DISCONNECTING" ||
@@ -218,7 +254,7 @@ async function tick() {
       { $set: { nextSendAt: new Date(Date.now() + 12000) } },
       { returnDocument: "after" },
     );
-    const state = await deliver(job, fresh, active.socket);
+    const state = (await permitted(fresh)) ? await deliver(job, fresh, active.socket) : "CANCELLED";
     await jobs.updateOne(
       { _id: job._id, tenantId: row.tenantId, state: "SENDING" },
       { $set: { state, purgeAt: new Date(Date.now() + 30 * 86400000) }, $unset: { payload: 1 } },

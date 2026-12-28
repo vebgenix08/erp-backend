@@ -212,3 +212,30 @@ test("validation rejects mismatched key pairs and malformed recipients", () => {
     messagingServiceSid,
   );
 });
+
+test("Twilio cannot bypass WhatsApp access for setup, checks or messages", async () => {
+  const deps = {
+    whatsAppEnabled: async () => false,
+    repository: new InMemoryTwilioMessagingRepository(),
+  };
+  await assert.rejects(
+    saveTwilioMessagingIntegration(
+      input({ whatsapp: { enabled: true, messagingServiceSid } }),
+      context(),
+      deps,
+    ),
+    /WhatsApp is not enabled/,
+  );
+  await assert.rejects(
+    testTwilioMessagingConnection("WHATSAPP", context(), deps),
+    /WhatsApp is not enabled/,
+  );
+  await assert.rejects(
+    sendTwilioIntegrationTestMessage(
+      { channel: "whatsapp", to: "+919876543210", body: "Hello" },
+      context(),
+      deps,
+    ),
+    /WhatsApp is not enabled/,
+  );
+});

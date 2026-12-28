@@ -77,6 +77,15 @@ export const TENANT_CAPABILITY_CATALOG: readonly TenantCapabilityDefinition[] = 
     dependencies: [],
   },
   {
+    code: "WHATSAPP",
+    name: "WhatsApp",
+    description:
+      "Allow the tenant administrator to enable WhatsApp for fee receipts and attendance alerts. Off by default.",
+    owner: "comms-service",
+    designSections: [34],
+    dependencies: ["COMMUNICATIONS"],
+  },
+  {
     code: "LEAVE",
     name: "Leave",
     description: "Employee and student leave request and approval workflows.",
