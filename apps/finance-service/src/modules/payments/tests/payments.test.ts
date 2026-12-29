@@ -304,6 +304,59 @@ function input(orderId: string, amountMinor = 250_000) {
   };
 }
 
+test("transfer credit counts once towards settlement and is explained on the receipt", async () => {
+  const { orders, order, payments } = await repositories();
+  await orders.replace("tenant_one", {
+    ...order,
+    transferCreditMinor: 10_000,
+    balanceMinor: 240_000,
+    charges: order.charges.map((charge) => ({
+      ...charge,
+      creditMinor: 10_000,
+      balanceMinor: 240_000,
+    })),
+  });
+  const first = await collectPayment(
+    { ...input(order.id, 40_000), note: "Office deposit" },
+    context(),
+    { repository: payments },
+  );
+  const partial = (await orders.getById("tenant_one", order.id))!;
+  assert.equal(partial.balanceMinor, 200_000);
+  assert.equal(partial.status, "PARTIALLY_PAID");
+  const deps = { repository: payments, feeOrderRepository: orders, receiptBranding };
+  const receipt = await getReceipt(first.id, context(), deps);
+  assert.match(receipt.note ?? "", /100.00 paid at the previous campus/);
+  assert.match(receipt.note ?? "", /Office deposit/);
+  assert.match(receipt.documentHtml, /paid at the previous campus/);
+  assert.equal((await payments.getById("tenant_one", first.id))?.note, "Office deposit");
+  const data = receipt.templateData as {
+    feeItems: { previousPaid: number }[];
+    summary: { totalPaidBefore: number };
+  };
+  assert.equal(data.feeItems[0]?.previousPaid, 100);
+  assert.equal(data.summary.totalPaidBefore, 100);
+  const second = await collectPayment(
+    { ...input(order.id, 200_000), idempotencyKey: "remaining_fee" },
+    context(),
+    { repository: payments },
+  );
+  const paid = (await orders.getById("tenant_one", order.id))!;
+  assert.equal(paid.balanceMinor, 0);
+  assert.equal(paid.paidMinor, 240_000);
+  assert.equal(paid.status, "PAID");
+  assert.equal(paid.charges[0]?.balanceMinor, 0);
+  assert.equal(paid.charges[0]?.creditMinor, 10_000);
+  await assert.rejects(
+    collectPayment({ ...input(order.id, 10_000), idempotencyKey: "already_paid" }, context(), {
+      repository: payments,
+    }),
+    /not payable|balance/,
+  );
+  const pdf = await getReceiptDocument(second.id, context(), deps);
+  assert.equal((await PDFDocument.load(pdf.bytes)).getPageCount(), 1);
+});
+
 test("a regenerated receipt uses the corrected fee label without editing the payment", async () => {
   const { orders, order, payments } = await repositories();
   const payment = await collectPayment(input(order.id), context(), { repository: payments });

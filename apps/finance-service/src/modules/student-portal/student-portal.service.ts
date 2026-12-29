@@ -41,6 +41,7 @@ export async function getStudentPortalFeeLedger(
     academicYear: academicYear ?? null,
     totalAmount: order.totalMinor / 100,
     paidAmount: order.paidMinor / 100,
+    ...(order.transferCreditMinor ? { transferCreditMinor: order.transferCreditMinor } : {}),
     balance: order.balanceMinor / 100,
     status: order.status,
     sourceType: order.sourceType ?? "ANNUAL",

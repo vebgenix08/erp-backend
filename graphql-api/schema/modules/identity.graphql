@@ -509,6 +509,7 @@ type PortalFeeOrder {
   academicYear: String!
   totalAmount: Float!
   paidAmount: Float!
+  transferCreditMinor: Int
   balance: Float!
   status: String!
   sourceType: String!

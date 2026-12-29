@@ -1,5 +1,6 @@
 import type { PaymentRecord, ReceiptView } from "./payments.model";
 import type { ReceiptTemplateRecord } from "../receipt-template/receipt-template.model";
+import { receiptCredit } from "./receipt-credit";
 import type { FeeOrderRecord } from "../fee-orders/fee-orders.model";
 import { feeStructureLabel } from "../fee-orders/fee-orders.mapper";
 import type { ReceiptBranding } from "./receipt-branding.repository";
@@ -119,17 +120,16 @@ export function toReceiptView(
         feeHead: charge.label,
         feeOrderNo: order.orderNumber,
         totalAmount: charge.amountMinor / 100,
-        previousPaid: Math.max(0, charge.paidMinor - paidNow) / 100,
+        previousPaid: (Math.max(0, charge.paidMinor - paidNow) + (charge.creditMinor ?? 0)) / 100,
         paidNow: paidNow / 100,
         balance: charge.balanceMinor / 100,
       };
     }),
   );
   const totalOrderAmount = orders.reduce((sum, order) => sum + order.totalMinor, 0);
-  const totalPaidBefore = Math.max(
-    0,
-    orders.reduce((sum, order) => sum + order.paidMinor, 0) - record.amountMinor,
-  );
+  const credit = receiptCredit(orders, money);
+  const receiptNote = [credit.note, record.note].filter(Boolean).join(" ");
+  const totalPaidBefore = Math.max(0, credit.paidToDate - record.amountMinor);
   const totalBalance = orders.reduce((sum, order) => sum + order.balanceMinor, 0);
   const toDataUrl = () => {
     if (!branding.logoBytes || !template.showInstitutionLogo) return "";
@@ -185,7 +185,7 @@ export function toReceiptView(
       reference: template.showPaymentReference ? (officeReference ?? "-") : "Hidden",
       gatewayTransactionId: template.showPaymentReference && gatewayId ? gatewayId : "-",
       referenceLabel: isGatewayPayment ? "Payment Gateway Transaction ID" : "Reference / UTR",
-      note: record.note ?? "-",
+      note: receiptNote || "-",
     },
     feeItems,
     summary: {
@@ -223,8 +223,7 @@ export function toReceiptView(
         `<tr><td>${escapeHtml(item.label)}</td><td class="amount">${escapeHtml(money(item.amountMinor))}</td></tr>`,
     )
     .join("");
-  const paidToDateMinor =
-    orders.reduce((sum, order) => sum + order.paidMinor, 0) || record.amountMinor;
+  const paidToDateMinor = credit.paidToDate || record.amountMinor;
   const balanceMinor = orders.reduce((sum, order) => sum + order.balanceMinor, 0);
   const methodLabel = record.method.replaceAll("_", " ");
   const reference = template.showPaymentReference ? escapeHtml(officeReference ?? "—") : "Hidden";
@@ -232,7 +231,7 @@ export function toReceiptView(
     template.showPaymentReference && gatewayId ? escapeHtml(gatewayId) : "Hidden";
   const method = template.showPaymentMethod ? escapeHtml(methodLabel) : "Hidden";
   const bankOrUpi = escapeHtml(channelLabel);
-  const note = record.note ? `<p><strong>Note:</strong> ${escapeHtml(record.note)}</p>` : "";
+  const note = receiptNote ? `<p><strong>Note:</strong> ${escapeHtml(receiptNote)}</p>` : "";
   const institutionName = escapeHtml(branding.institutionName);
   const affiliationLine = branding.academicUnitResolved
     ? branding.affiliationLine
@@ -310,6 +309,6 @@ export function toReceiptView(
   };
   if (gatewayId) receipt.gatewayTransactionId = gatewayId;
   if (officeReference) receipt.reference = officeReference;
-  if (record.note) receipt.note = record.note;
+  if (receiptNote) receipt.note = receiptNote;
   return receipt;
 }

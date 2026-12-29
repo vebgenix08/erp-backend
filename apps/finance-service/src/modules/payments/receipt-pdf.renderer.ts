@@ -7,6 +7,7 @@ import {
   type PDFImage,
   type PDFPage,
 } from "pdf-lib";
+import { receiptCredit } from "./receipt-credit";
 import type { FeeOrderRecord } from "../fee-orders/fee-orders.model";
 import type { ReceiptTemplateRecord } from "../receipt-template/receipt-template.model";
 import type { PaymentRecord } from "./payments.model";
@@ -598,7 +599,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
         return {
           label: charge.label,
           totalMinor: charge.amountMinor,
-          previousPaidMinor: Math.max(0, charge.paidMinor - paidNow),
+          previousPaidMinor: Math.max(0, charge.paidMinor - paidNow) + (charge.creditMinor ?? 0),
           paidNowMinor: paidNow,
           balanceMinor: charge.balanceMinor,
         };
@@ -650,9 +651,9 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
   });
 
   const totalOrder = orders.reduce((sum, order) => sum + order.totalMinor, 0);
-  const totalPaid = orders.reduce((sum, order) => sum + order.paidMinor, 0);
+  const credit = receiptCredit(orders, money);
   const totalBalance = orders.reduce((sum, order) => sum + order.balanceMinor, 0);
-  const previousPaid = Math.max(0, totalPaid - payment.amountMinor);
+  const previousPaid = Math.max(0, credit.paidToDate - payment.amountMinor);
 
   const totalRowY = cursor - u(15);
   page.drawRectangle({
@@ -827,7 +828,14 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
       });
     });
   });
-  const noteRowHeight = u(17.5);
+  const noteLines = wrapReceiptText(
+    payment.note || (credit.note ? "" : "-"),
+    regular,
+    u(5.2),
+    innerWidth - u(8),
+  ).slice(0, 2);
+  if (credit.note) noteLines.unshift(credit.note);
+  const noteRowHeight = u(17.5 + Math.max(0, noteLines.length - 1) * 5.6);
   const noteRowY = paymentDetailsY - paymentSectionHeight - detailRowHeight * 2 - noteRowHeight;
   page.drawRectangle({
     x: innerX,
@@ -844,8 +852,7 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     font: bold,
     color: rgb(0.39, 0.45, 0.55),
   });
-  const noteLines = wrapReceiptText(payment.note || "-", regular, u(5.2), innerWidth - u(8));
-  noteLines.slice(0, 2).forEach((lineText, lineIndex) => {
+  noteLines.forEach((lineText, lineIndex) => {
     page.drawText(lineText, {
       x: innerX + u(4),
       y: noteRowY + noteRowHeight - u(12.5) - lineIndex * u(5.6),

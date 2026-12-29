@@ -4,6 +4,37 @@ import type { FeeOrderRepository } from "../../fee-orders/fee-orders.repository"
 import type { PaymentRepository } from "../../payments/payments.repository";
 import { getStudentPortalFeeLedger } from "../student-portal.service";
 
+test("the portal separates the applied transfer credit from campus collections", async () => {
+  const result = await getStudentPortalFeeLedger("tenant-1", "student-1", "year-1", "2026-27", {
+    orders: {
+      listPage: async () => ({
+        items: [
+          {
+            id: "old",
+            status: "CLOSED",
+            totalMinor: 2_250_000,
+            paidMinor: 10_000,
+            balanceMinor: 0,
+          },
+          {
+            id: "new",
+            status: "PAID",
+            totalMinor: 3_100_000,
+            paidMinor: 3_090_000,
+            transferCreditMinor: 10_000,
+            balanceMinor: 0,
+          },
+        ],
+      }),
+    } as unknown as FeeOrderRepository,
+    payments: { listPage: async () => ({ items: [] }) } as unknown as PaymentRepository,
+  });
+  assert.equal(result.paidAmount, 31_000);
+  assert.equal(result.balance, 0);
+  assert.equal(result.orders[1]?.paidAmount, 30_900);
+  assert.equal(result.orders[1]?.transferCreditMinor, 10_000);
+});
+
 test("student fee ledger returns only the requested student's fee totals and payment history", async () => {
   const result = await getStudentPortalFeeLedger("tenant-1", "student-1", "year-1", "2026–27", {
     orders: {

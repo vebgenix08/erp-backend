@@ -45,7 +45,7 @@ function context(tenantId = "tenant_one"): RequestContext {
   };
 }
 
-async function setup(refundable = true) {
+async function setup(refundable = true, creditMinor = 0) {
   const orders = new InMemoryFeeOrderRepository();
   const at = new Date("2026-06-01T00:00:00.000Z");
   const order = await orders.create("tenant_one", {
@@ -77,12 +77,14 @@ async function setup(refundable = true) {
         sequence: 1,
         amountMinor: 100_000,
         paidMinor: 0,
-        balanceMinor: 100_000,
+        creditMinor,
+        balanceMinor: 100_000 - creditMinor,
       },
     ],
     totalMinor: 100_000,
     paidMinor: 0,
-    balanceMinor: 100_000,
+    transferCreditMinor: creditMinor,
+    balanceMinor: 100_000 - creditMinor,
     status: "OPEN",
     createdBy: "admin",
     createdAt: at,
@@ -93,7 +95,7 @@ async function setup(refundable = true) {
     studentId: "student_1",
     method: "UPI",
     idempotencyKey: "collect_1",
-    allocations: [{ feeOrderId: order.id, amountMinor: 100_000 }],
+    allocations: [{ feeOrderId: order.id, amountMinor: 100_000 - creditMinor }],
   });
   const adjustments = new InMemoryPaymentAdjustmentRepository(payments, orders);
   return {
@@ -109,6 +111,56 @@ async function setup(refundable = true) {
     },
   };
 }
+
+for (const type of ["VOID", "REFUND"] as const) {
+  test(type + " restores only money collected locally after a campus transfer", async () => {
+    const state = await setup(true, 10_000);
+    const id = state.payment.allocations[0]!.feeOrderId;
+    await createPaymentAdjustment(
+      {
+        paymentId: state.payment.id,
+        type,
+        ...(type === "REFUND" ? { amountMinor: 40_000 } : {}),
+        reason: "Return the local campus payment",
+        idempotencyKey: "adjust_transferred_payment",
+      },
+      context(),
+      state.deps,
+    );
+    const order = await state.orders.getById("tenant_one", id);
+    const restored = type === "VOID" ? 90_000 : 40_000;
+    assert.equal(order?.balanceMinor, restored);
+    assert.equal(order?.charges[0]?.balanceMinor, restored);
+    assert.equal(order?.paidMinor, 90_000 - restored);
+    assert.equal(order?.transferCreditMinor, 10_000);
+    assert.equal(order?.status, type === "VOID" ? "OPEN" : "PARTIALLY_PAID");
+  });
+}
+
+test("a reversal cannot reopen the old campus order and leave its credit at the new campus", async () => {
+  const state = await setup();
+  const id = state.payment.allocations[0]!.feeOrderId;
+  const order = (await state.orders.getById("tenant_one", id))!;
+  await state.orders.replace("tenant_one", {
+    ...order,
+    status: "CLOSED",
+    closureReason: "CAMPUS_TRANSFER",
+  });
+  await assert.rejects(
+    createPaymentAdjustment(
+      {
+        paymentId: state.payment.id,
+        type: "VOID",
+        reason: "Payment recorded in error",
+        idempotencyKey: "void_transferred",
+      },
+      context(),
+      state.deps,
+    ),
+    /campus transfer/i,
+  );
+  assert.equal((await state.payments.getById("tenant_one", state.payment.id))?.status, "SUCCESS");
+});
 
 test("void creates an immutable adjustment and restores the fee order", async () => {
   const state = await setup();

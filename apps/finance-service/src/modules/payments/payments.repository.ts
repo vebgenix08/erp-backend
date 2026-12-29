@@ -10,6 +10,7 @@ import {
 import { issueConfiguredNumber, synchronizeConfiguredNumber } from "@school-erp/service-client";
 import { publishParentNotice } from "@school-erp/events";
 import { indiaCalendarDate, paymentDateBoundary } from "../../lib/india-date";
+import { remainingFeeBalance } from "../fee-orders/fee-order-balance";
 import type { FeeOrderRecord } from "../fee-orders/fee-orders.model";
 import { feeStructureLabel } from "../fee-orders/fee-orders.mapper";
 import {
@@ -107,7 +108,7 @@ function allocate(
   at: Date,
   manualAllocations?: PaymentChargeAllocationInput[],
 ): { order: FeeOrderRecord; allocation: PaymentAllocation } {
-  if (order.status === "CANCELLED" || order.status === "PAID")
+  if (order.status === "CANCELLED" || order.status === "CLOSED" || order.status === "PAID")
     throw new ConflictError(`fee order ${order.orderNumber} is not payable`);
   if (amountMinor > order.balanceMinor)
     throw new ConflictError(`payment exceeds the balance for ${order.orderNumber}`);
@@ -156,7 +157,7 @@ function allocate(
   if (remaining !== 0)
     throw new ConflictError(`fee order ${order.orderNumber} has an inconsistent balance`);
   const paidMinor = order.paidMinor + amountMinor;
-  const balanceMinor = order.totalMinor - paidMinor;
+  const balanceMinor = remainingFeeBalance(order, paidMinor, charges);
   return {
     order: {
       ...order,

@@ -1,6 +1,7 @@
 import type { RequestContext } from "@school-erp/api";
 import type { Permission } from "@school-erp/auth";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@school-erp/errors";
+import { remainingFeeBalance } from "../fee-orders/fee-order-balance";
 import type { FeeOrderRecord } from "../fee-orders/fee-orders.model";
 import { feeOrderRepository, type FeeOrderRepository } from "../fee-orders/fee-orders.repository";
 import { paymentRepository, type PaymentRepository } from "../payments/payments.repository";
@@ -95,6 +96,11 @@ export async function createPaymentAdjustment(
     const order = await orderRepository.getById(tenant, allocation.feeOrderId);
     if (!order) throw new ConflictError("payment references a missing fee order");
     assertFinanceResourceAccess(access, order);
+    if (order.status === "CLOSED" && order.closureReason === "CAMPUS_TRANSFER") {
+      throw new ConflictError(
+        "This payment was credited during a campus transfer. Ask Finance to review the transfer before reversing it.",
+      );
+    }
     orderMap.set(order.id, order);
   }
   const prior = await adjustmentStore.list(tenant, { paymentId: payment.id });
@@ -166,7 +172,7 @@ export async function createPaymentAdjustment(
       };
     });
     const paidMinor = charges.reduce((sum, charge) => sum + charge.paidMinor, 0);
-    const balanceMinor = order.totalMinor - paidMinor;
+    const balanceMinor = remainingFeeBalance(order, paidMinor, charges);
     return {
       ...order,
       charges,
