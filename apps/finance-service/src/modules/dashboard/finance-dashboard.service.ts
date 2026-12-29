@@ -1,3 +1,4 @@
+import { indiaCalendarDate } from "../../lib/india-date";
 import type { RequestContext } from "@school-erp/api";
 import type { Permission } from "@school-erp/auth";
 import { BadRequestError, ForbiddenError } from "@school-erp/errors";
@@ -37,7 +38,7 @@ export async function getFinanceDashboard(
   const campusId = value.campusId.trim(),
     academicYearId = value.academicYearId.trim();
   const now = deps.now?.() ?? new Date(),
-    today = now.toISOString().slice(0, 10);
+    today = indiaCalendarDate(now);
   const summary = await (
     await (deps.reporting ?? financeDashboardRepository())
   ).summarize(tenantId, { campusId, academicYearId, today });

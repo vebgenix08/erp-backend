@@ -1,3 +1,4 @@
+import { indiaDayBounds } from "../../lib/india-date";
 import { BadRequestError } from "@school-erp/errors";
 import {
   createTenantMongoCollection,
@@ -77,9 +78,7 @@ class MongoFinanceDashboardRepository implements FinanceDashboardRepository {
       campusId: scope.campusId,
       academicYearId: scope.academicYearId,
     };
-    const start = new Date(`${scope.today}T00:00:00.000Z`);
-    const end = new Date(start);
-    end.setUTCDate(end.getUTCDate() + 1);
+    const { start, end } = indiaDayBounds(scope.today);
 
     const [orders, payments, adjustments] = await Promise.all([
       firstAggregate(this.orders, [
