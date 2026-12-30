@@ -86,9 +86,11 @@ export interface PaymentFilter {
   search?: string;
   hasReference?: boolean;
   includeReportDetails?: boolean;
+  includeTransferReceipts?: boolean;
   /** Internal visibility constraints; public input validation never accepts these fields. */
   campusIds?: string[];
   feeOrderIds?: string[];
+  transferOrderIds?: string[];
   limit?: number;
   offset?: number;
 }

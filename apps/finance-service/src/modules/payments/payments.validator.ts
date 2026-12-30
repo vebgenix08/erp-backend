@@ -136,6 +136,13 @@ export function validatePaymentFilter(input: unknown): PaymentFilter {
       throw new BadRequestError("hasReference must be a boolean");
     result.hasReference = value.hasReference;
   }
+  if (value.includeTransferReceipts !== undefined) {
+    if (typeof value.includeTransferReceipts !== "boolean")
+      throw new BadRequestError("includeTransferReceipts must be a boolean");
+    if (value.includeTransferReceipts && (!result.campusId || !result.academicYearId))
+      throw new BadRequestError("Choose a campus and academic year to view transfer receipts.");
+    result.includeTransferReceipts = value.includeTransferReceipts;
+  }
   if (value.includeReportDetails !== undefined) {
     if (typeof value.includeReportDetails !== "boolean")
       throw new BadRequestError("includeReportDetails must be a boolean");

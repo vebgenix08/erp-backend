@@ -374,6 +374,9 @@ export async function generateFeeOrderFromEnrollment(
     paidMinor: 0,
     balanceMinor: structure.totalAmountMinor - appliedTransferCreditMinor,
     transferCreditMinor: appliedTransferCreditMinor,
+    ...(annualOrder && appliedTransferCreditMinor > 0
+      ? { transferSourceOrderId: annualOrder.id }
+      : {}),
     residualTransferCreditMinor,
     ...(payload.transferId ? { transferId: payload.transferId } : {}),
     status: structure.totalAmountMinor === appliedTransferCreditMinor ? "PAID" : "OPEN",

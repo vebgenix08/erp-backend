@@ -115,6 +115,8 @@ function matches(record: FeeOrderRecord, filter: FeeOrderFilter) {
     })
   )
     return false;
+  if (filter.creditedOnly && !(record.transferCreditMinor && record.transferCreditMinor > 0))
+    return false;
   if (filter.status && record.status !== filter.status) return false;
   if (filter.statuses?.length && !filter.statuses.includes(record.status)) return false;
   if (filter.sourceType && (record.sourceType ?? "ANNUAL") !== filter.sourceType) return false;
@@ -396,6 +398,7 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
         },
       ];
     }
+    if (filter.creditedOnly) query["record.transferCreditMinor"] = { $gt: 0 };
     if (filter.status) query["record.status"] = filter.status;
     if (filter.statuses?.length) query["record.status"] = { $in: filter.statuses };
     if (filter.sourceType) query["record.sourceType"] = filter.sourceType;
@@ -441,6 +444,7 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
         },
       ];
     }
+    if (filter.creditedOnly) query["record.transferCreditMinor"] = { $gt: 0 };
     if (filter.status) query["record.status"] = filter.status;
     if (filter.statuses?.length) query["record.status"] = { $in: filter.statuses };
     if (filter.sourceType) query["record.sourceType"] = filter.sourceType;

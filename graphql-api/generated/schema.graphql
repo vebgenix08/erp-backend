@@ -6595,6 +6595,7 @@ input SaveFinanceReceiptTemplateInput {
   showPaymentReference: Boolean!
 }
 input PaymentFilter {
+  includeTransferReceipts: Boolean
   campusId: ID
   academicYearId: ID
   studentId: ID

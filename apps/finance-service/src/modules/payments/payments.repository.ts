@@ -306,11 +306,20 @@ export class InMemoryPaymentRepository implements PaymentRepository {
     const selectedPaymentMethods = [
       ...new Set([...(filter.methods ?? []), ...(filter.method ? [filter.method] : [])]),
     ];
+    const sourceOrders = new Set(filter.transferOrderIds);
     const rows = [...this.records.values()]
       .filter(
         (item) =>
           item.tenantId === normalizedTenant &&
-          (!filter.campusId || item.campusId === filter.campusId) &&
+          (((!filter.campusId || item.campusId === filter.campusId) &&
+            (!matchingFeeOrderIds ||
+              item.allocations.some((allocation) =>
+                matchingFeeOrderIds.has(allocation.feeOrderId),
+              ))) ||
+            (sourceOrders.size > 0 &&
+              item.campusId !== filter.campusId &&
+              (item.status === "SUCCESS" || item.status === "PARTIALLY_REFUNDED") &&
+              item.allocations.some((allocation) => sourceOrders.has(allocation.feeOrderId)))) &&
           (!filter.campusIds || filter.campusIds.includes(item.campusId)) &&
           (!filter.academicYearId || item.academicYearId === filter.academicYearId) &&
           (!filter.studentId || item.studentId === filter.studentId) &&
@@ -319,10 +328,6 @@ export class InMemoryPaymentRepository implements PaymentRepository {
               item.allocations.every((allocation) =>
                 filter.feeOrderIds!.includes(allocation.feeOrderId),
               ))) &&
-          (!matchingFeeOrderIds ||
-            item.allocations.some((allocation) =>
-              matchingFeeOrderIds.has(allocation.feeOrderId),
-            )) &&
           (!selectedPaymentStatuses.length || selectedPaymentStatuses.includes(item.status)) &&
           (!selectedPaymentMethods.length || selectedPaymentMethods.includes(item.method)) &&
           (!filter.hasReference || Boolean(item.reference?.trim() || item.note?.trim())) &&
@@ -564,7 +569,8 @@ class MongoPaymentRepository implements PaymentRepository {
   async listPage(tenantId: string, filter: PaymentFilter = {}) {
     const normalizedTenant = tenant(tenantId);
     const query: TenantFilter<PaymentDocument> = { tenantId: normalizedTenant };
-    if (filter.campusId) query.campusId = filter.campusId;
+    const local: Record<string, unknown> = {};
+    if (filter.campusId) local.campusId = filter.campusId;
     if (filter.campusIds) {
       if (!filter.campusIds.length) {
         const offset = filter.offset ?? 0;
@@ -573,7 +579,7 @@ class MongoPaymentRepository implements PaymentRepository {
       }
       if (filter.campusId && !filter.campusIds.includes(filter.campusId)) {
         query._id = { $in: [] };
-      } else if (!filter.campusId) {
+      } else {
         query.campusId = { $in: filter.campusIds };
       }
     }
@@ -630,13 +636,20 @@ class MongoPaymentRepository implements PaymentRepository {
         .project<{ _id: string }>({ _id: 1 })
         .toArray();
       const feeOrderIds = classOrders.map((order) => order._id);
-      if (!feeOrderIds.length) {
-        const offset = filter.offset ?? 0;
-        const limit = filter.limit ?? 25;
-        return { items: [], total: 0, limit, offset };
-      }
-      clauses.push({ "allocations.feeOrderId": { $in: feeOrderIds } });
+      local["allocations.feeOrderId"] = { $in: feeOrderIds };
     }
+    if (filter.transferOrderIds?.length && filter.campusId) {
+      clauses.push({
+        $or: [
+          local,
+          {
+            campusId: { $ne: filter.campusId },
+            status: { $in: ["SUCCESS", "PARTIALLY_REFUNDED"] },
+            "allocations.feeOrderId": { $in: filter.transferOrderIds },
+          },
+        ],
+      });
+    } else if (Object.keys(local).length) clauses.push(local);
     if (filter.hasReference)
       clauses.push({
         $or: [

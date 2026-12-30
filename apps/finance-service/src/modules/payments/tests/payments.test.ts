@@ -496,6 +496,110 @@ test("payment history combines multiple classes, payment methods, and fee status
   assert.equal(paidCash.items[0]?.studentName, "Maya Rao");
 });
 
+test("transfer history links the original receipt once, without changing collections or crossing campus permissions", async () => {
+  const { orders, order, payments } = await repositories();
+  const first = await collectPayment(input(order.id, 10_000), context(), { repository: payments });
+  const source = (await orders.getById("tenant_one", order.id))!;
+  await orders.replace("tenant_one", {
+    ...source,
+    transferId: "move-1",
+    status: "CLOSED",
+    closureReason: "CAMPUS_TRANSFER",
+    closedBalanceMinor: source.balanceMinor,
+    balanceMinor: 0,
+  });
+  const destination = await orders.create("tenant_one", {
+    ...order,
+    sourceId: "enrol-2",
+    enrollmentId: "enrol-2",
+    campusId: "north",
+    classId: "class_11",
+    transferId: "move-1",
+    transferCreditMinor: 10_000,
+    balanceMinor: 240_000,
+    charges: order.charges.map((ch) => ({ ...ch, balanceMinor: 240_000, creditMinor: 10_000 })),
+  });
+  const second = await collectPayment(
+    { ...input(destination.id, 240_000), idempotencyKey: "north-deposit" },
+    context(),
+    { repository: payments },
+  );
+  const other = await orders.create("tenant_one", {
+    ...order,
+    sourceId: "other",
+    enrollmentId: "other",
+    sourceType: "GENERAL",
+  });
+  await collectPayment({ ...input(other.id, 25_000), idempotencyKey: "other" }, context(), {
+    repository: payments,
+  });
+  const deps = { repository: payments, feeOrderRepository: orders };
+  const originalReceipt = await getReceipt(first.id, context(), { ...deps, receiptBranding });
+  assert.equal(originalReceipt.receiptNumber, first.receiptNumber);
+  assert.match(
+    originalReceipt.note ?? "",
+    /2,400.00 of the original fee was closed on campus transfer/,
+  );
+  assert.equal(
+    (originalReceipt.templateData as { feeItems: { balance: number }[] }).feeItems[0]?.balance,
+    0,
+  );
+  const filter = { campusId: "north", academicYearId: "year_2026", includeTransferReceipts: true };
+  const result = await listPaymentPage(filter, context(), deps);
+  assert.equal(result.total, 2);
+  assert.deepEqual(result.items.map((x) => x.id).sort(), [first.id, second.id].sort());
+  assert.equal(
+    (
+      await listPaymentPage(
+        { ...filter, classId: "class_11", studentId: "student_1" },
+        context(),
+        deps,
+      )
+    ).total,
+    2,
+  );
+  assert.equal(
+    (await listPaymentPage({ ...filter, classId: "class_10" }, context(), deps)).total,
+    0,
+  );
+  assert.equal(
+    (await listPaymentPage({ ...filter, includeTransferReceipts: false }, context(), deps)).total,
+    1,
+  );
+  assert.equal(
+    (
+      await listPaymentPage({ ...filter, includeReportDetails: true }, context(), {
+        ...deps,
+        paymentReportDetails: async () => ({}),
+      })
+    ).total,
+    1,
+  );
+  assert.equal(
+    (await listPaymentPage({ ...filter, search: first.receiptNumber }, context(), deps)).total,
+    1,
+  );
+  assert.equal(
+    (await listPaymentPage({ ...filter, academicYearId: "different" }, context(), deps)).total,
+    0,
+  );
+  const limited = scopedContext({ scopeType: "CAMPUS", campusIds: ["north"] }, [
+    "finance.payment.read",
+  ]);
+  assert.deepEqual(
+    (await listPaymentPage(filter, limited, deps)).items.map((x) => x.id),
+    [second.id],
+  );
+  const previousOnly = scopedContext({ scopeType: "CAMPUS", campusIds: ["campus_1"] }, [
+    "finance.payment.read",
+  ]);
+  assert.equal((await listPaymentPage(filter, previousOnly, deps)).total, 0);
+  await assert.rejects(
+    listPaymentPage({ includeTransferReceipts: true }, context(), deps),
+    /campus and academic year/,
+  );
+});
+
 test("campus and class scopes constrain payment history on the server", async () => {
   const { orders, order, payments } = await repositories();
   const otherCampusOrder = await orders.create("tenant_one", {

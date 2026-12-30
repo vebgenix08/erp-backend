@@ -122,7 +122,10 @@ export function toReceiptView(
         totalAmount: charge.amountMinor / 100,
         previousPaid: (Math.max(0, charge.paidMinor - paidNow) + (charge.creditMinor ?? 0)) / 100,
         paidNow: paidNow / 100,
-        balance: charge.balanceMinor / 100,
+        balance:
+          order.closureReason === "CAMPUS_TRANSFER" && order.status === "CLOSED"
+            ? 0
+            : charge.balanceMinor / 100,
       };
     }),
   );

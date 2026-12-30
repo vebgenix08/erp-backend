@@ -52,6 +52,7 @@ export interface FeeOrderRecord {
   balanceMinor: number;
   transferId?: string;
   transferCreditMinor?: number;
+  transferSourceOrderId?: string;
   residualTransferCreditMinor?: number;
   closedBalanceMinor?: number;
   closureReason?: "CAMPUS_TRANSFER";
@@ -78,6 +79,7 @@ export interface FeeOrderFilter {
   search?: string;
   /** Set internally after the caller's permission scopes are resolved. */
   scopeClauses?: FinanceScopeClause[];
+  creditedOnly?: boolean;
   limit?: number;
   offset?: number;
 }

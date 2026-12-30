@@ -1,6 +1,7 @@
 import type { RequestContext } from "@school-erp/api";
 import type { Permission } from "@school-erp/auth";
 import { BadRequestError, NotFoundError } from "@school-erp/errors";
+import { withTransferReceipts } from "../transfer-receipts";
 import { toPaymentView, toReceiptView } from "../payments.mapper";
 import { paymentPermissions } from "../payments.permissions";
 import type { PaymentDependencies } from "../payments.shared";
@@ -30,6 +31,14 @@ async function scopedPaymentFilter(
   access: FinanceAccessScope,
   deps?: PaymentDependencies,
 ) {
+  if (filter.includeTransferReceipts) {
+    filter = await withTransferReceipts(
+      tenant,
+      filter,
+      access,
+      await (deps?.feeOrderRepository ?? feeOrderRepository()),
+    );
+  }
   if (access.tenantWide) return filter;
   const campusOnly = access.clauses.every(
     (clause) => clause.campusIds && !clause.programIds && !clause.classIds && !clause.sectionIds,

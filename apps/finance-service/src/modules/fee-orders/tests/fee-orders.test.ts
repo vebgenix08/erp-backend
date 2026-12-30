@@ -581,6 +581,8 @@ test("campus transfer preserves source payment and applies transfer credit to th
     deps,
   );
   assert.equal(returned.transferCreditMinor, 500_000);
+  assert.equal(returned.transferSourceOrderId, destination.id);
+  assert.equal(destination.transferSourceOrderId, created.id);
   assert.equal(returned.balanceMinor, 2_000_001);
   assert.equal((await deps.orders.getById(tenantId, destination.id))?.status, "CLOSED");
 });

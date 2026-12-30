@@ -601,7 +601,10 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
           totalMinor: charge.amountMinor,
           previousPaidMinor: Math.max(0, charge.paidMinor - paidNow) + (charge.creditMinor ?? 0),
           paidNowMinor: paidNow,
-          balanceMinor: charge.balanceMinor,
+          balanceMinor:
+            order.closureReason === "CAMPUS_TRANSFER" && order.status === "CLOSED"
+              ? 0
+              : charge.balanceMinor,
         };
       });
   });
@@ -834,7 +837,8 @@ function drawReceiptCopy(page: PDFPage, source: ReceiptSource, layout: CopyLayou
     u(5.2),
     innerWidth - u(8),
   ).slice(0, 2);
-  if (credit.note) noteLines.unshift(credit.note);
+  if (credit.note)
+    noteLines.unshift(...wrapReceiptText(credit.note, regular, u(5.2), innerWidth - u(8)));
   const noteRowHeight = u(17.5 + Math.max(0, noteLines.length - 1) * 5.6);
   const noteRowY = paymentDetailsY - paymentSectionHeight - detailRowHeight * 2 - noteRowHeight;
   page.drawRectangle({
