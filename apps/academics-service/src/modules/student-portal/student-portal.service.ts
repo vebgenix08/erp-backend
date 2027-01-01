@@ -1,3 +1,4 @@
+import { portalPlacement, type PortalYear } from "./portal-placement";
 import type { DegreePlacement } from "../degree/degree.service";
 import { enrichAcademicResults } from "../examinations/academic-record";
 import { paperComponentNames } from "../examinations/paper-components";
@@ -20,6 +21,7 @@ import { studentRepository, type StudentRepository } from "../students/students.
 import type { PlanningDocument } from "../planning-store/planning-store.repository";
 
 export interface StudentPortalContextDependencies {
+  academicYears?: readonly PortalYear[];
   students?: StudentRepository;
   classes?: ClassRepository;
   sections?: SectionRepository;
@@ -694,44 +696,54 @@ export async function getStudentPortalContext(
   const studentRecord = await students.getById(tenantId, studentId);
   if (!studentRecord) throw new NotFoundError("student was not found");
 
-  const { student, enrollment } = studentRecord;
-  const store = dependencies.store ?? (await planningStore());
-  const [academicClass, section, program, attendanceSessions, academicData, placements] =
-    await Promise.all([
-      (dependencies.classes ?? classRepository).getById(tenantId, enrollment.classId),
-      enrollment.sectionId
-        ? (dependencies.sections ?? sectionRepository).getById(tenantId, enrollment.sectionId)
-        : Promise.resolve(null),
-      (dependencies.programs ?? programRepository).getById(tenantId, enrollment.programId),
-      store.list("attendance_sessions", tenantId, {
-        campusId: enrollment.campusId,
-        academicYearId: enrollment.academicYearId,
-        status: "SUBMITTED",
-        "students.studentId": studentId,
-      }),
-      academicPortalData(tenantId, studentId, enrollment, store),
-      enrollment.degree ? (students.degreeHistory?.(tenantId, studentId) ?? []) : [],
-    ]);
-
-  const history = placements.filter(
-    (e) =>
-      e.degree &&
-      e.degree.batchId === enrollment.degree?.batchId &&
-      e.campusId === enrollment.campusId &&
-      e.status !== "CANCELLED",
+  const { student } = studentRecord;
+  const { enrollment, history, active, calendar } = await portalPlacement(
+    students,
+    studentRecord,
+    dependencies.academicYears,
   );
+  const store = dependencies.store ?? (await planningStore());
+  const [academicClass, section, program, attendanceSessions, academicData] = await Promise.all([
+    (dependencies.classes ?? classRepository).getById(tenantId, enrollment.classId),
+    enrollment.sectionId
+      ? (dependencies.sections ?? sectionRepository).getById(tenantId, enrollment.sectionId)
+      : Promise.resolve(null),
+    (dependencies.programs ?? programRepository).getById(tenantId, enrollment.programId),
+    store.list("attendance_sessions", tenantId, {
+      campusId: enrollment.campusId,
+      academicYearId: enrollment.academicYearId,
+      status: "SUBMITTED",
+      "students.studentId": studentId,
+    }),
+    academicPortalData(tenantId, studentId, enrollment, store),
+  ]);
   const studyYears = Array.from(
     new Map(
       history.map((e) => {
-        const start = Number(e.degree!.startDate.slice(0, 4));
-        const end = Number(e.degree!.endDate.slice(0, 4));
+        if (!e.degree)
+          return [
+            e.academicYearId,
+            {
+              id: e.academicYearId,
+              studyYear: 0,
+              name: calendar.get(e.academicYearId)?.name ?? "",
+            },
+          ] as const;
+        const start = Number(e.degree.startDate?.slice(0, 4));
+        const end = Number(e.degree.endDate?.slice(0, 4));
         const first =
           e.degree!.calendarYear ??
-          Number(e.degree!.batchName.slice(0, 4)) + e.degree!.studyYear - 1;
+          Number(e.degree.batchName?.slice(0, 4)) + e.degree!.studyYear - 1;
         const year = Number.isInteger(first) && first >= start - 1 && first <= end ? first : start;
         return [
           e.academicYearId,
-          { id: e.academicYearId, studyYear: e.degree!.studyYear, name: year + "-" + (year + 1) },
+          {
+            id: e.academicYearId,
+            studyYear: e.degree!.studyYear,
+            name:
+              calendar.get(e.academicYearId)?.name ??
+              (Number.isFinite(year) ? year + "-" + (year + 1) : ""),
+          },
         ];
       }),
     ).values(),
@@ -753,7 +765,9 @@ export async function getStudentPortalContext(
     campusId: enrollment.campusId,
     academicYearId: enrollment.academicYearId,
     degree: enrollment.degree ?? null,
-    ...(enrollment.degree ? { currentAcademicYearId: enrollment.academicYearId, studyYears } : {}),
+    ...(enrollment.degree || dependencies.academicYears
+      ? { currentAcademicYearId: active?.academicYearId ?? null, studyYears }
+      : {}),
     className: academicClass?.name ?? null,
     sectionName: section?.name ?? null,
     programName: program?.name ?? null,

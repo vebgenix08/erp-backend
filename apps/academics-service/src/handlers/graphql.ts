@@ -175,6 +175,15 @@ import {
   saveTeacherAttendance,
 } from "../modules/attendance/attendance.service";
 import { getStudentAcademicProgress } from "../modules/student-academic-progress/student-academic-progress.service";
+import { portalPlacement } from "../modules/student-portal/portal-placement";
+import { planningReferenceReader } from "../modules/planning-store/planning-reference.repository";
+async function portalYears(tenantId: string) {
+  return (await planningReferenceReader().listAcademicYears(tenantId)).map((y) => ({
+    id: String(y.id),
+    status: String(y.status),
+    name: String(y.name),
+  }));
+}
 import {
   getStudentPortalContext,
   getPortalSemesterAttendance,
@@ -1152,10 +1161,10 @@ export async function handler(event: Event): Promise<unknown> {
       const students = await studentRepository();
       const record = await students.getById(tenantId.trim(), studentId.trim());
       if (!record) throw new NotFoundError("student was not found");
-      const previous =
-        record.enrollment.degree && event.payload?.includeYears === true
-          ? ((await students.degreeHistory?.(tenantId.trim(), studentId.trim())) ?? [])
-          : [];
+      const placement =
+        event.payload?.includeYears === true
+          ? await portalPlacement(students, record, await portalYears(tenantId.trim()))
+          : undefined;
       const employeeId = event.payload?.classTeacherEmployeeId;
       const classTeacherAccess =
         typeof employeeId === "string" &&
@@ -1164,20 +1173,10 @@ export async function handler(event: Event): Promise<unknown> {
         (await ownsCurrentSection(tenantId.trim(), employeeId, record.enrollment));
       return {
         result: {
-          ...(previous.length
+          ...(placement
             ? {
-                degreeYearIds: [
-                  ...new Set(
-                    previous
-                      .filter(
-                        (e) =>
-                          e.campusId === record.enrollment.campusId &&
-                          e.degree?.batchId === record.enrollment.degree?.batchId &&
-                          e.status !== "CANCELLED",
-                      )
-                      .map((e) => e.academicYearId),
-                  ),
-                ],
+                degreeYearIds: [...new Set(placement.history.map((e) => e.academicYearId))],
+                portalYearActive: !!placement.active,
               }
             : {}),
           ...(classTeacherAccess
@@ -1188,7 +1187,7 @@ export async function handler(event: Event): Promise<unknown> {
           ...(record.student.email ? { email: record.student.email } : {}),
           registrationNumber: record.student.registrationNumber,
           campusId: record.enrollment.campusId,
-          academicYearId: record.enrollment.academicYearId,
+          academicYearId: placement?.enrollment.academicYearId ?? record.enrollment.academicYearId,
           classId: record.enrollment.classId,
           ...(record.enrollment.sectionId ? { sectionId: record.enrollment.sectionId } : {}),
           guardian: record.student.guardian,
@@ -1216,7 +1215,9 @@ export async function handler(event: Event): Promise<unknown> {
         ]);
       }
       return {
-        result: await getStudentPortalContext(tenantId, studentId),
+        result: await getStudentPortalContext(tenantId, studentId, {
+          academicYears: await portalYears(tenantId.trim()),
+        }),
       };
     }
     return await handleAcademicsGraphql(event);

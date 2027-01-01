@@ -302,25 +302,27 @@ test("does not allow partial online payment on a general or exam charge", async 
         context(),
         state.deps,
       ),
-    /only annual fee orders with an administrator-set installment minimum/,
+    /only annual fee orders with a partial payment schedule/,
   );
 });
 
-test("requires full annual balance until an administrator configures the minimum", async () => {
+test("annual installments without an admin minimum accept editable amounts but keep a floor and respect full-only schedules", async () => {
   const state = await fixture();
-  await assert.rejects(
-    () =>
-      createRazorpayOrder(
-        {
-          ...orderInput(state.feeOrder.id),
-          allocations: [{ feeOrderId: state.feeOrder.id, amountMinor: 15_000 }],
-          idempotencyKey: "annual-installment-no-minimum",
-        },
-        context(),
-        state.deps,
-      ),
-    /only annual fee orders with an administrator-set installment minimum/,
-  );
+  const pay = (amountMinor: number) =>
+    createRazorpayOrder(
+      {
+        ...orderInput(state.feeOrder.id),
+        allocations: [{ feeOrderId: state.feeOrder.id, amountMinor }],
+        idempotencyKey: "annual-minimum-" + amountMinor,
+      },
+      context(),
+      state.deps,
+    );
+  await assert.rejects(() => pay(99), /below the minimum/);
+  assert.equal((await pay(12345)).amountMinor, 12345);
+  await state.feeOrders.replace("tenant_one", { ...state.feeOrder, collectionPolicy: "FULL_ONLY" });
+  await assert.rejects(() => pay(12346), /partial payment schedule/);
+  assert.equal(state.getCreateCalls(), 1);
 });
 
 test("does not return a cached checkout order after the tenant disables online payments", async () => {
@@ -902,4 +904,16 @@ test("reconciles a failed payment without creating a finance receipt", async () 
     (await state.repository.getOrderByGatewayId("tenant_one", order.gatewayOrderId))?.status,
     "FAILED",
   );
+});
+
+test("portal checkout rejects a mismatched year or campus, even on replay", async () => {
+  const state = await fixture();
+  const input = orderInput(state.feeOrder.id);
+  const pay = (year: string, campus: string) =>
+    createRazorpayOrder(input, context(), state.deps, { academicYearId: year, campusId: campus });
+  await assert.rejects(() => pay("draft", "campus_1"), /active academic year/);
+  assert.equal(state.getCreateCalls(), 0);
+  await pay("year_2026", "campus_1");
+  await assert.rejects(() => pay("year_2026", "other"), /current campus/);
+  assert.equal(state.getCreateCalls(), 1);
 });

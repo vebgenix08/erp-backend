@@ -503,6 +503,13 @@ test("portal receipt and online-payment calls pass only linked student identitie
     ) => {
       const payload = request.payload as Record<string, unknown>;
       calls.push({ operation: request.operation, payload });
+      if (request.operation === "GET_STUDENT_ACCESS_CONTEXT")
+        return {
+          studentId: "student-1",
+          academicYearId: "year-1",
+          campusId: "campus-1",
+          portalYearActive: true,
+        } as TResult;
       if (request.operation === "GET_PORTAL_RAZORPAY_AVAILABILITY")
         return { enabled: true } as TResult;
       if (request.operation === "GET_PORTAL_RECEIPT_PDF")
@@ -545,6 +552,15 @@ test("portal receipt and online-payment calls pass only linked student identitie
   assert.equal(
     calls.some((call) => call.operation === "CREATE_PORTAL_RAZORPAY_ORDER"),
     false,
+  );
+  await createMyPortalRazorpayOrder(
+    { studentId: "student-1", academicYearId: "draft" },
+    requestContext,
+    fixture.deps,
+  );
+  assert.equal(
+    calls.find((c) => c.operation === "CREATE_PORTAL_RAZORPAY_ORDER")?.payload.academicYearId,
+    "year-1",
   );
 });
 

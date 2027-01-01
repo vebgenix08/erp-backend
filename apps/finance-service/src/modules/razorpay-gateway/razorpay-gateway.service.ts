@@ -456,12 +456,24 @@ export async function createRazorpayOrder(
   input: unknown,
   context: RequestContext,
   deps?: RazorpayGatewayDependencies,
+  portalScope?: { academicYearId: string; campusId: string },
 ) {
   requirePermission(context, razorpayGatewayPermissions.pay as Permission);
   const access = resolveFinanceAccessScope(context, razorpayGatewayPermissions.pay as Permission);
   const tenant = tenantId(context);
   const actor = actorId(context);
   const validated = validateCreateRazorpayOrder(input);
+  function checkScope(item: { campusId: string; academicYearId: string; studentId: string }) {
+    if (
+      portalScope &&
+      (item.studentId !== validated.studentId ||
+        item.academicYearId !== portalScope.academicYearId ||
+        item.campusId !== portalScope.campusId)
+    )
+      throw new ConflictError(
+        "Select a fee order for the current campus and active academic year.",
+      );
+  }
   const repo = await repository(deps);
   const config = await repo.getConfig(tenant);
   if (!config?.enabled)
@@ -476,6 +488,7 @@ export async function createRazorpayOrder(
     throw new ConflictError("Razorpay key ID does not match the selected mode");
   const existing = await repo.getOrderByIdempotencyKey(tenant, validated.idempotencyKey);
   if (existing) {
+    checkScope(existing);
     await assertGatewayOrderAccess(access, existing, deps);
     if (existing.keyId !== credentials.keyId)
       throw new ConflictError("Razorpay keys changed; start a new checkout attempt");
@@ -491,21 +504,20 @@ export async function createRazorpayOrder(
   for (const allocation of validated.allocations) {
     const feeOrder = await feeOrders.getById(tenant, allocation.feeOrderId);
     if (!feeOrder) continue; // The payment preview returns the canonical missing-order error.
+    checkScope(feeOrder);
     assertFinanceResourceAccess(access, feeOrder);
     const balanceMinor = feeOrder.balanceMinor;
     const isFullBalance = allocation.amountMinor === balanceMinor;
     const annualPartialAllowed =
-      feeOrder.sourceType === "ANNUAL" &&
-      feeOrder.collectionPolicy === "PARTIAL_ALLOWED" &&
-      (config.minimumAnnualInstallmentMinor ?? 0) > 0;
+      feeOrder.sourceType === "ANNUAL" && feeOrder.collectionPolicy === "PARTIAL_ALLOWED";
     if (!isFullBalance && !annualPartialAllowed)
       throw new ConflictError(
-        "only annual fee orders with an administrator-set installment minimum allow partial online payments",
+        "only annual fee orders with a partial payment schedule allow partial online payments",
       );
     if (
       annualPartialAllowed &&
       !isFullBalance &&
-      allocation.amountMinor < (config.minimumAnnualInstallmentMinor ?? 0)
+      allocation.amountMinor < Math.max(100, config.minimumAnnualInstallmentMinor ?? 0)
     )
       throw new ConflictError(
         "annual fee installment is below the minimum amount set by the institution",

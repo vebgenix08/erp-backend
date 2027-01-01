@@ -662,3 +662,30 @@ test("student submissions require a live assignment, retain returned attempts an
   assert.equal(row?.status, "SUBMITTED");
   assert.equal(row?.feedback, undefined);
 });
+
+test("School and PU portals select active placements after early promotion and exclude other campuses and drafts", async () => {
+  const fixture = dependencies();
+  const previous = { ...fixture.record.enrollment, status: "COMPLETED" as const };
+  Object.assign(fixture.record.enrollment, {
+    id: "promoted",
+    academicYearId: "next",
+    classId: "class-2",
+  });
+  fixture.dependencies.students.enrollmentHistory = async () => [
+    previous,
+    { ...previous, id: "old", academicYearId: "old" },
+    { ...previous, id: "invalid", campusId: "elsewhere", academicYearId: "elsewhere" },
+  ];
+  const profile = await getStudentPortalContext("tenant-1", "student-1", {
+    ...fixture.dependencies,
+    academicYears: [
+      { id: "year-1", name: "2026–27", status: "ACTIVE" },
+      { id: "old", name: "2025–26", status: "CLOSED" },
+      { id: "next", name: "2027–28", status: "DRAFT" },
+      { id: "elsewhere", name: "Other", status: "CLOSED" },
+    ],
+  });
+  assert.equal(profile.currentAcademicYearId, "year-1");
+  assert.equal(profile.academicYearId, "year-1");
+  assert.deepEqual(profile.studyYears?.map((y) => y.id).sort(), ["old", "year-1"]);
+});

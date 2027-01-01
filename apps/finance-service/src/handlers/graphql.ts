@@ -388,6 +388,11 @@ export async function handler(event: Event) {
         result: await createRazorpayOrder(
           input,
           portalInternalContext(tenantId, actorId, razorpayGatewayPermissions.pay),
+          undefined,
+          {
+            academicYearId: internalText(payload, "academicYearId"),
+            campusId: internalText(payload, "campusId"),
+          },
         ),
       };
     }

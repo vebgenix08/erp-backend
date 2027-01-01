@@ -470,8 +470,10 @@ export async function getMyPortalFeeLedger(
   if (!account.studentIds.includes(studentId))
     throw new ForbiddenError("this student is not linked to the signed-in portal account");
   const invoker = deps.invoker ?? internalServiceInvoker();
-  const studentContext = await student(studentId, context, deps, undefined, Boolean(requestedYear));
+  const studentContext = await student(studentId, context, deps, undefined, true);
   const yearId = requestedYear || studentContext.academicYearId;
+  if (studentContext.portalYearActive === false && !studentContext.degreeYearIds?.length)
+    throw new ConflictError("Fees will be available when the academic year opens.");
   if (yearId !== studentContext.academicYearId && !studentContext.degreeYearIds?.includes(yearId))
     throw new ForbiddenError("This academic year is outside the linked student's enrolment.");
   let academicYear: string | undefined;
@@ -555,12 +557,17 @@ export async function createMyPortalRazorpayOrder(
   const { tenantId, account } = await activePortalAccount(context, deps);
   if (!account.studentIds.includes(studentId))
     throw new ForbiddenError("this student is not linked to the signed-in portal account");
+  const scope = await student(studentId, context, deps, undefined, true);
+  if (!scope.portalYearActive)
+    throw new ConflictError("Online payment is available only for the active academic year.");
   return (deps.invoker ?? internalServiceInvoker()).invoke<
     Record<string, unknown>,
     Record<string, unknown>
   >(deps.financeFunctionName, {
     operation: "CREATE_PORTAL_RAZORPAY_ORDER",
     payload: {
+      academicYearId: scope.academicYearId,
+      campusId: scope.campusId,
       tenantId,
       actorId: actor(context),
       allowedStudentIds: account.studentIds,
