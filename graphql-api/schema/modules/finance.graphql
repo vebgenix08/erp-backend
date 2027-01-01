@@ -93,6 +93,8 @@ type FinanceDashboard {
   campusId: ID!
   academicYearId: ID!
   totalAssignedMinor: Int!
+  closedBalanceMinor: Int
+  transferCreditMinor: Int
   grossCollectedMinor: Int!
   reversedMinor: Int!
   collectedMinor: Int!

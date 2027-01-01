@@ -45,7 +45,9 @@ test("dashboard reports net collection after refunds and voids", async () => {
         summarize: async (_tenantId, scope) => {
           assert.equal(scope.today, at.toISOString().slice(0, 10));
           return {
-            totalAssignedMinor: 100_000,
+            totalAssignedMinor: 130_100,
+            closedBalanceMinor: 30_000,
+            transferCreditMinor: 100,
             grossCollectedMinor: 100_000,
             reversedMinor: 40_000,
             collectedMinor: 60_000,
@@ -64,4 +66,13 @@ test("dashboard reports net collection after refunds and voids", async () => {
   assert.equal(result.collectedMinor, 60_000);
   assert.equal(result.collectedTodayMinor, 60_000);
   assert.equal(result.outstandingMinor, 40_000);
+  assert.equal(result.closedBalanceMinor, 30_000);
+  assert.equal(result.transferCreditMinor, 100);
+  assert.equal(
+    result.totalAssignedMinor -
+      result.collectedMinor -
+      result.closedBalanceMinor -
+      result.transferCreditMinor,
+    result.outstandingMinor,
+  );
 });

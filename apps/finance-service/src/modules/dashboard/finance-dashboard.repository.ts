@@ -19,6 +19,8 @@ export interface FinanceDashboardScope {
 
 export interface FinanceDashboardSummary {
   totalAssignedMinor: number;
+  closedBalanceMinor: number;
+  transferCreditMinor: number;
   grossCollectedMinor: number;
   reversedMinor: number;
   collectedMinor: number;
@@ -37,6 +39,8 @@ export interface FinanceDashboardRepository {
 interface AggregateResult {
   totalMinor?: number;
   balanceMinor?: number;
+  closedBalanceMinor?: number;
+  transferCreditMinor?: number;
   amountMinor?: number;
   todayMinor?: number;
   openOrders?: number;
@@ -110,6 +114,18 @@ export class MongoFinanceDashboardRepository implements FinanceDashboardReposito
             _id: null,
             totalMinor: { $sum: "$record.totalMinor" },
             balanceMinor: { $sum: "$record.balanceMinor" },
+            // A closed order may already have receipts and incoming credit. Only
+            // its unpaid remainder was removed when the student transferred.
+            closedBalanceMinor: {
+              $sum: {
+                $cond: [
+                  { $eq: ["$record.status", "CLOSED"] },
+                  { $ifNull: ["$record.closedBalanceMinor", 0] },
+                  0,
+                ],
+              },
+            },
+            transferCreditMinor: { $sum: "$record.transferCreditMinor" },
             openOrders: {
               $sum: {
                 $cond: [{ $in: ["$record.status", ["OPEN", "PARTIALLY_PAID"]] }, 1, 0],
@@ -197,6 +213,8 @@ export class MongoFinanceDashboardRepository implements FinanceDashboardReposito
     const reversedMinor = adjustments.amountMinor ?? 0;
     return {
       totalAssignedMinor: orders.totalMinor ?? 0,
+      closedBalanceMinor: orders.closedBalanceMinor ?? 0,
+      transferCreditMinor: orders.transferCreditMinor ?? 0,
       grossCollectedMinor,
       reversedMinor,
       collectedMinor: grossCollectedMinor - reversedMinor,
