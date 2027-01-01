@@ -95,6 +95,8 @@ export interface EmployeeUpdateInput {
 export type EmployeeSortField = "fullName" | "employeeCode" | "joiningDate" | "createdAt";
 export type EmployeeSortDirection = "ASC" | "DESC";
 export interface EmployeeListFilter {
+  /** Internal boundary derived exclusively from the authenticated employee.read scope. */
+  permittedCampusIds?: readonly string[];
   search?: string | undefined;
   status?: EmployeeStatus | undefined;
   staffCategory?: StaffCategory | undefined;

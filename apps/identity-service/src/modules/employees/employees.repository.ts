@@ -47,11 +47,19 @@ export interface EmployeeRepository {
   nextCode(tenantId: string): Promise<string>;
 }
 
+function campusMatches(value: EmployeeRecord, filter: EmployeeListFilter) {
+  return (
+    (!filter.campusId || value.campusIds.includes(filter.campusId)) &&
+    (!filter.permittedCampusIds ||
+      (value.campusIds.length > 0 &&
+        value.campusIds.every((c) => filter.permittedCampusIds?.includes(c))))
+  );
+}
 const matches = (value: EmployeeRecord, filter: EmployeeListFilter) => {
   if (filter.status && value.status !== filter.status) return false;
   if (filter.loginStatus && value.loginStatus !== filter.loginStatus) return false;
   if (filter.staffCategory && value.staffCategory !== filter.staffCategory) return false;
-  if (filter.campusId && !value.campusIds.includes(filter.campusId)) return false;
+  if (!campusMatches(value, filter)) return false;
   const search = filter.search?.trim().toLowerCase();
   return (
     !search ||
@@ -106,9 +114,7 @@ export class InMemoryEmployeeRepository implements EmployeeRepository {
     const pageSize = filter.pageSize ?? 20;
     const total = rows.length;
     const summaryRows = [...this.data.values()].filter(
-      (value) =>
-        value.tenantId === tenantId &&
-        (!filter.campusId || value.campusIds.includes(filter.campusId)),
+      (value) => value.tenantId === tenantId && campusMatches(value, filter),
     );
     return {
       items: rows.slice((page - 1) * pageSize, page * pageSize),
@@ -208,6 +214,10 @@ export class MongoEmployeeRepository implements EmployeeRepository {
     if (filter.loginStatus) query.loginStatus = filter.loginStatus;
     if (filter.staffCategory) query.staffCategory = filter.staffCategory;
     if (filter.campusId) query.campusIds = filter.campusId;
+    if (filter.permittedCampusIds)
+      query.$expr = {
+        $setIsSubset: [{ $ifNull: ["$campusIds", []] }, { $literal: filter.permittedCampusIds }],
+      };
     if (filter.search?.trim()) {
       const search = { $regex: escapeRegex(filter.search.trim()), $options: "i" };
       query.$or = ["fullName", "email", "phone", "employeeCode", "department", "designation"].map(
@@ -251,8 +261,10 @@ export class MongoEmployeeRepository implements EmployeeRepository {
       skip: (page - 1) * pageSize,
       limit: pageSize,
     });
-    const summaryFilter: Record<string, unknown> = { tenantId };
-    if (filter.campusId) summaryFilter.campusIds = filter.campusId;
+    const summaryFilter = this.filter(tenantId, {
+      campusId: filter.campusId,
+      ...(filter.permittedCampusIds ? { permittedCampusIds: filter.permittedCampusIds } : {}),
+    });
     const [summaryTotal, active, teaching, nonTeaching, loginReady, inviteIssues] =
       await Promise.all([
         this.employees.count(summaryFilter as never),

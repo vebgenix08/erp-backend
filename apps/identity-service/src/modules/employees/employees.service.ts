@@ -226,13 +226,31 @@ async function completeInviteProvisioning(
   return updated;
 }
 
+function scopedEmployeeFilter(context: RequestContext, filter?: EmployeeListFilter) {
+  const normalized = validateEmployeeFilter(filter);
+  const scopes = getPermissionScopes(
+    context.authContext?.user,
+    employeePermissions.read as Permission,
+  );
+  if (scopes.some((a) => a.scope.scopeType === "TENANT")) return normalized;
+  return {
+    ...normalized,
+    permittedCampusIds: [
+      ...new Set(
+        scopes
+          .filter((a) => a.scope.scopeType === "CAMPUS")
+          .flatMap((a) => a.scope.campusIds ?? []),
+      ),
+    ],
+  };
+}
 export async function listEmployees(
   context: RequestContext,
   deps: EmployeeServiceDeps = {},
   filter?: EmployeeListFilter,
 ) {
   requirePermission(context.authContext, employeePermissions.read);
-  const normalizedFilter = validateEmployeeFilter(filter);
+  const normalizedFilter = scopedEmployeeFilter(context, filter);
   assertEmployeeCampusScope(
     context,
     employeePermissions.read as Permission,
@@ -248,7 +266,7 @@ export async function listEmployeePage(
   filter?: EmployeeListFilter,
 ) {
   requirePermission(context.authContext, employeePermissions.read);
-  const normalizedFilter = validateEmployeeFilter(filter);
+  const normalizedFilter = scopedEmployeeFilter(context, filter);
   assertEmployeeCampusScope(
     context,
     employeePermissions.read as Permission,

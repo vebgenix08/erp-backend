@@ -152,7 +152,29 @@ test("HR staff operations stay within campuses granted to the HR role", async ()
   ];
 
   const created = await createEmployee(base, scopedContext, { repository });
+  const shared = await createEmployee(
+    {
+      ...base,
+      fullName: "Aarav Prasad",
+      email: "aprasad@example.org",
+      primaryCampusId: "campus-east",
+      campusIds: ["campus-main", "campus-east"],
+    },
+    context(),
+    { repository },
+  );
+  await assert.rejects(getEmployee(shared.id, scopedContext, { repository }), /outside/);
+  assert.equal(
+    (await listEmployees(context(), { repository }, { campusId: "campus-main" })).length,
+    2,
+  );
+  assert.equal(
+    (await listEmployees(scopedContext, { repository }, { campusId: "campus-main" })).length,
+    1,
+  );
   const page = await listEmployeePage(scopedContext, { repository }, { campusId: "campus-main" });
+  assert.equal(page.total, 1);
+  assert.equal(page.summary.total, 1);
   assert.equal(page.items[0]?.id, created.id);
   assert.equal((await getEmployee(created.id, scopedContext, { repository })).id, created.id);
   await assert.rejects(
