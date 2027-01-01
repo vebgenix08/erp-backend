@@ -15,6 +15,13 @@ export class StorageStack extends Stack {
 
     const bucket = new DocumentBucket(this, "DocumentsBucket", { config: props.config });
     this.documentsBucket = bucket.bucket;
+    // Let the ERP read a signed image into its private browser cache. S3 still
+    // checks the signature and object permissions for every request.
+    this.documentsBucket.addCorsRule({
+      allowedMethods: [s3.HttpMethods.GET],
+      allowedOrigins: props.config.allowedOrigins,
+      maxAge: 900,
+    });
 
     new CfnOutput(this, "DocumentsBucketName", {
       value: this.documentsBucket.bucketName,
