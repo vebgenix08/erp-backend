@@ -443,7 +443,13 @@ type Mutation {
   saveNumberingPolicy(input: SaveNumberingPolicyInput!): NumberingPolicy!
   updateNotificationPolicy(input: UpdateNotificationPolicyInput!): NotificationPolicy!
   setWhatsAppEnabled(enabled: Boolean!): Boolean!
-  setWhatsAppAutomation(receipts: Boolean!, absences: Boolean!): Boolean!
+  setWhatsAppAutomation(
+    receipts: Boolean!
+    absences: Boolean!
+    attendancePolicy: AttendanceAlertPolicyInput
+    inherit: Boolean
+    policyVersion: Int
+  ): Boolean!
   connectWhatsApp(phone: String!): Boolean!
   disconnectWhatsApp: Boolean!
   queueWhatsAppBatch(input: WhatsAppSelection!, keys: [ID!]!): Int!

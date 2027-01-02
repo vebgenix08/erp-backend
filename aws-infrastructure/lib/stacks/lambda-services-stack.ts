@@ -869,7 +869,16 @@ export class LambdaServicesStack extends Stack {
       serial.itemProcessor(publish.next(interval));
       const flow = new sfn.StateMachine(this, "WhatsAppDispatcher", {
         stateMachineName: "whatsapp-dispatch-dev",
-        definitionBody: sfn.DefinitionBody.fromChainable(serial),
+        definitionBody: sfn.DefinitionBody.fromChainable(
+          new sfn.Choice(this, "WhatsAppGraceConfigured")
+            .when(
+              sfn.Condition.isPresent("$.graceSeconds"),
+              new sfn.Wait(this, "AttendanceCorrectionWindow", {
+                time: sfn.WaitTime.secondsPath("$.graceSeconds"),
+              }).next(serial),
+            )
+            .otherwise(serial),
+        ),
         timeout: Duration.minutes(45),
       });
       new events.Rule(this, "WhatsAppBatchRequested", {

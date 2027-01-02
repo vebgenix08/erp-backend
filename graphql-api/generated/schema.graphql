@@ -1243,7 +1243,25 @@ type TwilioMessagingChannelSettings {
   from: String
   contentTemplateSid: String
 }
+type AttendanceAlertPolicy {
+  campusId: String!
+  mode: String!
+  afternoonStart: String!
+  graceMinutes: Int!
+  maxDelayMinutes: Int!
+  historical: Boolean!
+}
+input AttendanceAlertPolicyInput {
+  campusId: String!
+  mode: String!
+  afternoonStart: String!
+  graceMinutes: Int!
+  maxDelayMinutes: Int!
+  historical: Boolean!
+}
 type WhatsAppLink {
+  policyVersion: Int
+  attendancePolicies: [AttendanceAlertPolicy!]
   permitted: Boolean!
   enabled: Boolean!
   autoReceipts: Boolean!
@@ -7252,7 +7270,13 @@ type Mutation {
   saveNumberingPolicy(input: SaveNumberingPolicyInput!): NumberingPolicy!
   updateNotificationPolicy(input: UpdateNotificationPolicyInput!): NotificationPolicy!
   setWhatsAppEnabled(enabled: Boolean!): Boolean!
-  setWhatsAppAutomation(receipts: Boolean!, absences: Boolean!): Boolean!
+  setWhatsAppAutomation(
+    receipts: Boolean!
+    absences: Boolean!
+    attendancePolicy: AttendanceAlertPolicyInput
+    inherit: Boolean
+    policyVersion: Int
+  ): Boolean!
   connectWhatsApp(phone: String!): Boolean!
   disconnectWhatsApp: Boolean!
   queueWhatsAppBatch(input: WhatsAppSelection!, keys: [ID!]!): Int!

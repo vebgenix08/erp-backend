@@ -1,3 +1,4 @@
+import { attendanceDecision, resolvePolicy, parsePolicy, type Policy } from "./attendance-policy";
 import { createHash, randomUUID } from "node:crypto";
 import { BadRequestError, ConflictError, ForbiddenError } from "@school-erp/errors";
 import { createRuntimeEventPublisher, type ParentNoticeEvent } from "@school-erp/events";
@@ -12,6 +13,8 @@ type Row = {
   grantVersion?: string;
   receiptsSince?: Date;
   absencesSince?: Date;
+  attendancePolicies?: Policy[];
+  policyVersion?: number;
   automatic?: boolean;
   batch?: string;
   scope?: Scope;
@@ -30,7 +33,16 @@ type Row = {
   recipient?: string;
   createdAt?: Date;
 };
-type Person = { id: string; name: string; phone: string; detail?: string; staff?: boolean };
+type Person = {
+  start?: string;
+  end?: string;
+  submitted?: string;
+  id: string;
+  name: string;
+  phone: string;
+  detail?: string;
+  staff?: boolean;
+};
 type Receipt = { id: string; receipt: string; amount: number; studentId: string };
 type Scope = {
   campusId: string;
@@ -41,6 +53,8 @@ type Scope = {
   paymentId?: string;
   sessionId?: string;
   absentStudentId?: string;
+  policy?: Policy;
+  policyVersion?: number;
 };
 const env = (globalThis as unknown as { process: { env: Record<string, string> } }).process.env;
 export function whatsAppPhone(input: unknown) {
@@ -105,6 +119,18 @@ export function compose(tenantId: string, scope: Scope, people: Person[], receip
       : people.map((person) => ({ person, payment: undefined }));
   return rows.flatMap(({ person: p, payment: r }) => {
     if (!p) return [];
+    const decision =
+      scope.policy && scope.sessionId
+        ? attendanceDecision(
+            scope.policy,
+            scope.day,
+            p.start ?? "",
+            p.end ?? "",
+            p.submitted ?? "",
+            scope.sessionId,
+          )
+        : null;
+    if (scope.policy && !decision) return [];
     const phone = whatsAppPhone(p.phone);
     const message = r
       ? "Payment received for " +
@@ -118,7 +144,11 @@ export function compose(tenantId: string, scope: Scope, people: Person[], receip
         " is attached."
       : scope.kind === "ABSENCE"
         ? [
-            "*Attendance notice*",
+            decision?.delayed
+              ? "*Delayed attendance update*"
+              : decision?.session
+                ? "*" + decision.session + " attendance notice*"
+                : "*Attendance notice*",
             "",
             "Dear Parent or Guardian,",
             "",
@@ -135,6 +165,7 @@ export function compose(tenantId: string, scope: Scope, people: Person[], receip
       r?.id ?? p.id,
       r ? null : scope.day,
       scope.kind === "ABSENCE" ? scope.campusId : null,
+      ...(decision?.bucket ? [decision.bucket] : []),
     ]);
     return [
       {
@@ -276,12 +307,41 @@ export async function whatsApp(
     const { receipts, absences } = args;
     if (typeof receipts !== "boolean" || typeof absences !== "boolean")
       throw new BadRequestError("Choose which notifications to send.");
+    const changesPolicy = args.attendancePolicy != null;
+    const policy = changesPolicy ? parsePolicy(args.attendancePolicy) : null;
+    const policies = (link.attendancePolicies ?? []).filter((p) => p.campusId !== policy?.campusId);
+    if (policy) {
+      if (
+        args.policyVersion !== (link.policyVersion ?? 0) ||
+        receipts !== !!link.receiptsSince ||
+        absences !== !!link.absencesSince
+      )
+        throw new ConflictError("Reload the settings before saving this policy.");
+      if (!args.inherit) policies.push(policy);
+    }
     const disabled = [...(receipts ? [] : ["RECEIPT"]), ...(absences ? [] : ["ABSENCE"])];
     const result = await links.updateOne(
-      { _id: tenantId, tenantId, grantVersion, enabled: true, state: { $ne: "DISCONNECTING" } },
+      {
+        _id: tenantId,
+        tenantId,
+        grantVersion,
+        enabled: true,
+        state: { $ne: "DISCONNECTING" },
+        ...(policy
+          ? { policyVersion: link.policyVersion ?? { $exists: false }, updatedAt: link.updatedAt }
+          : {}),
+      },
       {
         $set: {
           updatedAt: now,
+          ...(policy
+            ? {
+                attendancePolicies: policies,
+                policyVersion: (link.policyVersion ?? 0) + 1,
+                policyChangedBy: userId,
+                policyChangedAt: now,
+              }
+            : {}),
           ...(receipts ? { receiptsSince: link.receiptsSince ?? now } : {}),
           ...(absences ? { absencesSince: link.absencesSince ?? now } : {}),
         },
@@ -324,6 +384,8 @@ export async function whatsApp(
       enabled: true,
       autoReceipts: !!link.receiptsSince,
       autoAbsences: !!link.absencesSince,
+      attendancePolicies: link.attendancePolicies ?? [],
+      policyVersion: link.policyVersion ?? 0,
       available,
       state: link?.state ?? "DISCONNECTED",
       sender: link?.sender,
@@ -364,6 +426,8 @@ export async function whatsApp(
       grantVersion,
       ...(link.receiptsSince ? { receiptsSince: now } : {}),
       ...(link.absencesSince ? { absencesSince: now } : {}),
+      attendancePolicies: link.attendancePolicies ?? [],
+      ...(link.policyVersion ? { policyVersion: link.policyVersion } : {}),
       lastPairAt: now,
       state: "REQUESTED",
       phone,
@@ -464,6 +528,11 @@ export async function scheduleParentNotices(event: ParentNoticeEvent) {
   const scope = automaticSelection(event, link);
   if (!scope || !link?.generation || !link.requestedBy) return;
   if (!currentGrant(link, await grantFor(tenantId))) return;
+  if (scope.kind === "ABSENCE") {
+    scope.policy = resolvePolicy(link.attendancePolicies, scope.campusId);
+    if (scope.policy.mode === "OFF") return;
+    scope.policyVersion = link.policyVersion ?? 0;
+  }
   const rows = await messages(tenantId, scope);
   if (!rows.length) return;
   const jobs = await getCollection<Row>("comms_wa_outbox");
@@ -565,7 +634,10 @@ async function schedule(
       source: "erp.comms",
       type: "comms.whatsapp.batch.v1",
       occurredAt: now.toISOString(),
-      data: { jobs: scheduled.map((j) => ({ id: j._id, batch })) },
+      data: {
+        ...(scope.policy?.graceMinutes ? { graceSeconds: scope.policy.graceMinutes * 60 } : {}),
+        jobs: scheduled.map((j) => ({ id: j._id, batch })),
+      },
     });
   } catch {
     await jobs.updateMany(
@@ -626,6 +698,7 @@ export async function releaseWhatsApp(input: { id?: unknown; batch?: unknown }) 
     enabled: true,
     generation,
     state: "CONNECTED",
+    ...(scope.policy ? { policyVersion: scope.policyVersion || { $exists: false } } : {}),
     ...(job.automatic ? { [automationField(scope.kind)]: { $lte: job.createdAt } } : {}),
   };
   if (!(await links.findOne(valid))) return cancel();

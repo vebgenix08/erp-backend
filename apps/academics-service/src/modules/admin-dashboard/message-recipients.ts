@@ -20,6 +20,7 @@ export async function messageRecipients(scope: Record<string, unknown>) {
     throw new BadRequestError("Choose a campus and year.");
   const common = { tenantId, campusId, academicYearId };
   let ids: string[] = [];
+  const periods = new Map<string, { start: string; end: string; submitted: string }>();
   const absent = new Map<string, Set<string>>();
   if (kind === "ABSENCE") {
     const sessions = await (
@@ -42,7 +43,15 @@ export async function messageRecipients(scope: Record<string, unknown>) {
           (!scope.absentStudentId || scope.absentStudentId === row.studentId)
         ) {
           const names = absent.get(row.studentId) ?? new Set<string>();
-          names.add(s.subjectName || s.className || "Class");
+          if (scope.sessionId && s.submittedAt)
+            periods.set(row.studentId, {
+              start: s.startTime,
+              end: s.endTime,
+              submitted: s.submittedAt,
+            });
+          const label =
+            [s.className, s.sectionName, s.subjectName].filter(Boolean).join(" · ") || "Class";
+          names.add(label + " (" + s.startTime + "–" + s.endTime + ")");
           absent.set(row.studentId, names);
         }
     ids = [...absent.keys()];
@@ -69,6 +78,7 @@ export async function messageRecipients(scope: Record<string, unknown>) {
     .map((s) => ({
       id: s.id,
       name: s.name,
+      ...periods.get(s.id),
       phone: recipientPhone(s, kind),
       detail: [...(absent.get(s.id) ?? [])].sort().join(", "),
     }));
