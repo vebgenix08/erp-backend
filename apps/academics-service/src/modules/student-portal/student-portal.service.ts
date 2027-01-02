@@ -1,3 +1,4 @@
+import { loadSubjectReferences } from "../planning-store/subject-references";
 import { portalPlacement, type PortalYear } from "./portal-placement";
 import type { DegreePlacement } from "../degree/degree.service";
 import { enrichAcademicResults } from "../examinations/academic-record";
@@ -119,18 +120,7 @@ async function academicPortalData(
   },
   store: PlanningStore,
 ) {
-  const [
-    versions,
-    allOfferings,
-    components,
-    curricula,
-    catalogue,
-    batches,
-    choices,
-    events,
-    resources,
-    updates,
-  ] = await Promise.all([
+  const [versions, allOfferings, batches, choices, events, resources, updates] = await Promise.all([
     store.list("timetable_versions", tenantId, {
       campusId: enrollment.campusId,
       academicYearId: enrollment.academicYearId,
@@ -141,9 +131,6 @@ async function academicPortalData(
       academicYearId: enrollment.academicYearId,
       status: "ACTIVE",
     }),
-    store.list("subject_components", tenantId, { status: "ACTIVE" }),
-    store.list("curriculum_subjects", tenantId, { status: "ACTIVE" }),
-    store.list("subject_catalogue", tenantId, { status: "ACTIVE" }),
     store.list("subject_batch_memberships", tenantId, { studentId }),
     store.list("student_subject_choices", tenantId, { studentId }),
     store.list("examination_events", tenantId, {
@@ -178,6 +165,16 @@ async function academicPortalData(
     allOfferings,
     batches,
     choices,
+  );
+  // Only offerings visible to this enrolment need label resolution.
+  const {
+    components,
+    curriculumSubjects: curricula,
+    subjectCatalogue: catalogue,
+  } = await loadSubjectReferences(
+    store,
+    tenantId,
+    offerings.filter((item) => !text(item.subjectName)),
   );
   const readTimetable = async () => {
     const versionCandidates = versions

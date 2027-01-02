@@ -884,10 +884,30 @@ export async function getTeacherWorkloadWorkspace(
   const timetableAvailable =
     ctx.authContext?.user?.permissions?.includes("academics.timetable.read" as Permission) ?? false;
   // Start dependent lesson reads as soon as the teacher's scope is known.
+  const lookup = (
+    collection:
+      | "academics_classes"
+      | "academics_sections"
+      | "academics_programs"
+      | "subject_batches"
+      | "timetable_period_slots",
+    values: unknown[],
+    filter: Record<string, unknown> = {},
+  ) => {
+    const ids = [...new Set(values.map(text).filter(Boolean))];
+    return ids.length
+      ? repository.list(collection, tenantId, { ...filter, id: { $in: ids } })
+      : Promise.resolve([] as PlanningDocument[]);
+  };
   const readLessons = async () => {
     const [versions, assignments, overrides] = await Promise.all([
       timetableAvailable
-        ? repository.list("timetable_versions", tenantId, { academicYearId })
+        ? repository.list("timetable_versions", tenantId, {
+            academicYearId,
+            ...(viewMode === "PUBLISHED" && !text(input.timetableVersionId)
+              ? { status: "PUBLISHED" }
+              : {}),
+          })
         : Promise.resolve([] as PlanningDocument[]),
       repository.list("teaching_assignments_v2", tenantId, {
         employeeId: teacherId,
@@ -942,43 +962,15 @@ export async function getTeacherWorkloadWorkspace(
           id: { $in: offeringIds },
         })
       : [];
-    const { components, curriculumSubjects, subjectCatalogue } = await loadSubjectReferences(
-      repository,
-      tenantId,
-      offerings,
-    );
-    return {
-      selectedVersions,
-      assignments,
-      overrides,
-      entries,
-      offerings,
-      components,
-      curriculumSubjects,
-      subjectCatalogue,
-    };
+    return { selectedVersions, assignments, overrides, entries, offerings };
   };
   const [
-    {
-      selectedVersions,
-      assignments,
-      overrides,
-      entries,
-      offerings,
-      components,
-      curriculumSubjects,
-      subjectCatalogue,
-    },
+    { selectedVersions, assignments, overrides, entries, offerings },
     policies,
     availability,
     campusAssignments,
     responsibilities,
     campuses,
-    programs,
-    classes,
-    sections,
-    batches,
-    slots,
     travelRules,
   ] = await Promise.all([
     readLessons(),
@@ -1002,16 +994,49 @@ export async function getTeacherWorkloadWorkspace(
       status: "ACTIVE",
     }),
     campusesPromise,
-    repository.list("academics_programs", tenantId),
-    repository.list("academics_classes", tenantId),
-    repository.list("academics_sections", tenantId),
-    repository.list("subject_batches", tenantId, { academicYearId, status: "ACTIVE" }),
-    timetableAvailable
-      ? repository.list("timetable_period_slots", tenantId, { status: "ACTIVE" })
-      : Promise.resolve([] as PlanningDocument[]),
     timetableAvailable
       ? repository.list("campus_travel_rules", tenantId, { status: "ACTIVE" })
       : Promise.resolve([] as PlanningDocument[]),
+  ]);
+  // Follow the same fallback paths as the lesson and responsibility mappers.
+  // Include cover lessons and class teachers without a subject assignment.
+  const loadPlacement = async () => {
+    const sources = [...entries, ...offerings];
+    const [sections, batches] = await Promise.all([
+      lookup(
+        "academics_sections",
+        [...sources, ...responsibilities].map((row) => row.sectionId),
+      ),
+      lookup(
+        "subject_batches",
+        sources.map((row) => row.subjectBatchId),
+        { academicYearId, status: "ACTIVE" },
+      ),
+    ]);
+    const classes = await lookup("academics_classes", [
+      ...sections.map((row) => row.classId),
+      ...[...batches, ...responsibilities, ...selectedVersions].map((row) => row.academicLevelId),
+    ]);
+    const programs = await lookup(
+      "academics_programs",
+      [...classes, ...batches, ...responsibilities, ...selectedVersions].map(
+        (row) => row.programId,
+      ),
+    );
+    return { sections, batches, classes, programs };
+  };
+  const [
+    { sections, batches, classes, programs },
+    slots,
+    { components, curriculumSubjects, subjectCatalogue },
+  ] = await Promise.all([
+    loadPlacement(),
+    lookup(
+      "timetable_period_slots",
+      entries.flatMap((row) => stringList(row.periodSlotIds)),
+      { status: "ACTIVE" },
+    ),
+    loadSubjectReferences(repository, tenantId, offerings),
   ]);
   const calculated = calculateTeacherWorkload({
     teacher,
