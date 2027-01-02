@@ -306,6 +306,46 @@ test("workspace consolidates multiple classes, sections and campuses and keeps r
   );
 });
 
+test("workspace fetches only the teacher's lessons and current cover, without another teacher's cancellations", async () => {
+  const { store, seed } = await seedWorkspace();
+  for (const id of ["cover", "unrelated", "future"]) {
+    await seed("timetable_entries", id, {
+      timetableVersionId: "published-nine",
+      teachingAssignmentIds: ["another-assignment"],
+      periodSlotIds: ["main-one"],
+      subjectOfferingId: "offering-nine",
+      sectionId: "section-a",
+      dayOfWeek: "WEDNESDAY",
+    });
+    await seed("timetable_temporary_overrides", "change-" + id, {
+      date: id === "future" ? "2026-09-02" : "2026-08-05",
+      action: id === "unrelated" ? "CANCEL" : "SUBSTITUTE",
+      replacementEmployeeId: id === "unrelated" ? undefined : "teacher-one",
+      sourceTimetableEntryId: id,
+    });
+  }
+  const read = store.list.bind(store);
+  const fetched: string[] = [];
+  store.list = async (collection, tenant, filter) => {
+    const rows = await read(collection, tenant, filter);
+    if (collection === "timetable_entries") fetched.push(...rows.map((item) => item.id));
+    return rows;
+  };
+  const result = await getTeacherWorkloadWorkspace(
+    { teacherId: "teacher-one", academicYearId: "year-2026", weekStartDate: "2026-08-03" },
+    adminContext(),
+    { store },
+  );
+  assert.deepEqual(fetched.sort(), [
+    "cover",
+    "lesson-nine-one",
+    "lesson-nine-two",
+    "lesson-ten-practical",
+  ]);
+  assert.equal(result.summary.substitutionPeriods, 1);
+  assert.equal(result.summary.cancelledPeriods, 0);
+});
+
 test("workspace keeps teaching assignments without reading or returning timetable data when access is absent", async () => {
   const { store } = await seedWorkspace();
   const queriedCollections: PlanningCollection[] = [];

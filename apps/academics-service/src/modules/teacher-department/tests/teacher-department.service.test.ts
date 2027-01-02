@@ -267,6 +267,22 @@ async function dependencies() {
   };
 }
 
+test("HOD timetable reads are constrained to selected versions and subject offerings", async () => {
+  const deps = await dependencies();
+  const read = deps.planning.list.bind(deps.planning);
+  let entryReads = 0;
+  deps.planning.list = async (collection, tenant, filter) => {
+    if (collection === "timetable_entries") {
+      entryReads++;
+      assert.deepEqual(filter?.timetableVersionId, { $in: ["version-eight-a"] });
+      assert.deepEqual(filter?.subjectOfferingId, { $in: ["offering-math"] });
+    }
+    return read(collection, tenant, filter);
+  };
+  await getTeacherDepartmentWorkspace({}, context(), deps);
+  assert.equal(entryReads, 1);
+});
+
 test("HOD workspace includes only the assigned program", async () => {
   const result = await getTeacherDepartmentWorkspace({}, context(), await dependencies());
   assert.equal(result.scope.programId, "program-science");

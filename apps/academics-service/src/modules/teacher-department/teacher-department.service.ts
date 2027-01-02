@@ -1,4 +1,5 @@
 import type { RequestContext } from "@school-erp/api";
+import { loadSubjectReferences } from "../planning-store/subject-references";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@school-erp/errors";
 import {
   planningReferenceReader,
@@ -349,12 +350,7 @@ async function buildTeacherAcademicScopeWorkspace(
     allSections,
     subjectBatches,
     offerings,
-    assignments,
-    components,
-    curricula,
-    catalogue,
     versions,
-    entries,
     attendance,
     marksSheets,
     assessmentDefinitions,
@@ -379,12 +375,7 @@ async function buildTeacherAcademicScopeWorkspace(
       academicYearId: workspace.academicYear.id,
       status: "ACTIVE",
     }),
-    planning.list("teaching_assignments_v2", tenantId, { status: "ACTIVE" }),
-    planning.list("subject_components", tenantId, { status: "ACTIVE" }),
-    planning.list("curriculum_subjects", tenantId, { status: "ACTIVE" }),
-    planning.list("subject_catalogue", tenantId, { status: "ACTIVE" }),
     planning.list("timetable_versions", tenantId, { academicYearId: workspace.academicYear.id }),
-    planning.list("timetable_entries", tenantId, { status: "ACTIVE" }),
     planning.list("attendance_sessions", tenantId, {
       academicYearId: workspace.academicYear.id,
       date:
@@ -436,9 +427,18 @@ async function buildTeacherAcademicScopeWorkspace(
     return classIds.has(classId) && programIds.has(programId);
   });
   const offeringIds = new Set(scopedOfferings.map((item) => text(item.id)));
-  const scopedAssignments = assignments.filter((item) =>
-    offeringIds.has(text(item.subjectOfferingId)),
-  );
+  const [
+    scopedAssignments,
+    { components, curriculumSubjects: curricula, subjectCatalogue: catalogue },
+  ] = await Promise.all([
+    offeringIds.size
+      ? planning.list("teaching_assignments_v2", tenantId, {
+          status: "ACTIVE",
+          subjectOfferingId: { $in: [...offeringIds] },
+        })
+      : [],
+    loadSubjectReferences(planning, tenantId, scopedOfferings),
+  ]);
   const assignmentsByOffering = new Map<string, PlanningDocument[]>();
   for (const assignment of scopedAssignments) {
     const offeringId = text(assignment.subjectOfferingId);
@@ -462,11 +462,16 @@ async function buildTeacherAcademicScopeWorkspace(
     )
     .filter((item): item is PlanningDocument => Boolean(item));
   const selectedVersionIds = new Set(selectedVersions.map((item) => text(item.id)));
+  const entries =
+    selectedVersionIds.size && offeringIds.size
+      ? await planning.list("timetable_entries", tenantId, {
+          status: "ACTIVE",
+          timetableVersionId: { $in: [...selectedVersionIds] },
+          subjectOfferingId: { $in: [...offeringIds] },
+        })
+      : [];
   const scopedEntries = entries.filter(
-    (entry) =>
-      selectedVersionIds.has(text(entry.timetableVersionId)) &&
-      offeringIds.has(text(entry.subjectOfferingId)) &&
-      (!entry.sectionId || sectionIds.has(text(entry.sectionId))),
+    (entry) => !entry.sectionId || sectionIds.has(text(entry.sectionId)),
   );
   const employeeIds = [
     ...new Set(scopedAssignments.map((item) => text(item.employeeId)).filter(Boolean)),

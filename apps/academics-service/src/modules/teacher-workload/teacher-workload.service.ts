@@ -1,5 +1,6 @@
 import type { RequestContext } from "@school-erp/api";
 import type { Permission } from "@school-erp/auth";
+import { loadSubjectReferences } from "../planning-store/subject-references";
 import {
   BadRequestError,
   ForbiddenError,
@@ -116,6 +117,12 @@ const isEffective = (record: PlanningDocument, from: string, until = from) => {
   return recordFrom <= until && from <= recordUntil;
 };
 const toDateOnly = (value: unknown) => iso(value).slice(0, 10);
+function appliesToWeek(override: PlanningDocument, from: string, until: string) {
+  const date = toDateOnly(override.date || override.effectiveFrom);
+  return override.status === "ACTIVE" && (!date || (from <= date && date <= until));
+}
+const overrideEntryId = (override: PlanningDocument) =>
+  text(override.timetableEntryId || override.sourceTimetableEntryId || override.targetEntryId);
 const dateTime = (value: unknown) => {
   const raw = iso(value);
   if (!raw) return undefined;
@@ -322,23 +329,16 @@ export function calculateTeacherWorkload(
     .filter((item): item is WorkloadLessonView => Boolean(item));
   const lessonById = new Map(permanentLessons.map((lesson) => [lesson.id, lesson]));
   const weekEnd = endOfWeek(input.weekStartDate);
-  const currentOverrides = input.overrides.filter((override) => {
-    const date = toDateOnly(override.date || override.effectiveFrom);
-    return (
-      override.status === "ACTIVE" && (!date || (input.weekStartDate <= date && date <= weekEnd))
-    );
-  });
+  const currentOverrides = input.overrides.filter((override) =>
+    appliesToWeek(override, input.weekStartDate, weekEnd),
+  );
   let cancelledPeriods = 0;
   const cancelledLessonIds = new Set<string>();
   const substitutionLessons: WorkloadLessonView[] = [];
   for (const override of currentOverrides) {
-    const targetId = text(
-      override.timetableEntryId || override.sourceTimetableEntryId || override.targetEntryId,
-    );
+    const targetId = overrideEntryId(override);
     const targetEntry = input.entries.find((entry) => entry.id === targetId);
-    const targetLesson = targetId
-      ? (lessonById.get(targetId) ?? (targetEntry ? createLesson(targetEntry, input) : null))
-      : null;
+    const targetLesson = lessonById.get(targetId);
     const action = text(override.action || override.overrideType).toUpperCase();
     const substituteId = text(override.substituteEmployeeId || override.replacementEmployeeId);
     const originalId = text(override.originalEmployeeId);
@@ -886,10 +886,6 @@ export async function getTeacherWorkloadWorkspace(
   const [
     versions,
     assignments,
-    offerings,
-    components,
-    curriculumSubjects,
-    subjectCatalogue,
     policies,
     availability,
     campusAssignments,
@@ -899,7 +895,6 @@ export async function getTeacherWorkloadWorkspace(
     classes,
     sections,
     batches,
-    allEntries,
     overrides,
     slots,
     travelRules,
@@ -911,10 +906,6 @@ export async function getTeacherWorkloadWorkspace(
       employeeId: teacherId,
       status: "ACTIVE",
     }),
-    repository.list("subject_offerings", tenantId, { academicYearId, status: "ACTIVE" }),
-    repository.list("subject_components", tenantId, { status: "ACTIVE" }),
-    repository.list("curriculum_subjects", tenantId, { status: "ACTIVE" }),
-    repository.list("subject_catalogue", tenantId, { status: "ACTIVE" }),
     timetableAvailable
       ? repository.list("teacher_workload_policies", tenantId, { status: "ACTIVE" })
       : Promise.resolve([] as PlanningDocument[]),
@@ -940,9 +931,6 @@ export async function getTeacherWorkloadWorkspace(
     repository.list("academics_sections", tenantId),
     repository.list("subject_batches", tenantId, { academicYearId, status: "ACTIVE" }),
     timetableAvailable
-      ? repository.list("timetable_entries", tenantId, { status: "ACTIVE" })
-      : Promise.resolve([] as PlanningDocument[]),
-    timetableAvailable
       ? repository.list("timetable_temporary_overrides", tenantId, { status: "ACTIVE" })
       : Promise.resolve([] as PlanningDocument[]),
     timetableAvailable
@@ -957,13 +945,58 @@ export async function getTeacherWorkloadWorkspace(
     viewMode,
     text(input.timetableVersionId) || undefined,
   );
+  // A substitute may have no permanent assignment for the lesson they cover.
+  // Fetch those exact targets alongside the teacher's selected timetable versions.
+  const weekEnd = endOfWeek(weekStartDate);
+  const coverIds = overrides
+    .filter(
+      (item) =>
+        appliesToWeek(item, weekStartDate, weekEnd) &&
+        text(item.substituteEmployeeId || item.replacementEmployeeId) === teacherId &&
+        ["SUBSTITUTE", "SUBSTITUTION"].includes(
+          text(item.action || item.overrideType).toUpperCase(),
+        ),
+    )
+    .map(overrideEntryId)
+    .filter(Boolean);
+  const lessonFilters: Record<string, unknown>[] = [];
+  if (assignments.length)
+    lessonFilters.push({
+      teachingAssignmentIds: { $in: assignments.map((assignment) => assignment.id) },
+    });
+  if (coverIds.length) lessonFilters.push({ id: { $in: coverIds } });
+  const entries =
+    selectedVersions.length && lessonFilters.length
+      ? await repository.list("timetable_entries", tenantId, {
+          status: "ACTIVE",
+          timetableVersionId: { $in: selectedVersions.map((version) => version.id) },
+          $or: lessonFilters,
+        })
+      : [];
+  const offeringIds = [
+    ...new Set(
+      [...assignments, ...entries].map((item) => text(item.subjectOfferingId)).filter(Boolean),
+    ),
+  ];
+  const offerings = offeringIds.length
+    ? await repository.list("subject_offerings", tenantId, {
+        academicYearId,
+        status: "ACTIVE",
+        id: { $in: offeringIds },
+      })
+    : [];
+  const { components, curriculumSubjects, subjectCatalogue } = await loadSubjectReferences(
+    repository,
+    tenantId,
+    offerings,
+  );
   const calculated = calculateTeacherWorkload({
     teacher,
     academicYear,
     weekStartDate,
     viewMode,
     selectedVersions,
-    entries: allEntries,
+    entries,
     overrides,
     assignments,
     offerings,
