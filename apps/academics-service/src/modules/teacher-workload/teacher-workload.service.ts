@@ -899,10 +899,12 @@ export async function getTeacherWorkloadWorkspace(
       ? repository.list(collection, tenantId, { ...filter, id: { $in: ids } })
       : Promise.resolve([] as PlanningDocument[]);
   };
+  const timetableRows =
+    repository.listTimetableSummary?.bind(repository) ?? repository.list.bind(repository);
   const readLessons = async () => {
     const [versions, assignments, overrides] = await Promise.all([
       timetableAvailable
-        ? repository.list("timetable_versions", tenantId, {
+        ? timetableRows("timetable_versions", tenantId, {
             academicYearId,
             ...(viewMode === "PUBLISHED" && !text(input.timetableVersionId)
               ? { status: "PUBLISHED" }
@@ -942,26 +944,30 @@ export async function getTeacherWorkloadWorkspace(
         teachingAssignmentIds: { $in: assignments.map((assignment) => assignment.id) },
       });
     if (coverIds.length) lessonFilters.push({ id: { $in: coverIds } });
-    const entries =
+    const entryRequest =
       selectedVersions.length && lessonFilters.length
-        ? await repository.list("timetable_entries", tenantId, {
+        ? timetableRows("timetable_entries", tenantId, {
             status: "ACTIVE",
             timetableVersionId: { $in: selectedVersions.map((version) => version.id) },
             $or: lessonFilters,
           })
         : [];
-    const offeringIds = [
-      ...new Set(
-        [...assignments, ...entries].map((item) => text(item.subjectOfferingId)).filter(Boolean),
-      ),
-    ];
-    const offerings = offeringIds.length
-      ? await repository.list("subject_offerings", tenantId, {
-          academicYearId,
-          status: "ACTIVE",
-          id: { $in: offeringIds },
-        })
-      : [];
+    const getOfferings = (ids: string[]) =>
+      ids.length
+        ? repository.list("subject_offerings", tenantId, {
+            academicYearId,
+            status: "ACTIVE",
+            id: { $in: ids },
+          })
+        : Promise.resolve([] as PlanningDocument[]);
+    const ids = new Set(assignments.map((item) => text(item.subjectOfferingId)).filter(Boolean));
+    const [entries, assigned] = await Promise.all([entryRequest, getOfferings([...ids])]);
+    const extra = entries
+      .map((row) => text(row.subjectOfferingId))
+      .filter((id) => id && !ids.has(id));
+    const offerings = extra.length
+      ? [...assigned, ...(await getOfferings([...new Set(extra)]))]
+      : assigned;
     return { selectedVersions, assignments, overrides, entries, offerings };
   };
   const [
@@ -1013,15 +1019,16 @@ export async function getTeacherWorkloadWorkspace(
         { academicYearId, status: "ACTIVE" },
       ),
     ]);
+    const linkedVersions = selectedVersions.filter((v) =>
+      entries.some((e) => e.timetableVersionId === v.id),
+    );
     const classes = await lookup("academics_classes", [
       ...sections.map((row) => row.classId),
-      ...[...batches, ...responsibilities, ...selectedVersions].map((row) => row.academicLevelId),
+      ...[...batches, ...responsibilities, ...linkedVersions].map((row) => row.academicLevelId),
     ]);
     const programs = await lookup(
       "academics_programs",
-      [...classes, ...batches, ...responsibilities, ...selectedVersions].map(
-        (row) => row.programId,
-      ),
+      [...classes, ...batches, ...responsibilities, ...linkedVersions].map((row) => row.programId),
     );
     return { sections, batches, classes, programs };
   };

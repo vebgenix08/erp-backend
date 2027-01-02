@@ -81,6 +81,11 @@ interface PlanningPageOptions {
 }
 
 export interface PlanningStore {
+  listTimetableSummary?(
+    collection: "timetable_versions" | "timetable_entries",
+    tenantId: string,
+    filter: Record<string, unknown>,
+  ): Promise<PlanningDocument[]>;
   list(
     collection: PlanningCollection,
     tenantId: string,
@@ -524,6 +529,46 @@ class MongoPlanningStore implements PlanningStore {
       });
     }
     return adapter;
+  }
+  // Workload never uses generation metadata, audit history or room allocations.
+  async listTimetableSummary(
+    collection: "timetable_versions" | "timetable_entries",
+    tenantId: string,
+    filter: Record<string, unknown>,
+  ) {
+    const fields =
+      collection === "timetable_versions"
+        ? [
+            "name",
+            "campusId",
+            "scopeType",
+            "programId",
+            "academicLevelId",
+            "sectionId",
+            "versionNumber",
+            "updatedAt",
+          ]
+        : [
+            "timetableVersionId",
+            "teachingAssignmentIds",
+            "sourceTimetableEntryId",
+            "timetableEntryId",
+            "subjectOfferingId",
+            "periodSlotIds",
+            "sectionId",
+            "subjectBatchId",
+            "teachingGroupId",
+            "entryType",
+            "dayOfWeek",
+          ];
+    const projection = Object.fromEntries(
+      ["id", "tenantId", "status", ...fields].map((field) => [field, 1]),
+    );
+    const rows = await getCollection<PlanningDocument>(collection, this.runtime);
+    return rows
+      .find({ ...filter, tenantId }, { projection })
+      .sort({ updatedAt: -1 })
+      .toArray();
   }
   async list(
     collection: PlanningCollection,
