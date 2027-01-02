@@ -883,9 +883,92 @@ export async function getTeacherWorkloadWorkspace(
     : repository.list("settings_campuses", tenantId);
   const timetableAvailable =
     ctx.authContext?.user?.permissions?.includes("academics.timetable.read" as Permission) ?? false;
+  // Start dependent lesson reads as soon as the teacher's scope is known.
+  const readLessons = async () => {
+    const [versions, assignments, overrides] = await Promise.all([
+      timetableAvailable
+        ? repository.list("timetable_versions", tenantId, { academicYearId })
+        : Promise.resolve([] as PlanningDocument[]),
+      repository.list("teaching_assignments_v2", tenantId, {
+        employeeId: teacherId,
+        status: "ACTIVE",
+      }),
+      timetableAvailable
+        ? repository.list("timetable_temporary_overrides", tenantId, { status: "ACTIVE" })
+        : Promise.resolve([] as PlanningDocument[]),
+    ]);
+    const selectedVersions = selectVersions(
+      versions,
+      viewMode,
+      text(input.timetableVersionId) || undefined,
+    );
+    // A substitute may have no permanent assignment for the lesson they cover.
+    // Fetch those exact targets alongside the teacher's selected timetable versions.
+    const weekEnd = endOfWeek(weekStartDate);
+    const coverIds = overrides
+      .filter(
+        (item) =>
+          appliesToWeek(item, weekStartDate, weekEnd) &&
+          text(item.substituteEmployeeId || item.replacementEmployeeId) === teacherId &&
+          ["SUBSTITUTE", "SUBSTITUTION"].includes(
+            text(item.action || item.overrideType).toUpperCase(),
+          ),
+      )
+      .map(overrideEntryId)
+      .filter(Boolean);
+    const lessonFilters: Record<string, unknown>[] = [];
+    if (assignments.length)
+      lessonFilters.push({
+        teachingAssignmentIds: { $in: assignments.map((assignment) => assignment.id) },
+      });
+    if (coverIds.length) lessonFilters.push({ id: { $in: coverIds } });
+    const entries =
+      selectedVersions.length && lessonFilters.length
+        ? await repository.list("timetable_entries", tenantId, {
+            status: "ACTIVE",
+            timetableVersionId: { $in: selectedVersions.map((version) => version.id) },
+            $or: lessonFilters,
+          })
+        : [];
+    const offeringIds = [
+      ...new Set(
+        [...assignments, ...entries].map((item) => text(item.subjectOfferingId)).filter(Boolean),
+      ),
+    ];
+    const offerings = offeringIds.length
+      ? await repository.list("subject_offerings", tenantId, {
+          academicYearId,
+          status: "ACTIVE",
+          id: { $in: offeringIds },
+        })
+      : [];
+    const { components, curriculumSubjects, subjectCatalogue } = await loadSubjectReferences(
+      repository,
+      tenantId,
+      offerings,
+    );
+    return {
+      selectedVersions,
+      assignments,
+      overrides,
+      entries,
+      offerings,
+      components,
+      curriculumSubjects,
+      subjectCatalogue,
+    };
+  };
   const [
-    versions,
-    assignments,
+    {
+      selectedVersions,
+      assignments,
+      overrides,
+      entries,
+      offerings,
+      components,
+      curriculumSubjects,
+      subjectCatalogue,
+    },
     policies,
     availability,
     campusAssignments,
@@ -895,17 +978,10 @@ export async function getTeacherWorkloadWorkspace(
     classes,
     sections,
     batches,
-    overrides,
     slots,
     travelRules,
   ] = await Promise.all([
-    timetableAvailable
-      ? repository.list("timetable_versions", tenantId, { academicYearId })
-      : Promise.resolve([] as PlanningDocument[]),
-    repository.list("teaching_assignments_v2", tenantId, {
-      employeeId: teacherId,
-      status: "ACTIVE",
-    }),
+    readLessons(),
     timetableAvailable
       ? repository.list("teacher_workload_policies", tenantId, { status: "ACTIVE" })
       : Promise.resolve([] as PlanningDocument[]),
@@ -931,65 +1007,12 @@ export async function getTeacherWorkloadWorkspace(
     repository.list("academics_sections", tenantId),
     repository.list("subject_batches", tenantId, { academicYearId, status: "ACTIVE" }),
     timetableAvailable
-      ? repository.list("timetable_temporary_overrides", tenantId, { status: "ACTIVE" })
-      : Promise.resolve([] as PlanningDocument[]),
-    timetableAvailable
       ? repository.list("timetable_period_slots", tenantId, { status: "ACTIVE" })
       : Promise.resolve([] as PlanningDocument[]),
     timetableAvailable
       ? repository.list("campus_travel_rules", tenantId, { status: "ACTIVE" })
       : Promise.resolve([] as PlanningDocument[]),
   ]);
-  const selectedVersions = selectVersions(
-    versions,
-    viewMode,
-    text(input.timetableVersionId) || undefined,
-  );
-  // A substitute may have no permanent assignment for the lesson they cover.
-  // Fetch those exact targets alongside the teacher's selected timetable versions.
-  const weekEnd = endOfWeek(weekStartDate);
-  const coverIds = overrides
-    .filter(
-      (item) =>
-        appliesToWeek(item, weekStartDate, weekEnd) &&
-        text(item.substituteEmployeeId || item.replacementEmployeeId) === teacherId &&
-        ["SUBSTITUTE", "SUBSTITUTION"].includes(
-          text(item.action || item.overrideType).toUpperCase(),
-        ),
-    )
-    .map(overrideEntryId)
-    .filter(Boolean);
-  const lessonFilters: Record<string, unknown>[] = [];
-  if (assignments.length)
-    lessonFilters.push({
-      teachingAssignmentIds: { $in: assignments.map((assignment) => assignment.id) },
-    });
-  if (coverIds.length) lessonFilters.push({ id: { $in: coverIds } });
-  const entries =
-    selectedVersions.length && lessonFilters.length
-      ? await repository.list("timetable_entries", tenantId, {
-          status: "ACTIVE",
-          timetableVersionId: { $in: selectedVersions.map((version) => version.id) },
-          $or: lessonFilters,
-        })
-      : [];
-  const offeringIds = [
-    ...new Set(
-      [...assignments, ...entries].map((item) => text(item.subjectOfferingId)).filter(Boolean),
-    ),
-  ];
-  const offerings = offeringIds.length
-    ? await repository.list("subject_offerings", tenantId, {
-        academicYearId,
-        status: "ACTIVE",
-        id: { $in: offeringIds },
-      })
-    : [];
-  const { components, curriculumSubjects, subjectCatalogue } = await loadSubjectReferences(
-    repository,
-    tenantId,
-    offerings,
-  );
   const calculated = calculateTeacherWorkload({
     teacher,
     academicYear,

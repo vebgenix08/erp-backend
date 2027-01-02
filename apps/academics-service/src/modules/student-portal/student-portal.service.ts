@@ -22,6 +22,7 @@ import type { PlanningDocument } from "../planning-store/planning-store.reposito
 
 export interface StudentPortalContextDependencies {
   academicYears?: readonly PortalYear[];
+  loadAcademicYears?: (tenantId: string) => Promise<readonly PortalYear[]>;
   students?: StudentRepository;
   classes?: ClassRepository;
   sections?: SectionRepository;
@@ -178,326 +179,341 @@ async function academicPortalData(
     batches,
     choices,
   );
-  const versionCandidates = versions
-    .filter((version) => {
-      if (version.status !== "PUBLISHED") return false;
-      if (enrollment.degree) {
-        if (version.sectionId) return version.sectionId === enrollment.sectionId;
-        const classId = text(version.classId ?? version.academicLevelId);
-        if (classId) return classId === enrollment.classId;
-      }
-      if (enrollment.sectionId && version.sectionId === enrollment.sectionId) return true;
-      if (
-        text(version.classId ?? version.academicLevelId) === enrollment.classId ||
-        text(version.programId) === enrollment.programId
-      )
-        return true;
-      return false;
-    })
-    .sort((left, right) => {
-      if (enrollment.degree) {
-        const rank = (v: PlanningDocument) =>
-          v.sectionId ? 2 : v.classId || v.academicLevelId ? 1 : 0;
-        if (rank(left) !== rank(right)) return rank(right) - rank(left);
-      }
-      const leftSection = left.sectionId === enrollment.sectionId ? 1 : 0;
-      const rightSection = right.sectionId === enrollment.sectionId ? 1 : 0;
-      return (
-        rightSection - leftSection ||
-        Number(right.versionNumber ?? 0) - Number(left.versionNumber ?? 0)
-      );
-    });
-  const timetableVersion = versionCandidates[0];
-  let timetable: Array<Record<string, unknown>> = [];
-  if (timetableVersion) {
-    const [entries, slots, rooms] = await Promise.all([
-      store.list("timetable_entries", tenantId, {
-        timetableVersionId: timetableVersion.id,
-        status: "ACTIVE",
-      }),
-      store.list("timetable_period_slots", tenantId, {
-        periodSetId: timetableVersion.periodSetId,
-        status: "ACTIVE",
-      }),
-      store.list("rooms", tenantId, { campusId: enrollment.campusId, status: "ACTIVE" }),
-    ]);
-    const slotById = new Map(slots.map((slot) => [text(slot.id), slot]));
-    const roomById = new Map(rooms.map((room) => [text(room.id), room]));
-    const offeringById = new Map(offerings.map((offering) => [text(offering.id), offering]));
-    const batchIdsForStudent = new Set([
-      ...batchIds,
-      ...choices.map((item) => text(item.subjectBatchId)).filter(Boolean),
-    ]);
-    const dayOrder = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
-    timetable = entries
-      .filter((entry) => {
-        if (entry.status !== "ACTIVE") return false;
-        const exactSection = Boolean(
-          enrollment.sectionId && entry.sectionId === enrollment.sectionId,
-        );
-        if (entry.sectionId && !exactSection) return false;
-        if (entry.subjectBatchId && !batchIdsForStudent.has(text(entry.subjectBatchId)))
-          return false;
-        if (entry.teachingGroupId) return false;
+  const readTimetable = async () => {
+    const versionCandidates = versions
+      .filter((version) => {
+        if (version.status !== "PUBLISHED") return false;
+        if (enrollment.degree) {
+          if (version.sectionId) return version.sectionId === enrollment.sectionId;
+          const classId = text(version.classId ?? version.academicLevelId);
+          if (classId) return classId === enrollment.classId;
+        }
+        if (enrollment.sectionId && version.sectionId === enrollment.sectionId) return true;
         if (
-          entry.subjectOfferingId &&
-          !offeringIds.has(text(entry.subjectOfferingId)) &&
-          !exactSection
+          text(version.classId ?? version.academicLevelId) === enrollment.classId ||
+          text(version.programId) === enrollment.programId
+        )
+          return true;
+        return false;
+      })
+      .sort((left, right) => {
+        if (enrollment.degree) {
+          const rank = (v: PlanningDocument) =>
+            v.sectionId ? 2 : v.classId || v.academicLevelId ? 1 : 0;
+          if (rank(left) !== rank(right)) return rank(right) - rank(left);
+        }
+        const leftSection = left.sectionId === enrollment.sectionId ? 1 : 0;
+        const rightSection = right.sectionId === enrollment.sectionId ? 1 : 0;
+        return (
+          rightSection - leftSection ||
+          Number(right.versionNumber ?? 0) - Number(left.versionNumber ?? 0)
+        );
+      });
+    const timetableVersion = versionCandidates[0];
+    let timetable: Array<Record<string, unknown>> = [];
+    if (timetableVersion) {
+      const [entries, slots, rooms] = await Promise.all([
+        store.list("timetable_entries", tenantId, {
+          timetableVersionId: timetableVersion.id,
+          status: "ACTIVE",
+        }),
+        store.list("timetable_period_slots", tenantId, {
+          periodSetId: timetableVersion.periodSetId,
+          status: "ACTIVE",
+        }),
+        store.list("rooms", tenantId, { campusId: enrollment.campusId, status: "ACTIVE" }),
+      ]);
+      const slotById = new Map(slots.map((slot) => [text(slot.id), slot]));
+      const roomById = new Map(rooms.map((room) => [text(room.id), room]));
+      const offeringById = new Map(offerings.map((offering) => [text(offering.id), offering]));
+      const batchIdsForStudent = new Set([
+        ...batchIds,
+        ...choices.map((item) => text(item.subjectBatchId)).filter(Boolean),
+      ]);
+      const dayOrder = [
+        "MONDAY",
+        "TUESDAY",
+        "WEDNESDAY",
+        "THURSDAY",
+        "FRIDAY",
+        "SATURDAY",
+        "SUNDAY",
+      ];
+      timetable = entries
+        .filter((entry) => {
+          if (entry.status !== "ACTIVE") return false;
+          const exactSection = Boolean(
+            enrollment.sectionId && entry.sectionId === enrollment.sectionId,
+          );
+          if (entry.sectionId && !exactSection) return false;
+          if (entry.subjectBatchId && !batchIdsForStudent.has(text(entry.subjectBatchId)))
+            return false;
+          if (entry.teachingGroupId) return false;
+          if (
+            entry.subjectOfferingId &&
+            !offeringIds.has(text(entry.subjectOfferingId)) &&
+            !exactSection
+          )
+            return false;
+          if (!entry.subjectOfferingId && !exactSection) return false;
+          return true;
+        })
+        .flatMap((entry) => {
+          const periodSlots = strings(entry.periodSlotIds)
+            .map((id) => slotById.get(id))
+            .filter((slot): slot is PlanningDocument => Boolean(slot))
+            .sort((left, right) => Number(left.sequence ?? 0) - Number(right.sequence ?? 0));
+          if (!periodSlots.length) return [];
+          const offering = offeringById.get(text(entry.subjectOfferingId));
+          const room = roomById.get(text(entry.roomId));
+          return [
+            {
+              dayOfWeek: text(entry.dayOfWeek),
+              startTime: text(periodSlots[0]?.startTime),
+              endTime: text(periodSlots.at(-1)?.endTime),
+              subjectName: subjectName(offering, components, curricula, catalogue),
+              ...(text(room?.name) ? { roomName: text(room?.name) } : {}),
+            },
+          ];
+        })
+        .sort(
+          (left, right) =>
+            dayOrder.indexOf(String(left.dayOfWeek)) - dayOrder.indexOf(String(right.dayOfWeek)) ||
+            String(left.startTime).localeCompare(String(right.startTime)),
+        );
+    }
+    return timetable;
+  };
+
+  const readExams = async () => {
+    const visibleEvents = events
+      .filter((event) => {
+        if (
+          ![
+            "PUBLISHED",
+            "IN_PROGRESS",
+            "EVALUATION_PENDING",
+            "RESULTS_APPROVED",
+            "RESULTS_PUBLISHED",
+            "CLOSED",
+          ].includes(text(event.status))
         )
           return false;
-        if (!entry.subjectOfferingId && !exactSection) return false;
-        return true;
+        if (!validDate(dateOnly(event.startDate)) || !validDate(dateOnly(event.endDate)))
+          return false;
+        const classIds = strings(event.classIds);
+        const programIds = strings(event.programIds);
+        return classIds.length
+          ? classIds.includes(enrollment.classId)
+          : programIds.includes(enrollment.programId);
       })
-      .flatMap((entry) => {
-        const periodSlots = strings(entry.periodSlotIds)
-          .map((id) => slotById.get(id))
-          .filter((slot): slot is PlanningDocument => Boolean(slot))
-          .sort((left, right) => Number(left.sequence ?? 0) - Number(right.sequence ?? 0));
-        if (!periodSlots.length) return [];
-        const offering = offeringById.get(text(entry.subjectOfferingId));
-        const room = roomById.get(text(entry.roomId));
-        return [
-          {
-            dayOfWeek: text(entry.dayOfWeek),
-            startTime: text(periodSlots[0]?.startTime),
-            endTime: text(periodSlots.at(-1)?.endTime),
-            subjectName: subjectName(offering, components, curricula, catalogue),
-            ...(text(room?.name) ? { roomName: text(room?.name) } : {}),
-          },
-        ];
-      })
-      .sort(
-        (left, right) =>
-          dayOrder.indexOf(String(left.dayOfWeek)) - dayOrder.indexOf(String(right.dayOfWeek)) ||
-          String(left.startTime).localeCompare(String(right.startTime)),
-      );
-  }
-
-  const visibleEvents = events
-    .filter((event) => {
-      if (
-        ![
-          "PUBLISHED",
-          "IN_PROGRESS",
-          "EVALUATION_PENDING",
-          "RESULTS_APPROVED",
-          "RESULTS_PUBLISHED",
-          "CLOSED",
-        ].includes(text(event.status))
-      )
-        return false;
-      if (!validDate(dateOnly(event.startDate)) || !validDate(dateOnly(event.endDate)))
-        return false;
-      const classIds = strings(event.classIds);
-      const programIds = strings(event.programIds);
-      return classIds.length
-        ? classIds.includes(enrollment.classId)
-        : programIds.includes(enrollment.programId);
-    })
-    .sort((left, right) => text(left.startDate).localeCompare(text(right.startDate)));
-  const schemeIds = [
-    ...new Set(visibleEvents.map((event) => text(event.examinationSchemeId)).filter(Boolean)),
-  ];
-  const eventIds = visibleEvents.map((e) => e.id);
-  const [publishedRuns, studentResults, schemes, rosters, candidates] =
-    visibleEvents.length || enrollment.degree
-      ? await Promise.all([
-          store.list("examination_result_runs", tenantId, {
-            campusId: enrollment.campusId,
-            ...(!enrollment.degree ? { academicYearId: enrollment.academicYearId } : {}),
-            status: "PUBLISHED",
-          }),
-          store.list("examination_results", tenantId, { studentId }),
-          schemeIds.length
-            ? store.list("examination_schemes", tenantId, {
-                campusId: enrollment.campusId,
-                academicYearId: enrollment.academicYearId,
-                id: { $in: schemeIds },
-              })
-            : [],
-          store.list("examination_rosters", tenantId, {
-            eventId: { $in: eventIds },
-            status: { $in: ["FROZEN", "AMENDED"] },
-          }),
-          store.list("examination_candidates", tenantId, {
-            eventId: { $in: eventIds },
-            studentId,
-            status: "ACTIVE",
-          }),
-        ])
-      : [[], [], [], [], []];
-  const registered = new Set(
-    candidates
-      .filter((c) => c.studentId === studentId && c.status === "ACTIVE")
-      .map((c) => c.eventId),
-  );
-  const frozen = new Set(rosters.map((r) => r.eventId));
-  const componentName = paperComponentNames(
-    schemes,
-    enrollment.campusId,
-    enrollment.academicYearId,
-  );
-  const resultRunByEvent = new Map<string, PlanningDocument>();
-  for (const run of publishedRuns) {
-    if (run.status !== "PUBLISHED") continue;
-    const eventId = text(run.eventId);
-    const current = resultRunByEvent.get(eventId);
-    if (!current || Number(run.resultVersion ?? 0) > Number(current.resultVersion ?? 0))
-      resultRunByEvent.set(eventId, run);
-  }
-  // Only a matching paper belongs on the learner's schedule. Keep published
-  // results independent of the current list of offerings and sections.
-  const examinations = visibleEvents
-    .filter((event) => !frozen.has(event.id) || registered.has(event.id))
-    .map((event) => ({
-      name: text(event.name) || "Examination",
-      mode: text(event.mode),
-      status: text(event.status),
-      startDate: dateOnly(event.startDate),
-      endDate: dateOnly(event.endDate),
-      papers: attendanceRows(event.papers)
-        .filter(
-          (paper) => !paper.subjectOfferingId || offeringIds.has(text(paper.subjectOfferingId)),
-        )
-        .filter((paper) => validDate(dateOnly(paper.examDate)))
-        .map((paper) => ({
-          componentName: componentName(event.examinationSchemeId, paper.schemeComponentId),
-          subjectName:
-            text(paper.subjectName) ||
-            subjectName(
-              offerings.find((item) => item.id === paper.subjectOfferingId),
-              components,
-              curricula,
-              catalogue,
-            ),
-          date: dateOnly(paper.examDate),
-          startTime: text(paper.startTime),
-          durationMinutes: Number(paper.durationMinutes ?? 0),
-          maximumMarks: Number(paper.maximumMarks ?? 0),
-        })),
-    }))
-    .filter((event) => event.papers.length > 0);
-  // Read released results for this learner across prior placements. Do not add old events to the current timetable.
-  const pastIds = enrollment.degree
-    ? [
-        ...new Set(
-          studentResults
-            .filter(
-              (r) =>
-                r.studentId === studentId &&
-                resultRunByEvent.get(text(r.eventId))?.id === r.runId &&
-                !eventIds.includes(text(r.eventId)),
-            )
-            .map((r) => text(r.eventId)),
-        ),
-      ]
-    : [];
-  const past = pastIds.length
-    ? await store.list("examination_events", tenantId, {
-        campusId: enrollment.campusId,
-        id: { $in: pastIds },
-        status: { $in: ["RESULTS_PUBLISHED", "CLOSED"] },
-      })
-    : [];
-  const resultEvents = [...visibleEvents, ...past];
-  const published = studentResults.filter(
-    (r) =>
-      resultRunByEvent.get(text(r.eventId))?.id === r.runId &&
-      r.studentId === studentId &&
-      (!enrollment.degree || !r.programId || r.programId === enrollment.programId) &&
-      resultEvents.some((event) => event.id === r.eventId),
-  );
-  const enriched = await enrichAcademicResults(
-    store,
-    tenantId,
-    enrollment.campusId,
-    published as unknown as ExaminationResultRecord[],
-    publishedRuns as unknown as ExaminationResultRunRecord[],
-    studentResults,
-  );
-  // Use the frozen candidate placement even when the student has moved to a different year.
-  const gradedCandidates =
-    enrollment.degree && enriched.length
-      ? await store.list("examination_candidates", tenantId, {
-          studentId,
-          id: { $in: enriched.map((r) => r.candidateId) },
+      .sort((left, right) => text(left.startDate).localeCompare(text(right.startDate)));
+    const schemeIds = [
+      ...new Set(visibleEvents.map((event) => text(event.examinationSchemeId)).filter(Boolean)),
+    ];
+    const eventIds = visibleEvents.map((e) => e.id);
+    const [publishedRuns, studentResults, schemes, rosters, candidates] =
+      visibleEvents.length || enrollment.degree
+        ? await Promise.all([
+            store.list("examination_result_runs", tenantId, {
+              campusId: enrollment.campusId,
+              ...(!enrollment.degree ? { academicYearId: enrollment.academicYearId } : {}),
+              status: "PUBLISHED",
+            }),
+            store.list("examination_results", tenantId, { studentId }),
+            schemeIds.length
+              ? store.list("examination_schemes", tenantId, {
+                  campusId: enrollment.campusId,
+                  academicYearId: enrollment.academicYearId,
+                  id: { $in: schemeIds },
+                })
+              : [],
+            store.list("examination_rosters", tenantId, {
+              eventId: { $in: eventIds },
+              status: { $in: ["FROZEN", "AMENDED"] },
+            }),
+            store.list("examination_candidates", tenantId, {
+              eventId: { $in: eventIds },
+              studentId,
+              status: "ACTIVE",
+            }),
+          ])
+        : [[], [], [], [], []];
+    const registered = new Set(
+      candidates
+        .filter((c) => c.studentId === studentId && c.status === "ACTIVE")
+        .map((c) => c.eventId),
+    );
+    const frozen = new Set(rosters.map((r) => r.eventId));
+    const componentName = paperComponentNames(
+      schemes,
+      enrollment.campusId,
+      enrollment.academicYearId,
+    );
+    const resultRunByEvent = new Map<string, PlanningDocument>();
+    for (const run of publishedRuns) {
+      if (run.status !== "PUBLISHED") continue;
+      const eventId = text(run.eventId);
+      const current = resultRunByEvent.get(eventId);
+      if (!current || Number(run.resultVersion ?? 0) > Number(current.resultVersion ?? 0))
+        resultRunByEvent.set(eventId, run);
+    }
+    // Only a matching paper belongs on the learner's schedule. Keep published
+    // results independent of the current list of offerings and sections.
+    const examinations = visibleEvents
+      .filter((event) => !frozen.has(event.id) || registered.has(event.id))
+      .map((event) => ({
+        name: text(event.name) || "Examination",
+        mode: text(event.mode),
+        status: text(event.status),
+        startDate: dateOnly(event.startDate),
+        endDate: dateOnly(event.endDate),
+        papers: attendanceRows(event.papers)
+          .filter(
+            (paper) => !paper.subjectOfferingId || offeringIds.has(text(paper.subjectOfferingId)),
+          )
+          .filter((paper) => validDate(dateOnly(paper.examDate)))
+          .map((paper) => ({
+            componentName: componentName(event.examinationSchemeId, paper.schemeComponentId),
+            subjectName:
+              text(paper.subjectName) ||
+              subjectName(
+                offerings.find((item) => item.id === paper.subjectOfferingId),
+                components,
+                curricula,
+                catalogue,
+              ),
+            date: dateOnly(paper.examDate),
+            startTime: text(paper.startTime),
+            durationMinutes: Number(paper.durationMinutes ?? 0),
+            maximumMarks: Number(paper.maximumMarks ?? 0),
+          })),
+      }))
+      .filter((event) => event.papers.length > 0);
+    // Read released results for this learner across prior placements. Do not add old events to the current timetable.
+    const pastIds = enrollment.degree
+      ? [
+          ...new Set(
+            studentResults
+              .filter(
+                (r) =>
+                  r.studentId === studentId &&
+                  resultRunByEvent.get(text(r.eventId))?.id === r.runId &&
+                  !eventIds.includes(text(r.eventId)),
+              )
+              .map((r) => text(r.eventId)),
+          ),
+        ]
+      : [];
+    const past = pastIds.length
+      ? await store.list("examination_events", tenantId, {
+          campusId: enrollment.campusId,
+          id: { $in: pastIds },
+          status: { $in: ["RESULTS_PUBLISHED", "CLOSED"] },
         })
       : [];
-  const [recordClasses, recordSections, degreeBatches] = gradedCandidates.length
-    ? await Promise.all([
-        store.list("academics_classes", tenantId, {
-          id: { $in: gradedCandidates.map((c) => c.classId) },
-        }),
-        store.list("academics_sections", tenantId, {
-          id: { $in: gradedCandidates.map((c) => c.sectionId).filter(Boolean) },
-        }),
-        store.list("degree_batches", tenantId, { programId: enrollment.programId }),
-      ])
-    : [[], [], []];
-  const results = resultEvents.flatMap((event) => {
-    const run = resultRunByEvent.get(text(event.id));
-    if (!run || !validDateTime(run.publishedAt)) return [];
-    const result = enriched.find(
-      (row) => row.eventId === event.id && row.runId === run.id && row.studentId === studentId,
+    const resultEvents = [...visibleEvents, ...past];
+    const published = studentResults.filter(
+      (r) =>
+        resultRunByEvent.get(text(r.eventId))?.id === r.runId &&
+        r.studentId === studentId &&
+        (!enrollment.degree || !r.programId || r.programId === enrollment.programId) &&
+        resultEvents.some((event) => event.id === r.eventId),
     );
-    if (!result) return [];
-    const candidate = gradedCandidates.find(
-      (c) => c.id === result.candidateId && c.studentId === studentId,
+    const enriched = await enrichAcademicResults(
+      store,
+      tenantId,
+      enrollment.campusId,
+      published as unknown as ExaminationResultRecord[],
+      publishedRuns as unknown as ExaminationResultRunRecord[],
+      studentResults,
     );
-    const batch = candidate
-      ? degreeBatches.find((b) =>
-          attendanceRows(b.semesters).some(
-            (t) => t.classId === candidate.classId && t.academicYearId === candidate.academicYearId,
-          ),
-        )
-      : undefined;
-    const term = attendanceRows(batch?.semesters).find(
-      (t) => t.classId === candidate?.classId && t.academicYearId === candidate?.academicYearId,
-    );
-    const year = Number(batch?.admissionYear) + Number(term?.studyYear) - 1;
-    return [
-      {
-        ...(candidate
-          ? {
-              className: recordClasses.find((c) => c.id === candidate.classId)?.name ?? null,
-              sectionName: recordSections.find((c) => c.id === candidate.sectionId)?.name ?? null,
-              rollNumber: result.rollNumber ?? null,
-              ...(term
-                ? { academicYear: year + "-" + (year + 1), semesterNumber: term.semesterNumber }
-                : {}),
-            }
-          : {}),
-        examinationName: text(event.name) || "Examination",
-        publishedAt: text(run.publishedAt),
-        resultVersion: Number(run.resultVersion) || null,
-        cumulativeGradePointAverage: result.cumulativeGradePointAverage ?? null,
-        gradePointAverage:
-          typeof result.gradePointAverage === "number" ? result.gradePointAverage : null,
-        attendanceFrom: result.attendanceFrom ?? null,
-        attendanceTo: result.attendanceTo ?? null,
-        percentage: typeof result.percentage === "number" ? result.percentage : null,
-        grade: text(result.grade) || null,
-        status: text(result.status),
-        subjects: attendanceRows(result.subjects).map((subject) => ({
-          courseCode: text(subject.courseCode) || null,
-          subjectName: text(subject.subjectName) || "Subject",
-          credits: subject.credits ?? null,
-          gradePoint: subject.gradePoint ?? null,
-          classesHeld: subject.classesHeld ?? null,
-          classesAttended: subject.classesAttended ?? null,
-          percentage: typeof subject.percentage === "number" ? subject.percentage : null,
-          grade: text(subject.grade) || null,
-          status: text(subject.status),
-          components: attendanceRows(subject.components).map((component) => ({
-            name: text(component.componentName) || "Assessment",
-            score: typeof component.score === "number" ? component.score : null,
-            maximumMarks: Number(component.maximumMarks ?? 0),
-            status: text(component.status),
+    // Use the frozen candidate placement even when the student has moved to a different year.
+    const gradedCandidates =
+      enrollment.degree && enriched.length
+        ? await store.list("examination_candidates", tenantId, {
+            studentId,
+            id: { $in: enriched.map((r) => r.candidateId) },
+          })
+        : [];
+    const [recordClasses, recordSections, degreeBatches] = gradedCandidates.length
+      ? await Promise.all([
+          store.list("academics_classes", tenantId, {
+            id: { $in: gradedCandidates.map((c) => c.classId) },
+          }),
+          store.list("academics_sections", tenantId, {
+            id: { $in: gradedCandidates.map((c) => c.sectionId).filter(Boolean) },
+          }),
+          store.list("degree_batches", tenantId, { programId: enrollment.programId }),
+        ])
+      : [[], [], []];
+    const results = resultEvents.flatMap((event) => {
+      const run = resultRunByEvent.get(text(event.id));
+      if (!run || !validDateTime(run.publishedAt)) return [];
+      const result = enriched.find(
+        (row) => row.eventId === event.id && row.runId === run.id && row.studentId === studentId,
+      );
+      if (!result) return [];
+      const candidate = gradedCandidates.find(
+        (c) => c.id === result.candidateId && c.studentId === studentId,
+      );
+      const batch = candidate
+        ? degreeBatches.find((b) =>
+            attendanceRows(b.semesters).some(
+              (t) =>
+                t.classId === candidate.classId && t.academicYearId === candidate.academicYearId,
+            ),
+          )
+        : undefined;
+      const term = attendanceRows(batch?.semesters).find(
+        (t) => t.classId === candidate?.classId && t.academicYearId === candidate?.academicYearId,
+      );
+      const year = Number(batch?.admissionYear) + Number(term?.studyYear) - 1;
+      return [
+        {
+          ...(candidate
+            ? {
+                className: recordClasses.find((c) => c.id === candidate.classId)?.name ?? null,
+                sectionName: recordSections.find((c) => c.id === candidate.sectionId)?.name ?? null,
+                rollNumber: result.rollNumber ?? null,
+                ...(term
+                  ? { academicYear: year + "-" + (year + 1), semesterNumber: term.semesterNumber }
+                  : {}),
+              }
+            : {}),
+          examinationName: text(event.name) || "Examination",
+          publishedAt: text(run.publishedAt),
+          resultVersion: Number(run.resultVersion) || null,
+          cumulativeGradePointAverage: result.cumulativeGradePointAverage ?? null,
+          gradePointAverage:
+            typeof result.gradePointAverage === "number" ? result.gradePointAverage : null,
+          attendanceFrom: result.attendanceFrom ?? null,
+          attendanceTo: result.attendanceTo ?? null,
+          percentage: typeof result.percentage === "number" ? result.percentage : null,
+          grade: text(result.grade) || null,
+          status: text(result.status),
+          subjects: attendanceRows(result.subjects).map((subject) => ({
+            courseCode: text(subject.courseCode) || null,
+            subjectName: text(subject.subjectName) || "Subject",
+            credits: subject.credits ?? null,
+            gradePoint: subject.gradePoint ?? null,
+            classesHeld: subject.classesHeld ?? null,
+            classesAttended: subject.classesAttended ?? null,
+            percentage: typeof subject.percentage === "number" ? subject.percentage : null,
+            grade: text(subject.grade) || null,
+            status: text(subject.status),
+            components: attendanceRows(subject.components).map((component) => ({
+              name: text(component.componentName) || "Assessment",
+              score: typeof component.score === "number" ? component.score : null,
+              maximumMarks: Number(component.maximumMarks ?? 0),
+              status: text(component.status),
+            })),
           })),
-        })),
-      },
-    ];
-  });
+        },
+      ];
+    });
+    return { examinations, results };
+  };
 
   const learningResources = resources
     .filter((resource) => {
@@ -532,67 +548,76 @@ async function academicPortalData(
       subjectName: text(update.subjectName) || "Class update",
     }));
 
-  const today = institutionDate(new Date());
-  const tasks = offeringIds.size
-    ? (
-        await store.list("teacher_coursework", tenantId, {
+  const readPractice = async () => {
+    const today = institutionDate(new Date());
+    const tasks = offeringIds.size
+      ? (
+          await store.list("teacher_coursework", tenantId, {
+            campusId: enrollment.campusId,
+            academicYearId: enrollment.academicYearId,
+            status: "PUBLISHED",
+            subjectOfferingId: { $in: [...offeringIds] },
+            assignedDate: { $lte: today },
+          })
+        )
+          .filter(
+            (row) =>
+              row.status === "PUBLISHED" &&
+              offeringIds.has(text(row.subjectOfferingId)) &&
+              (!row.sectionId || row.sectionId === enrollment.sectionId) &&
+              (!row.subjectBatchId || batchIds.has(text(row.subjectBatchId))) &&
+              validDate(dateOnly(row.assignedDate)) &&
+              dateOnly(row.assignedDate) <= today,
+          )
+          .map((row) => ({
+            id: text(row.id),
+            version: Number(row.version) || 1,
+            title: text(row.title),
+            instructions: text(row.instructions),
+            subjectName: text(row.subjectName),
+            assignedDate: dateOnly(row.assignedDate),
+            submissionDate: validDate(dateOnly(row.submissionDate))
+              ? dateOnly(row.submissionDate)
+              : null,
+          }))
+          .sort((a, b) => b.assignedDate.localeCompare(a.assignedDate))
+      : [];
+    const answers = tasks.length
+      ? await store.list("coursework_submissions", tenantId, {
           campusId: enrollment.campusId,
           academicYearId: enrollment.academicYearId,
-          status: "PUBLISHED",
-          subjectOfferingId: { $in: [...offeringIds] },
-          assignedDate: { $lte: today },
+          studentId,
+          courseworkId: { $in: tasks.map((task) => task.id) },
         })
-      )
-        .filter(
-          (row) =>
-            row.status === "PUBLISHED" &&
-            offeringIds.has(text(row.subjectOfferingId)) &&
-            (!row.sectionId || row.sectionId === enrollment.sectionId) &&
-            (!row.subjectBatchId || batchIds.has(text(row.subjectBatchId))) &&
-            validDate(dateOnly(row.assignedDate)) &&
-            dateOnly(row.assignedDate) <= today,
-        )
-        .map((row) => ({
-          id: text(row.id),
-          version: Number(row.version) || 1,
-          title: text(row.title),
-          instructions: text(row.instructions),
-          subjectName: text(row.subjectName),
-          assignedDate: dateOnly(row.assignedDate),
-          submissionDate: validDate(dateOnly(row.submissionDate))
-            ? dateOnly(row.submissionDate)
-            : null,
-        }))
-        .sort((a, b) => b.assignedDate.localeCompare(a.assignedDate))
-    : [];
-  const answers = tasks.length
-    ? await store.list("coursework_submissions", tenantId, {
-        campusId: enrollment.campusId,
-        academicYearId: enrollment.academicYearId,
-        studentId,
-        courseworkId: { $in: tasks.map((task) => task.id) },
-      })
-    : [];
-  const byTask = new Map(
-    answers
-      .filter((answer) => answer.studentId === studentId)
-      .map((answer) => [text(answer.courseworkId), answer]),
-  );
-  const practice = tasks.map((task) => {
-    const answer = byTask.get(task.id);
-    return {
-      ...task,
-      submission: answer
-        ? {
-            status: text(answer.status),
-            version: Number(answer.version),
-            submittedAt: text(answer.submittedAt),
-            feedback: text(answer.feedback) || null,
-            responseText: text(answer.responseText) || null,
-          }
-        : null,
-    };
-  });
+      : [];
+    const byTask = new Map(
+      answers
+        .filter((answer) => answer.studentId === studentId)
+        .map((answer) => [text(answer.courseworkId), answer]),
+    );
+    const practice = tasks.map((task) => {
+      const answer = byTask.get(task.id);
+      return {
+        ...task,
+        submission: answer
+          ? {
+              status: text(answer.status),
+              version: Number(answer.version),
+              submittedAt: text(answer.submittedAt),
+              feedback: text(answer.feedback) || null,
+              responseText: text(answer.responseText) || null,
+            }
+          : null,
+      };
+    });
+    return practice;
+  };
+
+  const [timetable, { examinations, results }, practice] = await Promise.all([
+    readTimetable(),
+    readExams(),
+    readPractice(),
+  ]);
   return { timetable, examinations, results, learningResources, notices, practice };
 }
 
@@ -692,15 +717,19 @@ export async function getStudentPortalContext(
     ]);
   }
 
-  const students = await (dependencies.students ?? studentRepository());
-  const studentRecord = await students.getById(tenantId, studentId);
+  const [[students, studentRecord], academicYears] = await Promise.all([
+    Promise.resolve(dependencies.students ?? studentRepository()).then(
+      async (repository) => [repository, await repository.getById(tenantId, studentId)] as const,
+    ),
+    dependencies.academicYears ?? dependencies.loadAcademicYears?.(tenantId),
+  ]);
   if (!studentRecord) throw new NotFoundError("student was not found");
 
   const { student } = studentRecord;
   const { enrollment, history, active, calendar } = await portalPlacement(
     students,
     studentRecord,
-    dependencies.academicYears,
+    academicYears,
   );
   const store = dependencies.store ?? (await planningStore());
   const [academicClass, section, program, attendanceSessions, academicData] = await Promise.all([
@@ -765,7 +794,7 @@ export async function getStudentPortalContext(
     campusId: enrollment.campusId,
     academicYearId: enrollment.academicYearId,
     degree: enrollment.degree ?? null,
-    ...(enrollment.degree || dependencies.academicYears
+    ...(enrollment.degree || academicYears
       ? { currentAcademicYearId: active?.academicYearId ?? null, studyYears }
       : {}),
     className: academicClass?.name ?? null,

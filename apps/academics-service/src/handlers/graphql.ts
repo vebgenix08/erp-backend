@@ -1216,7 +1216,7 @@ export async function handler(event: Event): Promise<unknown> {
       }
       return {
         result: await getStudentPortalContext(tenantId, studentId, {
-          academicYears: await portalYears(tenantId.trim()),
+          loadAcademicYears: portalYears,
         }),
       };
     }

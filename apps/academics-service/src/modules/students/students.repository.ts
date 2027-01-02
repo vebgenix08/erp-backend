@@ -1316,45 +1316,50 @@ export async function createStudentRepository(
     students = db.collection<StudentDocument>("academics_students"),
     enrollments = db.collection<EnrollmentDocument>("academics_enrollments"),
     sequences = db.collection<SequenceDocument>("academics_sequences");
-  await students.createIndex({ tenantId: 1, admissionApplicationId: 1 }, { unique: true });
-  await students.createIndex({ tenantId: 1, registrationNumber: 1 }, { unique: true });
-  await students.createIndex({ tenantId: 1, admissionNumber: 1 }, { unique: true });
-  await enrollments.createIndex(
-    { tenantId: 1, "degree.batchId": 1, "degree.semesterNumber": 1, status: 1 },
-    { partialFilterExpression: { degree: { $exists: true } } },
-  );
-  // A Lambda cold start must never drop an index that another instance is building.
-  await enrollments.createIndex(
-    { tenantId: 1, studentId: 1 },
-    {
-      unique: true,
-      partialFilterExpression: { status: "ACTIVE" },
-      name: "uq_active_student_enrollment",
-    },
-  );
-  await enrollments.createIndex({
-    tenantId: 1,
-    studentId: 1,
-    academicYearId: 1,
-  });
-  await enrollments.createIndex(
-    { tenantId: 1, academicYearId: 1, sectionId: 1, rollNumber: 1 },
-    {
-      unique: true,
-      name: "uq_active_section_roll_number",
-      partialFilterExpression: {
-        status: "ACTIVE",
-        rollNumber: { $type: "string" },
+  await Promise.all([
+    students.createIndexes([
+      { key: { tenantId: 1, admissionApplicationId: 1 }, unique: true },
+      { key: { tenantId: 1, registrationNumber: 1 }, unique: true },
+      { key: { tenantId: 1, admissionNumber: 1 }, unique: true },
+    ]),
+    enrollments.createIndexes([
+      {
+        key: { tenantId: 1, "degree.batchId": 1, "degree.semesterNumber": 1, status: 1 },
+        partialFilterExpression: { degree: { $exists: true } },
       },
-    },
-  );
-  await enrollments.createIndex({
-    tenantId: 1,
-    campusId: 1,
-    academicYearId: 1,
-    classId: 1,
-    sectionId: 1,
-  });
+      {
+        key: { tenantId: 1, studentId: 1 },
+        unique: true,
+        partialFilterExpression: { status: "ACTIVE" },
+        name: "uq_active_student_enrollment",
+      },
+      {
+        key: {
+          tenantId: 1,
+          studentId: 1,
+          academicYearId: 1,
+        },
+      },
+      {
+        key: { tenantId: 1, academicYearId: 1, sectionId: 1, rollNumber: 1 },
+        unique: true,
+        name: "uq_active_section_roll_number",
+        partialFilterExpression: {
+          status: "ACTIVE",
+          rollNumber: { $type: "string" },
+        },
+      },
+      {
+        key: {
+          tenantId: 1,
+          campusId: 1,
+          academicYearId: 1,
+          classId: 1,
+          sectionId: 1,
+        },
+      },
+    ]),
+  ]);
   return new MongoStudentRepository(
     createTenantMongoCollection(students),
     createTenantMongoCollection(enrollments),

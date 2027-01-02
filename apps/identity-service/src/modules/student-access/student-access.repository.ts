@@ -226,17 +226,26 @@ export async function createStudentAccessRepository(
     return new InMemoryStudentAccessRepository();
   const settings = await getCollection<SettingsDocument>("identity_institution_access", runtime);
   const accounts = await getCollection<AccountDocument>("identity_portal_accounts", runtime);
-  await settings.createIndex({ tenantId: 1 }, { unique: true });
-  await settings.createIndex({ institutionCode: 1 }, { unique: true });
-  await accounts.createIndex({ loginId: 1 }, { unique: true });
-  await accounts.createIndex({ tenantId: 1, cognitoSubject: 1 }, { unique: true });
-  await accounts.createIndex({ tenantId: 1, accountType: 1, studentIds: 1 });
-  await accounts.createIndex({ tenantId: 1, accountType: 1, email: 1 }, { sparse: true });
+  await Promise.all([
+    settings.createIndexes([
+      { key: { tenantId: 1 }, unique: true },
+      { key: { institutionCode: 1 }, unique: true },
+    ]),
+    accounts.createIndexes([
+      { key: { loginId: 1 }, unique: true },
+      { key: { tenantId: 1, cognitoSubject: 1 }, unique: true },
+      { key: { tenantId: 1, accountType: 1, studentIds: 1 } },
+      { key: { tenantId: 1, accountType: 1, email: 1 }, sparse: true },
+    ]),
+  ]);
   return new MongoStudentAccessRepository(
     createMongoCollectionAdapter(settings),
     createMongoCollectionAdapter(accounts),
   );
 }
 export function studentAccessRepository() {
-  return (singleton ??= createStudentAccessRepository());
+  return (singleton ??= createStudentAccessRepository().catch((error: unknown) => {
+    singleton = undefined;
+    throw error;
+  }));
 }

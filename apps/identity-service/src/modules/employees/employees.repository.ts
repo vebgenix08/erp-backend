@@ -369,9 +369,11 @@ export async function createEmployeeRepository(env: MongoEnvLike = runtimeEnv())
     return new InMemoryEmployeeRepository();
   const employeeCollection = await getCollection<EmployeeDocument>("identity_employees", env);
   const counterCollection = await getCollection<CounterDocument>("identity_counters", env);
-  await employeeCollection.createIndex({ tenantId: 1, employeeCode: 1 }, { unique: true });
-  await employeeCollection.createIndex({ tenantId: 1, email: 1 }, { unique: true, sparse: true });
-  await employeeCollection.createIndex({ tenantId: 1, campusIds: 1, status: 1, fullName: 1 });
+  await employeeCollection.createIndexes([
+    { key: { tenantId: 1, employeeCode: 1 }, unique: true },
+    { key: { tenantId: 1, email: 1 }, unique: true, sparse: true },
+    { key: { tenantId: 1, campusIds: 1, status: 1, fullName: 1 } },
+  ]);
   return new MongoEmployeeRepository(
     createMongoCollectionAdapter(employeeCollection),
     createMongoCollectionAdapter(counterCollection),
