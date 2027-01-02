@@ -33,7 +33,10 @@ export interface AccessRepository {
     scope: AccessScope,
   ): Promise<UserRoleAssignment | null>;
   revokeAssignment(tenantId: string, id: string): Promise<UserRoleAssignment | null>;
-  listRolePermissions(tenantId: string): Promise<RolePermissionBinding[]>;
+  listRolePermissions(
+    tenantId: string,
+    roleIds?: readonly string[],
+  ): Promise<RolePermissionBinding[]>;
   ensureRolePermissions(
     tenantId: string,
     roleId: string,
@@ -129,9 +132,9 @@ export class InMemoryAccessRepository implements AccessRepository {
     this.assignments.set(id, next);
     return cloneAssignment(next);
   }
-  async listRolePermissions(tenantId: string) {
+  async listRolePermissions(tenantId: string, roleIds?: readonly string[]) {
     return [...this.bindings.values()]
-      .filter((item) => item.tenantId === tenantId)
+      .filter((item) => item.tenantId === tenantId && (!roleIds || roleIds.includes(item.roleId)))
       .map((item) => ({
         ...item,
         createdAt: new Date(item.createdAt),
@@ -247,8 +250,14 @@ export class MongoAccessRepository implements AccessRepository {
     const { _id, ...value } = next;
     return cloneAssignment({ ...value, id: value.id || _id });
   }
-  async listRolePermissions(tenantId: string) {
-    return (await this.bindings.findMany({ tenantId })).map(({ _id, ...value }) => ({
+  async listRolePermissions(tenantId: string, roleIds?: readonly string[]) {
+    if (roleIds?.length === 0) return [];
+    return (
+      await this.bindings.findMany({
+        tenantId,
+        ...(roleIds ? { roleId: { $in: [...roleIds] } } : {}),
+      })
+    ).map(({ _id, ...value }) => ({
       ...value,
       id: value.id || _id,
     }));

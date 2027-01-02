@@ -201,10 +201,26 @@ test("permission changes reject missing roles and keep Tenant Admin access immut
           }
         : null,
   } as unknown as UserRepository;
+  const readBindings = access.listRolePermissions.bind(access);
+  const scopes: (readonly string[] | undefined)[] = [];
+  access.listRolePermissions = async (tenant, roleIds) => {
+    scopes.push(roleIds);
+    return readBindings(tenant, roleIds);
+  };
   const session = await resolvePrincipalAuthorization(tenantId, "accountant-principal", {
     accessRepository: access,
     roleRepository: roles,
     userRepository: users,
   });
   assert.deepEqual(session?.permissions, ["finance.payment.read"]);
+  assert.deepEqual(scopes, [[accountant.id]]);
+  assert.deepEqual(await readBindings(tenantId, []), []);
+  assert.deepEqual(await readBindings("other-tenant", [accountant.id]), []);
+  await access.setRolePermissions(tenantId, accountant.id, []);
+  const revoked = await resolvePrincipalAuthorization(tenantId, "accountant-principal", {
+    accessRepository: access,
+    roleRepository: roles,
+    userRepository: users,
+  });
+  assert.deepEqual(revoked?.permissions, []);
 });

@@ -98,7 +98,7 @@ export async function resolvePrincipalAuthorization(
 
   const access = dependencies.accessRepository ?? accessRepository;
   const rolesRepository = await (dependencies.roleRepository ?? roleRepository());
-  const [assignmentPage, roles, bindings, disabledCapabilities] = await Promise.all([
+  const [assignmentPage, roles, disabledCapabilities] = await Promise.all([
     access.listAssignmentPage(tenantId, {
       userId: user.id,
       isActive: true,
@@ -106,7 +106,6 @@ export async function resolvePrincipalAuthorization(
       pageSize: 100,
     }),
     rolesRepository.list(tenantId),
-    access.listRolePermissions(tenantId),
     (dependencies.capabilityRepository ?? tenantCapabilityAccessRepository).listDisabled(tenantId),
   ]);
   const roleMap = new Map(roles.filter((role) => role.isActive).map((role) => [role.id, role]));
@@ -125,6 +124,11 @@ export async function resolvePrincipalAuthorization(
           })
           .map((assignment) => assignment.roleId),
   );
+  // Resolve only effective roles. Keep fresh reads so revocations apply on the next request.
+  const effectiveIds = [...roleIds].filter((id) => !portalRoleIds.has(id));
+  const bindings = effectiveIds.length
+    ? await access.listRolePermissions(tenantId, effectiveIds)
+    : [];
   const permissionsByRoleId = new Map<string, Permission[]>();
   for (const roleId of roleIds) {
     permissionsByRoleId.set(
