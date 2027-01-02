@@ -50,7 +50,13 @@ test("daily absence and birthday notices have separate scopes", () => {
   )[0]!;
   const birthday = compose("a", { ...scope, kind: "BIRTHDAY" }, persons, [])[0]!;
   assert.notEqual(absent.id, birthday.id);
-  assert.match(absent.message, /Science/);
+  assert.ok(absent.message.startsWith("*Attendance notice*\n\nDear Parent or Guardian,"));
+  assert.ok(absent.message.includes("Riya was marked *absent*"));
+  assert.ok(absent.message.includes("*Date:* 27 Dec 2026\n*Class or subject:* Science"));
+  assert.ok(!absent.message.includes(persons[0]!.phone));
+  const later = compose("a", { ...scope, kind: "ABSENCE" }, persons, [])[0]!;
+  assert.equal(later.id, absent.id);
+  assert.ok(later.message.includes("Scheduled class"));
   assert.match(birthday.message, /Happy birthday/);
 });
 

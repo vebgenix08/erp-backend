@@ -117,12 +117,17 @@ export function compose(tenantId: string, scope: Scope, people: Person[], receip
         r.receipt +
         " is attached."
       : scope.kind === "ABSENCE"
-        ? p.name +
-          " was marked absent on " +
-          date +
-          " for " +
-          p.detail +
-          ". Please contact the office if this is incorrect."
+        ? [
+            "*Attendance notice*",
+            "",
+            "Dear Parent or Guardian,",
+            "",
+            `${p.name.replace(/\s+/g, " ").trim()} was marked *absent* in the attendance register.`,
+            `*Date:* ${date}`,
+            `*Class or subject:* ${p.detail?.replace(/\s+/g, " ").trim() || "Scheduled class"}`,
+            "",
+            "If this is unexpected or the record is incorrect, please contact the class teacher or the office.",
+          ].join("\n")
         : "Happy birthday, " + p.name + "! Wishing you a wonderful year ahead.";
     const id = hash([
       tenantId,
