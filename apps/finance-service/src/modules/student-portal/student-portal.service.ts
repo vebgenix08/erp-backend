@@ -8,6 +8,25 @@ export interface StudentPortalFeeLedgerDependencies {
   payments?: PaymentRepository;
 }
 
+/** Never calculate a family's balance from just the first repository page. */
+async function readLedgerRows<T extends { id: string }>(
+  page: (offset: number) => Promise<{ items: T[]; total: number }>,
+) {
+  const first = await page(0);
+  if (first.total === undefined || first.total === first.items.length) return first.items;
+  const items = [...first.items];
+  const changed = () => new Error("The fee ledger changed. Refresh to see the latest balance.");
+  if (!items.length) throw changed();
+  while (items.length < first.total) {
+    const next = await page(items.length);
+    if (next.total !== first.total || !next.items.length) throw changed();
+    items.push(...next.items);
+  }
+  if (items.length !== first.total || new Set(items.map((item) => item.id)).size !== items.length)
+    throw changed();
+  return items;
+}
+
 export async function getStudentPortalFeeLedger(
   tenantIdValue: string,
   studentIdValue: string,
@@ -20,21 +39,16 @@ export async function getStudentPortalFeeLedger(
   if (!tenantId || !studentId) throw new BadRequestError("tenantId and studentId are required");
   const academicYearId = academicYearIdValue?.trim() || undefined;
   const academicYear = academicYearValue?.trim() || undefined;
-  const [orders, payments] = await Promise.all([
-    (dependencies.orders ?? (await feeOrderRepository())).listPage(tenantId, {
-      studentId,
-      ...(academicYearId ? { academicYearId } : {}),
-      limit: 200,
-      offset: 0,
-    }),
-    (dependencies.payments ?? (await paymentRepository())).listPage(tenantId, {
-      studentId,
-      ...(academicYearId ? { academicYearId } : {}),
-      limit: 200,
-      offset: 0,
-    }),
+  const [ordersRepo, paymentsRepo] = await Promise.all([
+    dependencies.orders ?? feeOrderRepository(),
+    dependencies.payments ?? paymentRepository(),
   ]);
-  const orderItems = orders.items.map((order) => ({
+  const filter = { studentId, ...(academicYearId ? { academicYearId } : {}), limit: 200 };
+  const [orders, payments] = await Promise.all([
+    readLedgerRows((offset) => ordersRepo.listPage(tenantId, { ...filter, offset })),
+    readLedgerRows((offset) => paymentsRepo.listPage(tenantId, { ...filter, offset })),
+  ]);
+  const orderItems = orders.map((order) => ({
     feeOrderId: order.id,
     orderNumber: order.orderNumber,
     title: feeStructureLabel(order) || order.scheduleName || "Fee order",
@@ -48,12 +62,12 @@ export async function getStudentPortalFeeLedger(
     collectionPolicy: order.collectionPolicy ?? "PARTIAL_ALLOWED",
   }));
   return {
-    studentName: orders.items[0]?.studentName ?? payments.items[0]?.studentName ?? "Student",
-    totalAmount: orders.items.reduce((sum, order) => sum + order.totalMinor, 0) / 100,
-    paidAmount: orders.items.reduce((sum, order) => sum + order.paidMinor, 0) / 100,
-    balance: orders.items.reduce((sum, order) => sum + order.balanceMinor, 0) / 100,
+    studentName: orders[0]?.studentName ?? payments[0]?.studentName ?? "Student",
+    totalAmount: orders.reduce((sum, order) => sum + order.totalMinor, 0) / 100,
+    paidAmount: orders.reduce((sum, order) => sum + order.paidMinor, 0) / 100,
+    balance: orders.reduce((sum, order) => sum + order.balanceMinor, 0) / 100,
     orders: orderItems,
-    payments: payments.items.map((payment) => ({
+    payments: payments.map((payment) => ({
       paymentId: payment.id,
       receiptNumber: payment.receiptNumber,
       amount: payment.amountMinor / 100,

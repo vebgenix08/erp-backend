@@ -468,7 +468,11 @@ class MongoFeeOrderRepository implements FeeOrderRepository {
     const offset = filter.offset ?? 0;
     const limit = filter.limit ?? 25;
     const [documents, total] = await Promise.all([
-      this.orders.findMany(query, { sort: { "record.createdAt": -1 }, skip: offset, limit }),
+      this.orders.findMany(query, {
+        sort: { "record.createdAt": -1, _id: -1 },
+        skip: offset,
+        limit,
+      }),
       this.orders.count(query),
     ]);
     return { items: documents.map((item) => clone(item.record)), total, limit, offset };

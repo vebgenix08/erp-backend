@@ -126,3 +126,53 @@ test("student fee ledger returns only the requested student's fee totals and pay
     ],
   });
 });
+
+test("loads more than 200 payments and orders without losing paise or the requested scope", async () => {
+  const calls: number[] = [];
+  const listPage = async (
+    tenant: string,
+    {
+      offset,
+      studentId,
+      academicYearId,
+      limit,
+    }: { offset: number; studentId: string; academicYearId: string; limit: number },
+  ) => {
+    assert.equal(tenant, "tenant");
+    assert.equal(studentId, "learner");
+    assert.equal(academicYearId, "year");
+    calls.push(offset);
+    return {
+      total: 201,
+      items: Array.from({ length: Math.min(201 - offset, limit) }, (_, i) => ({
+        id: String(i + offset),
+        totalMinor: 10001,
+        balanceMinor: 5001,
+        paidMinor: 5000,
+        paidAt: new Date(),
+        amountMinor: 5000,
+      })),
+    };
+  };
+  const result = await getStudentPortalFeeLedger("tenant", "learner", "year", "2026-27", {
+    orders: { listPage } as unknown as FeeOrderRepository,
+    payments: { listPage } as unknown as PaymentRepository,
+  });
+  assert.deepEqual(calls, [0, 0, 200, 200]);
+  assert.equal(result.orders.length, 201);
+  assert.equal(result.payments.length, 201);
+  assert.equal(result.balance, 10052.01);
+  assert.equal(result.totalAmount, 20102.01);
+});
+
+test("fails closed if an order moves between ledger pages", async () => {
+  await assert.rejects(
+    getStudentPortalFeeLedger("tenant", "learner", "year", "2026-27", {
+      orders: {
+        listPage: async () => ({ total: 2, items: [{ id: "same" }] }),
+      } as unknown as FeeOrderRepository,
+      payments: { listPage: async () => ({ total: 0, items: [] }) } as unknown as PaymentRepository,
+    }),
+    /ledger changed/,
+  );
+});

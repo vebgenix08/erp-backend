@@ -675,7 +675,7 @@ class MongoPaymentRepository implements PaymentRepository {
     const offset = filter.offset ?? 0;
     const limit = filter.limit ?? 25;
     const [items, total] = await Promise.all([
-      this.payments.find(query).sort({ paidAt: -1 }).skip(offset).limit(limit).toArray(),
+      this.payments.find(query).sort({ paidAt: -1, _id: -1 }).skip(offset).limit(limit).toArray(),
       this.payments.countDocuments(query),
     ]);
     return { items: items.map(clone), total, limit, offset };
