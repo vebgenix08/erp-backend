@@ -7,6 +7,7 @@ export type Policy = {
   graceMinutes: number;
   maxDelayMinutes: number;
   historical: boolean;
+  corrections?: boolean;
 };
 export const defaultPolicy: Policy = {
   campusId: "",
@@ -32,11 +33,20 @@ export function parsePolicy(input: unknown): Policy {
     !Number.isInteger(p.maxDelayMinutes) ||
     p.maxDelayMinutes < 0 ||
     p.maxDelayMinutes > 1440 ||
-    typeof p.historical !== "boolean"
+    typeof p.historical !== "boolean" ||
+    (p.corrections != null && typeof p.corrections !== "boolean")
   )
     throw new BadRequestError("Check the attendance policy, checkpoint and delay limits.");
   const { campusId, mode, afternoonStart, graceMinutes, maxDelayMinutes, historical } = p;
-  return { campusId, mode, afternoonStart, graceMinutes, maxDelayMinutes, historical };
+  return {
+    campusId,
+    mode,
+    afternoonStart,
+    graceMinutes,
+    maxDelayMinutes,
+    historical,
+    corrections: p.corrections === true,
+  };
 }
 export function resolvePolicy(policies: Policy[] = [], campusId: string) {
   return (

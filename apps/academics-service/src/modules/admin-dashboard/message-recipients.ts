@@ -39,7 +39,19 @@ export async function messageRecipients(scope: Record<string, unknown>) {
     for (const s of sessions)
       for (const row of s.students)
         if (
-          row.status === "ABSENT" &&
+          (scope.correctionVersion
+            ? row.status === "PRESENT" &&
+              s.correctionHistory?.some(
+                (h) =>
+                  h.versionTo === scope.correctionVersion &&
+                  h.changes.some(
+                    (c) =>
+                      c.studentId === row.studentId &&
+                      c.fromStatus === "ABSENT" &&
+                      c.toStatus === "PRESENT",
+                  ),
+              )
+            : row.status === "ABSENT") &&
           (!scope.absentStudentId || scope.absentStudentId === row.studentId)
         ) {
           const names = absent.get(row.studentId) ?? new Set<string>();

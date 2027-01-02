@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -7,6 +8,7 @@ import {
 } from "@school-erp/events";
 import {
   currentGrant,
+  correctionAllowed,
   automaticSelection,
   eligibleParents,
   reviewed,
@@ -151,4 +153,30 @@ test("links created before access or under a revoked grant are inactive", () => 
   assert.equal(currentGrant(link, "second"), false);
   assert.equal(currentGrant({ ...link, enabled: false }, "first"), false);
   assert.equal(currentGrant({ ...link, grantVersion: "" }, "first"), false);
+});
+
+test("correction requires a sent absence for the same tenant, student and guardian", () => {
+  const original = { ...scope, kind: "ABSENCE", sessionId: "lesson", absentStudentId: "student" };
+  const person = { ...persons[0]!, detail: "Mathematics" };
+  const prior = compose("t", original, [person], [])[0]!;
+  const corrected = compose("t", { ...original, correctionVersion: 2 }, [person], [])[0]!;
+  assert.notEqual(prior.id, corrected.id);
+  assert.match(corrected.message, /Absent.*Present/);
+  const job = {
+    _id: prior.id,
+    tenantId: "t",
+    automatic: true,
+    state: "SUBMITTED",
+    kind: "ABSENCE",
+    scope: original,
+    recipientHash: createHash("sha256")
+      .update(JSON.stringify(["t", prior.phone]))
+      .digest("hex"),
+  };
+  assert.equal(correctionAllowed(job, corrected, "t"), true);
+  for (const state of ["FAILED", "UNKNOWN", "QUEUED", "SCHEDULED", "CANCELLED"])
+    assert.equal(correctionAllowed({ ...job, state }, corrected, "t"), false);
+  assert.equal(correctionAllowed(job, { ...corrected, phone: "changed" }, "t"), false);
+  assert.equal(correctionAllowed(job, corrected, "other"), false);
+  assert.equal(correctionAllowed(job, { ...corrected, studentId: "other" }, "t"), false);
 });

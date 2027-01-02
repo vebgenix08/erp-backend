@@ -16,6 +16,7 @@ type Row = {
   attendancePolicies?: Policy[];
   policyVersion?: number;
   automatic?: boolean;
+  recipientHash?: string;
   batch?: string;
   scope?: Scope;
   key?: string;
@@ -53,6 +54,7 @@ type Scope = {
   paymentId?: string;
   sessionId?: string;
   absentStudentId?: string;
+  correctionVersion?: number;
   policy?: Policy;
   policyVersion?: number;
 };
@@ -132,39 +134,53 @@ export function compose(tenantId: string, scope: Scope, people: Person[], receip
         : null;
     if (scope.policy && !decision) return [];
     const phone = whatsAppPhone(p.phone);
-    const message = r
-      ? "Payment received for " +
-        p.name +
-        " on " +
-        date +
-        ". Amount INR " +
-        (r.amount / 100).toFixed(2) +
-        ". Receipt " +
-        r.receipt +
-        " is attached."
-      : scope.kind === "ABSENCE"
-        ? [
-            decision?.delayed
-              ? "*Delayed attendance update*"
-              : decision?.session
-                ? "*" + decision.session + " attendance notice*"
-                : "*Attendance notice*",
-            "",
-            "Dear Parent or Guardian,",
-            "",
-            `${p.name.replace(/\s+/g, " ").trim()} was marked *absent* in the attendance register.`,
-            `*Date:* ${date}`,
-            `*Class or subject:* ${p.detail?.replace(/\s+/g, " ").trim() || "Scheduled class"}`,
-            "",
-            "If this is unexpected or the record is incorrect, please contact the class teacher or the office.",
-          ].join("\n")
-        : "Happy birthday, " + p.name + "! Wishing you a wonderful year ahead.";
+    const message = scope.correctionVersion
+      ? [
+          "*Attendance correction*",
+          "",
+          "Dear Parent or Guardian,",
+          p.name.replace(/\s+/g, " ").trim() +
+            "’s attendance for " +
+            p.detail +
+            " on " +
+            date +
+            " has been corrected from *Absent* to *Present*.",
+          "Please disregard the earlier absence notice for this class.",
+        ].join("\n")
+      : r
+        ? "Payment received for " +
+          p.name +
+          " on " +
+          date +
+          ". Amount INR " +
+          (r.amount / 100).toFixed(2) +
+          ". Receipt " +
+          r.receipt +
+          " is attached."
+        : scope.kind === "ABSENCE"
+          ? [
+              decision?.delayed
+                ? "*Delayed attendance update*"
+                : decision?.session
+                  ? "*" + decision.session + " attendance notice*"
+                  : "*Attendance notice*",
+              "",
+              "Dear Parent or Guardian,",
+              "",
+              `${p.name.replace(/\s+/g, " ").trim()} was marked *absent* in the attendance register.`,
+              `*Date:* ${date}`,
+              `*Class or subject:* ${p.detail?.replace(/\s+/g, " ").trim() || "Scheduled class"}`,
+              "",
+              "If this is unexpected or the record is incorrect, please contact the class teacher or the office.",
+            ].join("\n")
+          : "Happy birthday, " + p.name + "! Wishing you a wonderful year ahead.";
     const id = hash([
       tenantId,
       scope.kind,
       r?.id ?? p.id,
       r ? null : scope.day,
       scope.kind === "ABSENCE" ? scope.campusId : null,
+      ...(scope.correctionVersion ? ["correction", scope.sessionId, scope.correctionVersion] : []),
       ...(decision?.bucket ? [decision.bucket] : []),
     ]);
     return [
@@ -490,7 +506,9 @@ export function automaticSelection(event: ParentNoticeEvent, link: Row | null, n
   const kind =
     event.type === "finance.payment.recorded.v1" && event.source === "erp.finance"
       ? "RECEIPT"
-      : event.type === "academics.attendance.submitted.v1" && event.source === "erp.academics"
+      : (event.type === "academics.attendance.submitted.v1" ||
+            event.type === "academics.attendance.corrected.v1") &&
+          event.source === "erp.academics"
         ? "ABSENCE"
         : undefined;
   if (!kind || !event.tenantId || !event.data?.recordId || typeof event.data.recordId !== "string")
@@ -510,8 +528,16 @@ export function automaticSelection(event: ParentNoticeEvent, link: Row | null, n
   )
     return null;
   const { recordId, campusId, academicYearId, day } = event.data;
+  const correctionVersion =
+    event.type === "academics.attendance.corrected.v1" ? event.data.correctionVersion : undefined;
+  if (
+    event.type === "academics.attendance.corrected.v1" &&
+    (!Number.isSafeInteger(correctionVersion) || Number(correctionVersion) < 2)
+  )
+    return null;
   return {
     ...selection({ kind, campusId, academicYearId, day }),
+    ...(correctionVersion ? { correctionVersion } : {}),
     ...(kind === "RECEIPT" ? { paymentId: recordId } : { sessionId: recordId }),
   };
 }
@@ -520,6 +546,17 @@ export function eligibleParents(rows: Candidate[], existing: Set<string>) {
   return rows.filter((r) => r.ready && !existing.has(r.id));
 }
 
+export function correctionAllowed(job: Row, row: Candidate, tenantId: string) {
+  return (
+    job.tenantId === tenantId &&
+    job.automatic === true &&
+    job.kind === "ABSENCE" &&
+    !job.scope?.correctionVersion &&
+    job.scope?.absentStudentId === row.studentId &&
+    job.recipientHash === hash([tenantId, row.phone]) &&
+    ["SUBMITTED", "DELIVERED", "READ"].includes(job.state)
+  );
+}
 export async function scheduleParentNotices(event: ParentNoticeEvent) {
   const tenantId = event.tenantId;
   if (typeof tenantId !== "string" || !tenantId) throw new BadRequestError("Institution required.");
@@ -541,7 +578,34 @@ export async function scheduleParentNotices(event: ParentNoticeEvent) {
     _id: { $in: rows.map((row) => row.id) },
     state: { $nin: ["CANCELLED", "EXPIRED", "FAILED"] },
   });
-  const eligible = eligibleParents(rows, new Set(existing));
+  let eligible = eligibleParents(rows, new Set(existing));
+  if (scope.correctionVersion) {
+    const previousAlerts = () =>
+      jobs
+        .find({
+          tenantId,
+          automatic: true,
+          kind: "ABSENCE",
+          "scope.campusId": scope.campusId,
+          "scope.academicYearId": scope.academicYearId,
+          "scope.sessionId": scope.sessionId,
+          "scope.day": scope.day,
+          "scope.correctionVersion": { $exists: false },
+          "scope.absentStudentId": { $in: rows.map((r) => r.studentId) },
+        })
+        .toArray();
+    const previous = await previousAlerts();
+    const ids = previous.map((j) => j._id);
+    await jobs.updateMany(
+      { tenantId, _id: { $in: ids }, state: { $in: ["SCHEDULED", "QUEUED"] } },
+      { $set: { state: "CANCELLED" }, $unset: { payload: 1 } },
+    );
+    if (!scope.policy?.corrections) return;
+    const prior = await previousAlerts();
+    if (prior.some((j) => j.state === "SENDING"))
+      throw new ConflictError("Waiting for the previous notice to finish.");
+    eligible = eligible.filter((r) => prior.some((j) => correctionAllowed(j, r, tenantId)));
+  }
   for (let offset = 0; offset < eligible.length; offset += 100) {
     await schedule(
       tenantId,
@@ -582,6 +646,7 @@ async function schedule(
     key: row.key,
     kind: scope.kind,
     recipient: row.recipient,
+    recipientHash: hash([tenantId, row.phone]),
     requestedBy: userId,
     createdAt: now,
     expiresAt: expiry,

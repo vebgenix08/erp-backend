@@ -415,6 +415,7 @@ type AttendanceAlertPolicy {
   graceMinutes: Int!
   maxDelayMinutes: Int!
   historical: Boolean!
+  corrections: Boolean
 }
 input AttendanceAlertPolicyInput {
   campusId: String!
@@ -423,6 +424,7 @@ input AttendanceAlertPolicyInput {
   graceMinutes: Int!
   maxDelayMinutes: Int!
   historical: Boolean!
+  corrections: Boolean
 }
 type WhatsAppLink {
   policyVersion: Int

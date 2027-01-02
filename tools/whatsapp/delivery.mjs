@@ -81,18 +81,18 @@ export async function stillAbsent(job, link, academics) {
     academics
       .collection("academics_enrollments")
       .findOne({ ...common, studentId, status: "ACTIVE" }, { projection: { _id: 1 } }),
-    academics
-      .collection("attendance_sessions")
-      .findOne(
-        {
-          ...common,
-          _id: scope.sessionId,
-          date: scope.day,
-          status: "SUBMITTED",
-          students: { $elemMatch: { studentId, status: "ABSENT" } },
+    academics.collection("attendance_sessions").findOne(
+      {
+        ...common,
+        _id: scope.sessionId,
+        date: scope.day,
+        status: "SUBMITTED",
+        students: {
+          $elemMatch: { studentId, status: scope.correctionVersion ? "PRESENT" : "ABSENT" },
         },
-        { projection: { _id: 1 } },
-      ),
+      },
+      { projection: { _id: 1 } },
+    ),
   ]);
   const phone = String(student?.guardian?.phone ?? "")
     .replace(/[ ()-]/g, "")

@@ -593,3 +593,36 @@ test("attendance correction requires a reason, current version, and an actual ma
     (error: unknown) => error instanceof Error && error.name === "ValidationError",
   );
 });
+
+test("absent to present publishes one versioned correction after saving and rejects replay", async () => {
+  const noticePublisher = new InMemoryEventPublisher();
+  const deps = { ...(await dependencies()), noticePublisher };
+  const roster = await getTeacherAttendanceWorkspace({ date }, context(), deps);
+  const students = roster.students.map((s, i) => ({
+    studentId: s.studentId,
+    status: i === 0 ? "ABSENT" : "PRESENT",
+  }));
+  const saved = await saveTeacherAttendance(
+    { date, lessonId: "lesson-one", submit: true, students },
+    context(),
+    deps,
+  );
+  const input = {
+    date,
+    lessonId: "lesson-one",
+    expectedVersion: saved.version,
+    reason: "Register verified",
+    students: students.map((s) => ({ ...s, status: "PRESENT" })),
+  };
+  const ctx = context(["academics.attendance.correct"]);
+  const result = await correctTeacherAttendance(input, ctx, deps);
+  assert.equal(result.students[0]?.status, "PRESENT");
+  assert.equal(result.correctionHistory?.[0]?.changes[0]?.fromStatus, "ABSENT");
+  await assert.rejects(correctTeacherAttendance(input, ctx, deps), /stale/);
+  assert.equal(noticePublisher.events.length, 2);
+  assert.equal(noticePublisher.events[1]?.type, "academics.attendance.corrected.v1");
+  assert.equal(
+    (noticePublisher.events[1]?.data as { correctionVersion: number }).correctionVersion,
+    result.version,
+  );
+});

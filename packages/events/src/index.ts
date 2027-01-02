@@ -157,15 +157,23 @@ type NoticeRecord = {
   academicYearId: string;
 };
 export type ParentNoticeEvent = DomainEvent<
-  "finance.payment.recorded.v1" | "academics.attendance.submitted.v1",
-  { recordId: string; campusId: string; academicYearId: string; day: string }
+  | "finance.payment.recorded.v1"
+  | "academics.attendance.submitted.v1"
+  | "academics.attendance.corrected.v1",
+  {
+    recordId: string;
+    campusId: string;
+    academicYearId: string;
+    day: string;
+    correctionVersion?: number;
+  }
 >;
 
 // Only publish after the business write is committed. A messaging outage must not
 // turn a successful payment or submitted attendance into an apparent failure.
 export async function publishParentNotice(
   type: ParentNoticeEvent["type"],
-  record: NoticeRecord,
+  record: NoticeRecord & { version?: number },
   day: string,
   occurredAt: string,
   publisher?: EventPublisher,
@@ -175,13 +183,20 @@ export async function publishParentNotice(
   if (!publisher && env?.PARENT_NOTICES_ENABLED !== "true") return;
   const source = type === "finance.payment.recorded.v1" ? "erp.finance" : "erp.academics";
   const { id: recordId, tenantId, campusId, academicYearId } = record;
+  const revision = type === "academics.attendance.corrected.v1" ? record.version : undefined;
   const event: ParentNoticeEvent = {
-    id: type + ":" + recordId,
+    id: type + ":" + recordId + (revision ? ":" + revision : ""),
     source,
     type,
     tenantId,
     occurredAt,
-    data: { recordId, campusId, academicYearId, day },
+    data: {
+      recordId,
+      campusId,
+      academicYearId,
+      day,
+      ...(revision ? { correctionVersion: revision } : {}),
+    },
   };
   try {
     await (publisher ?? createRuntimeEventPublisher(source)).publish(event);

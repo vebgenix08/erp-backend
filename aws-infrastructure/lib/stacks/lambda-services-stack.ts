@@ -910,6 +910,7 @@ export class LambdaServicesStack extends Stack {
       for (const [id, source, type] of [
         ["Payment", "erp.finance", "finance.payment.recorded.v1"],
         ["Attendance", "erp.academics", "academics.attendance.submitted.v1"],
+        ["AttendanceCorrection", "erp.academics", "academics.attendance.corrected.v1"],
       ] as const) {
         new events.Rule(this, "WhatsApp" + id + "Notice", {
           eventBus,

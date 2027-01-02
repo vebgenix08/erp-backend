@@ -584,5 +584,17 @@ export async function correctTeacherAttendance(
       },
     ],
   };
-  return (deps.repository ?? attendanceRepository()).save(corrected, input.expectedVersion);
+  const saved = await (deps.repository ?? attendanceRepository()).save(
+    corrected,
+    input.expectedVersion,
+  );
+  if (changes.some((c) => c.fromStatus === "ABSENT" && c.toStatus === "PRESENT"))
+    await publishParentNotice(
+      "academics.attendance.corrected.v1",
+      saved,
+      saved.date,
+      timestamp,
+      deps.noticePublisher,
+    );
+  return saved;
 }
