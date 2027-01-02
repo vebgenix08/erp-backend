@@ -621,6 +621,10 @@ export class AppSyncStack extends Stack {
       typeName: "Query",
       fieldName: "razorpayGatewayConfig",
     });
+    financeDataSource.createResolver("FinanceQueryFeeOrderPaymentAvailability", {
+      typeName: "Query",
+      fieldName: "feeOrderPaymentAvailability",
+    });
     financeDataSource.createResolver("FinanceQueryRazorpayPaymentAttempts", {
       typeName: "Query",
       fieldName: "razorpayPaymentAttempts",

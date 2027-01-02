@@ -106,7 +106,25 @@ function configView(record: RazorpayGatewayConfigRecord | null): RazorpayGateway
   };
 }
 
-/** A tenant-safe, secret-free flag used by linked student and parent portals. */
+/** Collectors may check an order without reading the institution's gateway configuration. */
+export async function getFeeOrderPaymentAvailability(
+  feeOrderId: string,
+  context: RequestContext,
+  deps?: RazorpayGatewayDependencies,
+) {
+  const permission = razorpayGatewayPermissions.pay as Permission;
+  requirePermission(context, permission);
+  const access = resolveFinanceAccessScope(context, permission);
+  const tenant = tenantId(context);
+  const orders = await (deps?.feeOrders ?? feeOrderRepository());
+  const order = await orders.getById(tenant, feeOrderId);
+  if (!order || !access.allows(order)) throw new NotFoundError("Fee order was not found");
+  if (order.balanceMinor <= 0 || order.status === "CANCELLED" || order.status === "CLOSED")
+    return { enabled: false, minimumAnnualInstallmentMinor: 0 };
+  return getStudentPortalRazorpayAvailability(tenant, deps);
+}
+
+/** Shared secret-free response for authorized collections and linked family accounts. */
 export async function getStudentPortalRazorpayAvailability(
   tenantValue: string,
   deps?: RazorpayGatewayDependencies,

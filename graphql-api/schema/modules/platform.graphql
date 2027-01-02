@@ -394,6 +394,7 @@ type Query {
   financePaymentAdjustments(filter: PaymentAdjustmentFilter): [FinancePaymentAdjustment!]!
   feeOrderRecoveries(filter: FeeOrderRecoveryFilter): [FeeOrderRecovery!]!
   razorpayGatewayConfig: RazorpayGatewayConfig!
+  feeOrderPaymentAvailability(feeOrderId: ID!): PortalPaymentAvailability!
   razorpayPaymentAttempts(limit: Int = 50): [RazorpayPaymentAttempt!]!
   razorpayPaymentAttemptPage(limit: Int = 25, offset: Int = 0): RazorpayPaymentAttemptPage!
 }

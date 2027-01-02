@@ -57,6 +57,7 @@ import { hydrateConfiguredAuthorization } from "@school-erp/service-client";
 import { razorpayGatewayPermissions } from "../modules/razorpay-gateway/razorpay-gateway.permissions";
 import {
   createRazorpayOrder,
+  getFeeOrderPaymentAvailability,
   getRazorpayGatewayConfig,
   saveRazorpayGatewayConfig,
   testRazorpayGatewayConnection,
@@ -230,6 +231,8 @@ export async function handleFinanceGraphql(event: Event) {
       return listGeneralCharges(args.filter, ctx);
     case "razorpayGatewayConfig":
       return getRazorpayGatewayConfig(ctx);
+    case "feeOrderPaymentAvailability":
+      return getFeeOrderPaymentAvailability(requiredText(args, "feeOrderId"), ctx);
     case "razorpayPaymentAttempts":
       return listRazorpayPaymentAttempts(args.limit, ctx);
     case "razorpayPaymentAttemptPage":

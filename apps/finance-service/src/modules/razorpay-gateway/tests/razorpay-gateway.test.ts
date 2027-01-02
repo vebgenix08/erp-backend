@@ -13,6 +13,8 @@ import { InMemoryRazorpayCredentialStore } from "../razorpay-credential-store";
 import { InMemoryRazorpayGatewayRepository } from "../razorpay-gateway.repository";
 import {
   createRazorpayOrder,
+  getFeeOrderPaymentAvailability,
+  getRazorpayGatewayConfig,
   getStudentPortalRazorpayAvailability,
   listRazorpayPaymentAttemptPage,
   listRazorpayPaymentAttempts,
@@ -230,6 +232,25 @@ test("uses constant-time HMAC verification for checkout and webhook signatures",
   assert.equal(verifyRazorpayCheckoutSignature("order_1", "payment_2", checkout, keySecret), false);
   assert.equal(verifyRazorpayWebhookSignature(body, webhook, webhookSecret), true);
   assert.equal(verifyRazorpayWebhookSignature(`${body} `, webhook, webhookSecret), false);
+});
+
+test("campus collectors see only checkout availability for assigned orders", async () => {
+  const state = await fixture();
+  const ctx = context();
+  const user = ctx.authContext!.user!;
+  const scope = user.scopes![0]!;
+  user.permissions = ["finance.payment.collect"];
+  scope.permissions = ["finance.payment.collect"];
+  scope.roleCode = "ACCOUNTANT";
+  scope.scope = { scopeType: "CAMPUS", campusIds: ["campus_1"] };
+  const check = () => getFeeOrderPaymentAvailability(state.feeOrder.id, ctx, state.deps);
+  assert.deepEqual(await check(), { enabled: true, minimumAnnualInstallmentMinor: 0 });
+  await assert.rejects(getRazorpayGatewayConfig(ctx, state.deps), /permission/);
+  scope.scope = { scopeType: "CAMPUS", campusIds: ["another_campus"] };
+  await assert.rejects(check(), /not found/);
+  user.permissions = [];
+  await assert.rejects(check(), /permission/);
+  assert.equal(state.getCreateCalls(), 0);
 });
 
 test("creates one gateway order for a repeated client request", async () => {
