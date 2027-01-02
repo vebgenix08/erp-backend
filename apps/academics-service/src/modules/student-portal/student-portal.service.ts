@@ -625,6 +625,10 @@ function summarizeAttendance(
 ) {
   const sessions = attendanceSessions
     .flatMap((session) => {
+      if (session.status && session.status !== "SUBMITTED") return [];
+      const corrected = attendanceRows(session.correctionHistory).some((revision) =>
+        attendanceRows(revision.changes).some((change) => change.studentId === studentId),
+      );
       const entry = attendanceRows(session.students).find((row) => row.studentId === studentId);
       if (!entry || (entry.status !== "PRESENT" && entry.status !== "ABSENT")) return [];
       const date = String(session.date ?? "");
@@ -635,10 +639,17 @@ function summarizeAttendance(
           date,
           subjectName: String(session.subjectName ?? "Subject"),
           status: entry.status,
+          ...(text(session.startTime) ? { startTime: text(session.startTime) } : {}),
+          ...(text(session.endTime) ? { endTime: text(session.endTime) } : {}),
+          ...(corrected ? { corrected: true } : {}),
         },
       ];
     })
-    .sort((left, right) => right.date.localeCompare(left.date));
+    .sort(
+      (left, right) =>
+        right.date.localeCompare(left.date) ||
+        (right.startTime ?? "").localeCompare(left.startTime ?? ""),
+    );
 
   const bySubject = new Map<string, { held: number; attended: number }>();
   for (const session of sessions) {

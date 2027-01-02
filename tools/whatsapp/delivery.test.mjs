@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deliver, hasGrant } from "./delivery.mjs";
+import { deliver, hasGrant, stillAbsent } from "./delivery.mjs";
 const link = { enabled: true, tenantId: "one", generation: "link1", state: "CONNECTED" };
 const job = {
   ...link,
@@ -92,4 +92,58 @@ test("missing, revoked, reissued or cross-tenant access cannot deliver queued me
     [grant, { ...grant, featureCode: "COMMUNICATIONS", status: "DISABLED" }],
   ])
     assert.equal(hasGrant(row, records), false);
+});
+
+test("preflight blocks corrections, changed contacts and revoked policies", async () => {
+  const candidate = {
+    ...job,
+    automatic: true,
+    scope: {
+      sessionId: "s",
+      absentStudentId: "a",
+      campusId: "c",
+      academicYearId: "y",
+      day: "2027-01-02",
+    },
+  };
+  let absent = true,
+    phone = "9876543210";
+  const db = {
+    collection: (name) => ({
+      findOne: async (filter) => {
+        assert.equal(filter.tenantId, "one");
+        if (name === "academics_students") return { guardian: { phone } };
+        if (name === "attendance_sessions") {
+          assert.deepEqual(filter.students, { $elemMatch: { studentId: "a", status: "ABSENT" } });
+          return absent;
+        }
+        return true;
+      },
+    }),
+  };
+  assert.equal(await stillAbsent(candidate, link, db), true);
+  assert.equal(await stillAbsent(candidate, { ...link, policyVersion: 1 }, db), false);
+  absent = false;
+  assert.equal(await stillAbsent(candidate, link, db), false);
+  absent = true;
+  phone = "9876543211";
+  assert.equal(await stillAbsent(candidate, link, db), false);
+});
+test("submission persists the provider reference once without retry on uncertainty", async () => {
+  const ids = [];
+  assert.equal(
+    await deliver(job, link, { sendMessage: async () => ({ key: { id: "ref" } }) }, (id) =>
+      ids.push(id),
+    ),
+    "SUBMITTED",
+  );
+  assert.deepEqual(ids, ["ref"]);
+  assert.equal(
+    await deliver(job, link, {
+      sendMessage: async () => {
+        throw Error("timeout");
+      },
+    }),
+    "UNKNOWN",
+  );
 });

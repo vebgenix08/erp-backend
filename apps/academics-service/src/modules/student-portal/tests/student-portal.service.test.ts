@@ -81,6 +81,9 @@ function dependencies(options: { sectionId?: string } = {}) {
           return [
             {
               _id: "session-present",
+              startTime: "09:00",
+              endTime: "09:45",
+              correctionHistory: [{ changes: [{ studentId: "student-1" }] }],
               id: "session-present",
               tenantId,
               date: "2026-11-24",
@@ -171,7 +174,14 @@ test("student portal context resolves friendly enrollment and submitted attendan
       { subjectName: "Science", held: 1, attended: 0, percentage: 0 },
     ],
     recentSessions: [
-      { date: "2026-11-24", subjectName: "Mathematics", status: "PRESENT" },
+      {
+        date: "2026-11-24",
+        subjectName: "Mathematics",
+        status: "PRESENT",
+        startTime: "09:00",
+        endTime: "09:45",
+        corrected: true,
+      },
       { date: "2026-11-23", subjectName: "Science", status: "ABSENT" },
     ],
   });

@@ -12,7 +12,7 @@ export function hasGrant(link, records) {
   );
 }
 
-export async function deliver(job, link, socket) {
+export async function deliver(job, link, socket, onSubmitted) {
   if (
     !link ||
     link.enabled !== true ||
@@ -37,7 +37,9 @@ export async function deliver(job, link, socket) {
     : { text: message };
   try {
     const result = await socket.sendMessage(phone + "@s.whatsapp.net", content);
-    return result?.key?.id ? "SUBMITTED" : "UNKNOWN";
+    if (!result?.key?.id) return "UNKNOWN";
+    await onSubmitted?.(result.key.id);
+    return "SUBMITTED";
   } catch {
     return "UNKNOWN";
   }
@@ -51,4 +53,54 @@ function automaticAllowed(job, link) {
         ? link.absencesSince
         : undefined;
   return enabledAt instanceof Date && enabledAt <= job.createdAt;
+}
+
+// Recheck after queueing: corrections and changes of guardian can occur during throttling.
+export async function stillAbsent(job, link, academics) {
+  const scope = job.scope;
+  if (job.kind !== "ABSENCE" || !job.automatic) return true;
+  if (
+    !scope?.sessionId ||
+    !scope.absentStudentId ||
+    !scope.academicYearId ||
+    !scope.campusId ||
+    !scope.day ||
+    (link.policyVersion ?? 0) !== (scope.policyVersion ?? 0)
+  )
+    return false;
+  const studentId = scope.absentStudentId;
+  const tenantId = job.tenantId;
+  const common = { tenantId, campusId: scope.campusId, academicYearId: scope.academicYearId };
+  const [student, enrolled, session] = await Promise.all([
+    academics
+      .collection("academics_students")
+      .findOne(
+        { tenantId, id: studentId, status: "ACTIVE" },
+        { projection: { "guardian.phone": 1 } },
+      ),
+    academics
+      .collection("academics_enrollments")
+      .findOne({ ...common, studentId, status: "ACTIVE" }, { projection: { _id: 1 } }),
+    academics
+      .collection("attendance_sessions")
+      .findOne(
+        {
+          ...common,
+          _id: scope.sessionId,
+          date: scope.day,
+          status: "SUBMITTED",
+          students: { $elemMatch: { studentId, status: "ABSENT" } },
+        },
+        { projection: { _id: 1 } },
+      ),
+  ]);
+  const phone = String(student?.guardian?.phone ?? "")
+    .replace(/[ ()-]/g, "")
+    .replace(/^\+/, "");
+  return Boolean(
+    enrolled &&
+      session &&
+      phone &&
+      job.payload?.phone === (phone.length === 10 ? "91" + phone : phone),
+  );
 }

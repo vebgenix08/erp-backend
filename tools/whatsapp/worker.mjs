@@ -1,5 +1,9 @@
 // Device pairing adapted from OpenWA-OTP (see OPENWA-LICENSE).
-import makeWASocket, { useMultiFileAuthState, DisconnectReason } from "@whiskeysockets/baileys";
+import makeWASocket, {
+  useMultiFileAuthState,
+  DisconnectReason,
+  proto,
+} from "@whiskeysockets/baileys";
 import pino from "pino";
 import { MongoClient } from "mongodb";
 import { join, resolve } from "node:path";
@@ -10,7 +14,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import process from "node:process";
 import console from "node:console";
 import dns from "node:dns";
-import { deliver, hasGrant } from "./delivery.mjs";
+import { deliver, hasGrant, stillAbsent } from "./delivery.mjs";
 const { WA_MONGO_URI, WA_STAGE } = process.env;
 if (!WA_MONGO_URI || WA_STAGE !== "dev")
   throw Error("Use the development WhatsApp connector configuration.");
@@ -131,6 +135,30 @@ async function connect(row) {
     syncFullHistory: false,
     shouldSyncHistoryMessage: () => false,
     browser: ["Ubuntu", "Chrome", "22.04"],
+  });
+  socket.ev.on("messages.update", async (changes) => {
+    for (const { key, update } of changes) {
+      if (!key.fromMe || !key.id) continue;
+      const read = update.status === proto.WebMessageInfo.Status.READ;
+      if (!read && update.status !== proto.WebMessageInfo.Status.DELIVERY_ACK) continue;
+      try {
+        await jobs.updateOne(
+          {
+            tenantId: row.tenantId,
+            generation: row.generation,
+            providerId: key.id,
+            state: { $in: read ? ["SUBMITTED", "DELIVERED"] : ["SUBMITTED"] },
+          },
+          {
+            $set: read
+              ? { state: "READ", readAt: new Date() }
+              : { state: "DELIVERED", deliveredAt: new Date() },
+          },
+        );
+      } catch {
+        console.warn("Could not record WhatsApp acknowledgement.");
+      }
+    }
   });
   const active = { socket, ready: false, generation: row.generation, requested: false };
   sessions.set(row.tenantId, active);
@@ -254,7 +282,35 @@ async function tick() {
       { $set: { nextSendAt: new Date(Date.now() + 12000) } },
       { returnDocument: "after" },
     );
-    const state = (await permitted(fresh)) ? await deliver(job, fresh, active.socket) : "CANCELLED";
+    const claim = { _id: job._id, tenantId: row.tenantId, state: "SENDING" };
+    let allowed;
+    try {
+      allowed =
+        (await permitted(fresh)) &&
+        (await stillAbsent(job, fresh, client.db("academics-service_dev")));
+    } catch (error) {
+      // Only pre-send failures can be retried without risking duplicate delivery.
+      await jobs.updateOne(claim, {
+        $set: { state: (job.checkAttempts ?? 0) < 3 ? "QUEUED" : "FAILED" },
+        $inc: { checkAttempts: 1 },
+        ...((job.checkAttempts ?? 0) >= 3 ? { $unset: { payload: 1 } } : {}),
+      });
+      throw error;
+    }
+    const state = allowed
+      ? await deliver(job, fresh, active.socket, async (providerId) => {
+          await jobs.updateOne(claim, {
+            $set: {
+              state: "SUBMITTED",
+              providerId,
+              sentAt: new Date(),
+              purgeAt: new Date(Date.now() + 30 * 86400000),
+            },
+            $unset: { payload: 1 },
+          });
+        })
+      : "CANCELLED";
+    if (state === "SUBMITTED") continue;
     await jobs.updateOne(
       { _id: job._id, tenantId: row.tenantId, state: "SENDING" },
       { $set: { state, purgeAt: new Date(Date.now() + 30 * 86400000) }, $unset: { payload: 1 } },

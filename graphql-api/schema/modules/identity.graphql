@@ -339,6 +339,9 @@ type PortalSubjectAttendance {
   percentage: Float!
 }
 type PortalAttendanceDay {
+  startTime: String
+  endTime: String
+  corrected: Boolean
   date: AWSDate!
   subjectName: String!
   status: String!
